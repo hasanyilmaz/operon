@@ -148,10 +148,14 @@ export class MiniCalendarScroller {
 		const index = Math.max(0, Math.min(this.totalWeeks - 1, this.windowStart + localIndex));
 		this.position = { week: this.firstWeek + index * 7, fraction: coordinate - localIndex };
 	}
-	private updateReference(): void {
+	private focusedDateInWeek(week: number): string {
 		const selected = miniCalendarDay(this.options.selectedDate ?? this.options.dateKey);
 		const offset = selected - miniCalendarWeekStart(selected, this.options.weekStart);
-		const date = miniCalendarDate(Math.max(MINI_CALENDAR_MIN_DAY, Math.min(MINI_CALENDAR_MAX_DAY, this.position.week + offset)));
+		return miniCalendarDate(Math.max(MINI_CALENDAR_MIN_DAY, Math.min(MINI_CALENDAR_MAX_DAY, week + offset)));
+	}
+
+	private updateReference(): void {
+		const date = this.focusedDateInWeek(this.position.week);
 		if (date === this.referenceDate) return;
 		this.referenceDate = date;
 		this.updateDisplayedDay();
@@ -170,12 +174,14 @@ export class MiniCalendarScroller {
 	}
 
 	private setHover(button: HTMLButtonElement | null): void {
-		const date = button?.dataset.dateKey ?? '';
+		const row = button?.closest<HTMLElement>('.operon-mini-calendar-week') ?? null;
+		const weekStart = row?.dataset.weekStart;
+		const date = button?.dataset.dateKey ?? (weekStart ? this.focusedDateInWeek(miniCalendarDay(weekStart)) : '');
 		if (this.hoverDate === date) return;
 		const center = this.rows.get(this.index());
 		const previous = this.hoverRow ?? center;
 		this.hoverDate = date;
-		this.hoverRow = button?.closest('.operon-mini-calendar-week') ?? null;
+		this.hoverRow = row;
 		const next = this.hoverRow ?? center;
 		if (previous !== next) {
 			previous?.classList.remove('is-centered-week');
@@ -186,7 +192,7 @@ export class MiniCalendarScroller {
 
 	private readonly pointerOver = (event: PointerEvent): void => {
 		const target = event.target as Element | null;
-		this.setHover(event.pointerType === 'mouse' ? target?.closest('button[data-date-key]:enabled') ?? null : null);
+		this.setHover(event.pointerType === 'mouse' ? target?.closest<HTMLButtonElement>('button:enabled') ?? null : null);
 	};
 	private readonly clearHover = (): void => this.setHover(null);
 	private readonly pointerDown = (): void => { this.pointerCount++; };

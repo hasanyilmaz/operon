@@ -144,6 +144,12 @@ try {
     assert.match(await header.textContent(), /21/);
     await assertDisplayedDay('2027-07-21');
     assert.equal((await state(page)).selected, '2027-07-13');
+    await page.locator('[data-week-date="2027-07-26"]').hover();
+    await assertDisplayedDay('2027-07-27');
+    assert.match(await header.textContent(), /27/);
+    await assertTone('2027-07-27', normal);
+    await assertTone('2027-07-20', muted(normal));
+    assert.equal((await state(page)).selected, '2027-07-13');
     await header.hover();
     assert.equal(await header.textContent(), original);
     await assertDisplayedDay('2027-07-13');

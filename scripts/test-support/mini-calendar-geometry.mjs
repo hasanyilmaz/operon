@@ -32,9 +32,10 @@ export async function assertMiniCalendarGeometry(page, continuous = false) {
  }, continuous);
  assert.ok(geometry.centers.every(p=>Math.abs(p.x)<=1 && Math.abs(p.y)<=1), JSON.stringify(geometry.centers));
  assert.ok(Math.abs(geometry.dayWidth-geometry.weekWidth)<1, JSON.stringify(geometry));
- assert.equal(geometry.weekDecoration, 'underline');
+ assert.equal(geometry.weekDecoration, 'none');
  assert.equal(geometry.dayHeight,geometry.weekHeight); assert.equal(geometry.dayRadius,geometry.weekRadius);
- assert.equal(geometry.dayBorder,geometry.weekBorder); assert.equal(geometry.dayFont,geometry.weekFont);
+ assert.equal(geometry.dayBorder,geometry.weekBorder);
+ assert.ok(Math.abs(parseFloat(geometry.weekFont) - parseFloat(geometry.dayFont) * 0.85) < 0.01);
  assert.ok(geometry.headerWidths.every(width=>Math.abs(width-geometry.dayWidth)<1));
  assert.equal(geometry.tooltipBound,false); assert.ok(geometry.weekName?.includes('2027') || geometry.weekName?.includes('2026'));
  assert.equal(geometry.monthOnly,true);

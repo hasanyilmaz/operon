@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Improved
+
+- **Mini Calendar** week numbers are 15% smaller and no longer underlined. In **Continuous weeks**, hover over a week number to highlight all seven days in its row.
+
 ### Validation
 
 ## [4.9.0] - 2026-11-26

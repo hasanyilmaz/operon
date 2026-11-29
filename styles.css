@@ -37916,7 +37916,8 @@ body .operon-task-editor.operon-task-editor-phone-desktop:not(.operon-task-edito
 }
 .operon-mini-calendar-view button.operon-calendar-sidebar-month-weeknum {
 	color: var(--text-faint);
-	text-decoration: underline;
+	font-size: calc(var(--font-ui-small) * 0.85);
+	text-decoration: none;
 }
 .operon-mini-calendar-view .operon-calendar-sidebar-month-weeknum-header {
 	font-size: 11px;
