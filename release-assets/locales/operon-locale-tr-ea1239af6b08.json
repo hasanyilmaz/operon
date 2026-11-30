@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3945,
+  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -159,9 +159,14 @@
       "materializationUpdates": "Değişecek",
       "miniCalendarClickAction": "Tıklama davranışı",
       "miniCalendarClickActionDesc": "Bir güne veya hafta numarasına tıkladığınızda ne açılacağını seçin. Dosya görevleri Task Editor, diğer notlar Property Editor kullanır. Mobilde notlar normal Obsidian görünümünde açılır.",
+      "miniCalendarCollapse": "Tek haftayı göster",
+      "miniCalendarCompact": "Kompakt mod",
+      "miniCalendarCompactDesc": "Kenar çubuğundaki mini takvimde tek haftayı ve açık görevlerini göster.",
       "miniCalendarContinuous": "Sürekli haftalar",
+      "miniCalendarExpand": "Tam takvimi göster",
       "miniCalendarMonth": "Ay",
       "miniCalendarOpenWeek": "{{week}} haftasını aç: {{title}}",
+      "miniCalendarSaveFailed": "Mini takvim tercihi kaydedilemedi.",
       "miniCalendarTitle": "Mini Takvim",
       "miniCalendarViewMode": "Görünüm modu",
       "miniCalendarViewModeDesc": "Kaydırılabilir haftaları veya sabit bir ayı göster. Yalnızca Mini Calendar kenar çubuğu için geçerlidir.",
@@ -1449,6 +1454,7 @@
       "contextualMenuSurfaceLivePreviewTask": "Canlı önizleme görevi",
       "contextualMenuSurfacePinnedTask": "Sabitlenmiş görev",
       "contextualMenuSurfaceReadingRow": "Okuma satırı",
+      "contextualMenuSurfaceSidebarMiniCalendar": "Kenar çubuğu mini takvimi",
       "contextualMenuSurfaceTableTask": "Table görevi",
       "contextualMenuSurfaceTaskCard": "Task Cards",
       "contextualMenuSurfaceTaskWikilinkOverlay": "Görev wikilink katmanı",
@@ -3984,5 +3990,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "6ecdeed86dd3d5c3250996d68c649b60c040bf6f7361d45bc94238109d398761"
+  "sourceVersion": "0f01bce088e042eb3ee8e5b5aaf6628cfb56633cea1cf1eba488464f82743c5b"
 }

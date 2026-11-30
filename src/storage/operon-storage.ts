@@ -1068,9 +1068,12 @@ export class OperonStorage {
 	async saveMiniCalendarViewMode(value: string): Promise<void> {
 		await this.saveMiniCalendarPreference('miniCalendarViewMode', value);
 	}
+	async saveMiniCalendarCompact(value: boolean): Promise<void> {
+		await this.saveMiniCalendarPreference('miniCalendarCompact', value);
+	}
 	/** Publish a single preference only after its serialized, narrow CAS succeeds. */
-	private async saveMiniCalendarPreference(key: 'miniCalendarClickAction' | 'miniCalendarViewMode', value: string): Promise<void> {
-		const allowed = key === 'miniCalendarViewMode' ? ['continuous', 'month'] : ['source', 'source-and-editor', 'editor'];
+	private async saveMiniCalendarPreference(key: 'miniCalendarClickAction' | 'miniCalendarViewMode' | 'miniCalendarCompact', value: string | boolean): Promise<void> {
+		const allowed: readonly (string | boolean)[] = key === 'miniCalendarCompact' ? [true, false] : key === 'miniCalendarViewMode' ? ['continuous', 'month'] : ['source', 'source-and-editor', 'editor'];
 		if (!allowed.includes(value)) throw new Error('Invalid Mini Calendar preference');
 		await this.enqueueSettingsTransaction(async () => {
 			const expected = this.settings[key];
@@ -1658,11 +1661,13 @@ export class OperonStorage {
 					}
 				}
 			}
-			// The new optional surface gets an in-memory default; opening the vault
-			// alone must not persist it. Explicit settings saves use the full matrix.
-			if (_options.forceRecoveredWrite === false && !Object.prototype.hasOwnProperty.call(currentPackage.ui.contextualMenu.contextualMenuSurfaceActionMatrix ?? {}, 'excalidrawTask')) {
-				const matrix = { ...this.settings.contextualMenuSurfaceActionMatrix };
-				delete matrix.excalidrawTask;
+			// Older vaults use these defaults in memory until an explicit settings save.
+			if (_options.forceRecoveredWrite === false) {
+				const previous = currentPackage.ui.contextualMenu.contextualMenuSurfaceActionMatrix ?? {};
+				const matrix = { ...nextPackage.ui.contextualMenu.contextualMenuSurfaceActionMatrix };
+				for (const surface of ['excalidrawTask', 'sidebarMiniCalendar'] as const) {
+					if (!Object.prototype.hasOwnProperty.call(previous, surface)) delete matrix[surface];
+				}
 				nextPackage.ui.contextualMenu = { ...nextPackage.ui.contextualMenu, contextualMenuSurfaceActionMatrix: matrix };
 			}
 			return this.tablePresetRecovery.health === 'repaired'
@@ -1979,6 +1984,7 @@ export class OperonStorage {
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.statusDockClickAction === undefined) delete candidateInput.statusDockClickAction;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.statusDockSections === undefined) delete candidateInput.statusDockSections;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarClickAction === undefined) delete candidateInput.miniCalendarClickAction;
+				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarCompact === undefined) delete candidateInput.miniCalendarCompact;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarViewMode === undefined) delete candidateInput.miniCalendarViewMode;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.vaultPropertyIcons === undefined) delete candidateInput.vaultPropertyIcons;
 				const candidateSettings = migrateSettings(candidateInput);
@@ -2085,6 +2091,7 @@ export class OperonStorage {
 
 	private applySettingsInPlace(normalized: OperonSettings): void {
 		if (normalized.vaultPropertyIcons === undefined) delete this.settings.vaultPropertyIcons;
+		if (normalized.miniCalendarCompact === undefined) delete this.settings.miniCalendarCompact;
 		if (normalized.miniCalendarViewMode === undefined) delete this.settings.miniCalendarViewMode;
 		if (normalized.miniCalendarClickAction === undefined) delete this.settings.miniCalendarClickAction;
 		if (normalized.workspaceTweaksCoreQuickSwitcherOpenBehavior === undefined) delete this.settings.workspaceTweaksCoreQuickSwitcherOpenBehavior;

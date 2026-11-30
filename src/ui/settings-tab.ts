@@ -1118,6 +1118,13 @@ export class OperonSettingsTab extends PluginSettingTab {
 		}
 	}
 
+	private miniCalendarCompactToggle?: ToggleComponent;
+
+	refreshMiniCalendarPreference(): void {
+		this.miniCalendarCompactToggle?.setValue(this.settings.miniCalendarCompact !== false);
+		this.updateNativeSettingsDefinitions();
+	}
+
 	refreshTablePresetFileState(): void {
 		this.refreshTablesSettingsPage?.();
 	}
@@ -1319,6 +1326,17 @@ export class OperonSettingsTab extends PluginSettingTab {
 			} finally {
 				this.updateNativeSettingsDefinitions();
 			}
+			return;
+		}
+		if (key === 'miniCalendarCompact' && typeof value === 'boolean') {
+			try {
+				await this.storage.saveMiniCalendarCompact(value);
+				this.notifySettingsChanged();
+				this.applyPendingSettingsChange();
+			} catch (error) {
+				new Notice(t('calendar', 'miniCalendarSaveFailed'));
+				throw error;
+			} finally { this.refreshMiniCalendarPreference(); }
 			return;
 		}
 		if ((key === 'miniCalendarClickAction' || key === 'miniCalendarViewMode') && typeof value === 'string') {
@@ -1808,7 +1826,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 			['touchControls', ['calendarTouchDragLongPressMs', 'calendarTouchDragCancelDistancePx', 'calendarTouchTimeGridTaskMoveEnabled'], render, ['DOCS-060 Calendar layout toolbar and sidebar']],
 			['viewPresets', ['calendarDefaultPresetId', 'calendarPresets'], render, ['DOCS-029 Calendar presets and time grid', 'DOCS-060 Calendar layout toolbar and sidebar']],
 			['calendarSidebarSettings', ['calendarSidebarWidthPx', 'calendarSidebarShowWeekNumbers', 'calendarSidebarCalendarsDefaultExpanded', 'calendarSidebarTaskPoolDefaultExpanded'], render, ['DOCS-060 Calendar layout toolbar and sidebar', 'DOCS-095 Calendar Task Pool']],
-			['miniCalendarTitle', ['miniCalendarViewMode', 'miniCalendarClickAction'], render],
+			['miniCalendarTitle', ['miniCalendarCompact', 'miniCalendarViewMode', 'miniCalendarClickAction'], render],
 			['externalCalendarsTitle', ['externalCalendars'], render, ['DOCS-048 External calendars']],
 		], entries, t('settings', 'tabCalendar'), 'DOCS-028 Calendar overview',
 			key => key === 'externalCalendarsTitle' ? t('settings', key) : t('calendar', key),
@@ -3430,7 +3448,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 	}
 
 	private getDefaultSettingsSearchValue(key: OperonSettingSearchKey): unknown {
-		if (key === 'statusDockVisible' || key === 'statusDockCreatorStartsTimer') return true;
+		if (key === 'miniCalendarCompact' || key === 'statusDockVisible' || key === 'statusDockCreatorStartsTimer') return true;
 		if (key === 'statusDockShowSeconds' || key === 'statusDockShowTimerDial') return false;
 		if (key === 'statusDockTimerDialSize') return DEFAULT_STATUS_DOCK_TIMER_DIAL_SIZE;
 		if (key === 'miniCalendarViewMode') return 'continuous';
@@ -8118,6 +8136,14 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 	}
 
 	private renderCalendarSetting(containerEl: HTMLElement, key: string): void {
+		if (key === 'miniCalendarCompact') {
+			this.markSettingsSearchTarget(renderToggleSetting({
+				containerEl, name: t('calendar', 'miniCalendarCompact'), desc: t('calendar', 'miniCalendarCompactDesc'),
+				value: this.settings.miniCalendarCompact !== false, configure: toggle => { this.miniCalendarCompactToggle = toggle; },
+				onChange: settingsAsyncHandler('Mini Calendar preference save failed', value => this.setControlValue(key, value)),
+			}), key);
+			return;
+		}
 		if (key === 'miniCalendarClickAction' || key === 'miniCalendarViewMode') {
 			let control: DropdownComponent | undefined;
 			this.markSettingsSearchTarget(renderDropdownSetting({

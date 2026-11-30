@@ -12,7 +12,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const temporary = await mkdtemp(path.join(tmpdir(), 'operon-mini-view-test-'));
 after(() => rm(temporary, { recursive: true, force: true }));
 await build({
- entryPoints: [path.join(root, 'src/ui/calendar/mini-calendar-view.ts')],
+ stdin: {contents: "export * from './src/ui/calendar/mini-calendar-view'; export {MiniCalendarTaskCounts} from './src/ui/calendar/mini-calendar-task-counts';", resolveDir:root},
  outfile: path.join(temporary, 'subject.mjs'), bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
  plugins: [{ name: 'ui-ports', setup(builder) {
   builder.onResolve({ filter: /^(obsidian)$|operon-hover-tooltip|accessibility-label|field-pickers\/common|core\/i18n$|core\/obsidian-app$/ }, args => ({ path: args.path, namespace: 'ports' }));
@@ -25,6 +25,7 @@ await build({
    export const setIcon = () => {};
    export const t = (section, key) => key;
    export const getAppLocale = app => app.locale;
+   export const getCurrentLang = () => 'en';
    export const closeBoundOperonHoverTooltips = () => {};
    export const cleanupOperonHoverTooltips = root => { root.tooltipCleanups = (root.tooltipCleanups ?? 0) + 1; };
    export const bindOperonHoverTooltip = () => {};
@@ -43,7 +44,7 @@ await build({
   });
  } }],
 });
-const { MiniCalendarView, openMiniCalendar, MINI_CALENDAR_VIEW_TYPE } = await import(pathToFileURL(path.join(temporary, 'subject.mjs')).href);
+const { MiniCalendarView, openMiniCalendar, MINI_CALENDAR_VIEW_TYPE, MiniCalendarTaskCounts } = await import(pathToFileURL(path.join(temporary, 'subject.mjs')).href);
 
 class Events {
  listeners = new Map();
@@ -130,11 +131,12 @@ test('month, adjacent-day and today actions preserve focus inside the panel', as
 });
 test('render skips unchanged state and settings refresh reads current settings', async () => {
  const { view, settings, leaf } = await fixture();
- const card = view.contentEl.children[0]; view.render(); assert.equal(view.contentEl.children[0], card);
+ const weekdays = () => view.contentEl.children.find(el => el.classes.has('operon-calendar-sidebar-month-weekdays'));
+ const original = weekdays(); view.render(); assert.equal(weekdays(), original);
  settings.calendarWeekStart = 'sunday'; settings.calendarSidebarShowWeekNumbers = false;
  settings.dateDisplayFormat = 'DD/MM/YYYY'; leaf.app.locale = 'tr-TR'; view.render();
- assert.notEqual(view.contentEl.children[0], card);
- assert.equal(view.contentEl.children[0].children[1].children.length, 7);
+ assert.notEqual(weekdays(), original);
+ assert.equal(weekdays().children.length, 7);
  assert.equal(today(view).textContent, '13 Kasım');
  assert.equal(selected(view), '2026-11-13');
 });
@@ -230,4 +232,79 @@ test('day and week selections open notes, while navigation only changes the date
  settings.calendarSidebarShowWeekNumbers = false; view.render();
  assert.equal(buttons(view).filter(button => button.dataset.weekDate).length, 0);
  await view.onClose(); assert.equal(opened.at(-1).isCurrent(), false);
+});
+
+
+test('calendar task counts follow local midnight, date precedence, deduplication and row boundaries', () => {
+ const tasks = new Map();
+ const put = (id, fields, checkbox='open') => tasks.set(id, {operonId:id, checkbox, fieldValues:fields});
+ put('a',{dateScheduled:'2026-12-27',dateDue:'2026-12-28'});
+ put('b',{dateScheduled:'2027-01-03',dateDue:'2026-12-31',dateStarted:'2026-12-31'});
+ put('c',{dateDue:'2027-01-05'});
+ put('d',{dateDue:'2026-12-31'},'cancelled');
+ const counts = new MiniCalendarTaskCounts({getAllTasks:()=>[...tasks.values()],getTask:id=>tasks.get(id)});
+ counts.reset('2026-12-31');
+ assert.deepEqual(counts.week('2026-12-28','monday'),{finished:0,overdue:0,today:1,planned:1});
+ assert.deepEqual(counts.week('2026-12-28','sunday'),{finished:0,overdue:1,today:1,planned:0});
+ assert.equal(counts.update(['a','b','unknown']),false);
+ counts.reset('2027-01-03');
+ assert.deepEqual(counts.day('2027-01-03'),{finished:0,overdue:0,today:1,planned:0});
+ counts.reset('2027-01-04');
+ assert.deepEqual(counts.day('2027-01-03'),{finished:0,overdue:0,today:0,planned:0});
+ assert.deepEqual(counts.day('2026-12-31'),{finished:0,overdue:1,today:0,planned:0});
+ put('b',{dateDue:'2026-12-31'},'done');
+ assert.equal(counts.update(['b']),true);
+ assert.equal(counts.day('2026-12-31').overdue,0);
+ put('a',{dateCompleted:'2027-01-03'},'done');
+ put('d',{dateCompleted:'2027-01-03'},'cancelled');
+ counts.update(['a','d']);
+ assert.equal(counts.week('2026-12-28','monday').finished,1);
+ assert.equal(counts.week('2026-12-28','sunday').finished,0);
+ assert.equal(counts.day('2026-12-27').overdue,0);
+ put('a',{dateCompleted:'2027-01-04'},'done');
+ counts.update(['a']);
+ assert.equal(counts.day('2027-01-03').finished,0);
+ assert.equal(counts.day('2027-01-04').finished,1);
+ put('a',{dateScheduled:'2027-01-04',dateCompleted:'2027-01-04'});
+ counts.update(['a']);
+ assert.deepEqual(counts.day('2027-01-04'),{finished:0,overdue:0,today:1,planned:0});
+ tasks.clear();
+ counts.reset('2027-01-04');
+ assert.equal(counts.day('2026-12-27').overdue,0);
+});
+
+test('compact tasks use their earliest valid date once and sort ties by visible title and ID', () => {
+ const tasks = new Map();
+ function put(id,dates,state='open',title=id) {
+  tasks.set(id,{operonId:id,description:id,checkbox:state,primary:{format:'yaml'},fieldValues:{...dates,fileTaskDisplayTitle:title}});
+ }
+ put('later',{dateScheduled:'2027-01-01',dateDue:'2027-01-03'},'open','Alpha');
+ put('first',{dateDue:'2026-12-31',dateScheduled:'2027-01-01'});
+ put('z',{dateDue:'2027-01-01'},'open','Alpha');
+ put('a',{dateDue:'2027-01-01'},'open','Zeta');
+ put('start',{dateStarted:'2027-01-01'});
+ put('invalid',{dateScheduled:'2026-02-31',dateDue:'2027-01-02'});
+ put('done',{dateDue:'2027-01-01'},'done');
+ const index=new MiniCalendarTaskCounts({getAllTasks:()=>tasks.values(),getTask:id=>tasks.get(id)});
+ index.reset('2027-01-01');
+ const ids=(date,n)=>index.tasks(date,n,true).map(task=>task.operonId);
+ assert.deepEqual(ids('2026-12-27',7),['first','later','z','a','invalid']);
+ assert.deepEqual(ids('2027-01-03',1),[]);
+ put('later',{dateDue:'2027-01-01'},'done'); index.update(['later']);
+ assert.deepEqual(ids('2027-01-01',1),['first','z','a']);
+});
+
+test('a task due today stays visible across week boundaries until it moves, finishes or today changes', () => {
+ const fields = {dateScheduled:'2026-11-01', dateDue:'2026-11-30'};
+ const task = {operonId:'parent',description:'Plan',primary:{format:'yaml'},checkbox:'open',fieldValues:fields};
+ const counts = new MiniCalendarTaskCounts({getAllTasks:()=>[task],getTask:()=>task});
+ const ids = (date,days=1)=>counts.tasks(date,days,false).map(item=>item.operonId);
+ counts.reset('2026-11-30');
+ assert.deepEqual(ids('2026-11-30'),['parent']); assert.deepEqual(ids('2026-11-30',7),['parent']);
+ assert.deepEqual(ids('2026-11-01'),['parent']); assert.equal(counts.day('2026-11-30').today,1);
+ fields.dateDue = '2026-12-02'; counts.update(['parent']); assert.deepEqual(ids('2026-11-30'),[]);
+ Object.assign(fields,{dateScheduled:'2026-11-30',dateDue:'2026-11-01'}); counts.update(['parent']);
+ assert.deepEqual(ids('2026-11-30'),['parent']);
+ task.checkbox='done'; counts.update(['parent']); assert.deepEqual(ids('2026-11-30'),[]);
+ task.checkbox='open'; counts.reset('2026-12-01'); assert.deepEqual(ids('2026-11-30'),[]);
 });

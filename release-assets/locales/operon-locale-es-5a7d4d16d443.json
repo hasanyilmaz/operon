@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3945,
+  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -159,9 +159,14 @@
       "materializationUpdates": "Cambiará",
       "miniCalendarClickAction": "Comportamiento al hacer clic",
       "miniCalendarClickActionDesc": "Elige qué se abre al pulsar un día o número de semana. Las tareas de archivo usan el editor de tareas; las demás notas, el editor de propiedades. En móvil, las notas se abren en la vista normal de Obsidian.",
+      "miniCalendarCollapse": "Mostrar semana compacta",
+      "miniCalendarCompact": "Modo compacto",
+      "miniCalendarCompactDesc": "Muestra una semana y sus tareas abiertas en el minicalendario lateral.",
       "miniCalendarContinuous": "Semanas continuas",
+      "miniCalendarExpand": "Mostrar calendario completo",
       "miniCalendarMonth": "Mes",
       "miniCalendarOpenWeek": "Abrir semana {{week}}: {{title}}",
+      "miniCalendarSaveFailed": "No se pudo guardar la preferencia del minicalendario.",
       "miniCalendarTitle": "Mini calendario",
       "miniCalendarViewMode": "Modo de vista",
       "miniCalendarViewModeDesc": "Muestra semanas con desplazamiento continuo o un mes fijo. Solo se aplica al minicalendario de la barra lateral.",
@@ -1449,6 +1454,7 @@
       "contextualMenuSurfaceLivePreviewTask": "Tarea en Live Preview",
       "contextualMenuSurfacePinnedTask": "Tarea fijada",
       "contextualMenuSurfaceReadingRow": "Fila de lectura",
+      "contextualMenuSurfaceSidebarMiniCalendar": "Minicalendario lateral",
       "contextualMenuSurfaceTableTask": "Tarea de Table",
       "contextualMenuSurfaceTaskCard": "Tarjetas de tareas",
       "contextualMenuSurfaceTaskWikilinkOverlay": "Superposición de wikilink de tarea",
@@ -3984,5 +3990,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "1ccd40633df3c81748089c2723ab8678b51c712c670f73f1fbb3c462e81dc6dd"
+  "sourceVersion": "76001dc2b164a0afefa735f53ca03bbb6bea87e45119a2a5486bdeeb53c0fa08"
 }

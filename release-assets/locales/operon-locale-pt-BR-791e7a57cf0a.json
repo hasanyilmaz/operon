@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3945,
+  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -159,9 +159,14 @@
       "materializationUpdates": "Mudar",
       "miniCalendarClickAction": "Comportamento ao clicar",
       "miniCalendarClickActionDesc": "Escolha o que abrir ao clicar em um dia ou número de semana. Tarefas de arquivo usam o editor de tarefas; outras notas, o editor de propriedades. No celular, as notas abrem na visualização normal do Obsidian.",
+      "miniCalendarCollapse": "Mostrar semana compacta",
+      "miniCalendarCompact": "Modo compacto",
+      "miniCalendarCompactDesc": "Mostra uma semana e suas tarefas abertas no minicalendário lateral.",
       "miniCalendarContinuous": "Semanas contínuas",
+      "miniCalendarExpand": "Mostrar calendário completo",
       "miniCalendarMonth": "Mês",
       "miniCalendarOpenWeek": "Abrir semana {{week}}: {{title}}",
+      "miniCalendarSaveFailed": "Não foi possível salvar a preferência do minicalendário.",
       "miniCalendarTitle": "Mini calendário",
       "miniCalendarViewMode": "Modo de exibição",
       "miniCalendarViewModeDesc": "Mostra semanas com rolagem contínua ou um mês fixo. Aplica-se apenas ao minicalendário da barra lateral.",
@@ -1449,6 +1454,7 @@
       "contextualMenuSurfaceLivePreviewTask": "Pré-visualização ao vivo da tarefa",
       "contextualMenuSurfacePinnedTask": "Tarefa fixada",
       "contextualMenuSurfaceReadingRow": "Linha de leitura",
+      "contextualMenuSurfaceSidebarMiniCalendar": "Minicalendário lateral",
       "contextualMenuSurfaceTableTask": "Tarefa em tabela",
       "contextualMenuSurfaceTaskCard": "Cartões de tarefas",
       "contextualMenuSurfaceTaskWikilinkOverlay": "Sobreposição do link wiki da tarefa",
@@ -3984,5 +3990,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "cd0bbb52ece69a85c3b892ec416d8108847038d556877b7664fc7a833c836ffd"
+  "sourceVersion": "03ea5e7a24dffa31f09e3a70d877480c82239dece75e35ee739b131d936c7427"
 }

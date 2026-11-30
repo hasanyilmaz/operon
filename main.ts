@@ -4,6 +4,8 @@ import { isEmptyFilePropertyValue } from './src/core/raw-yaml-property';
 import { editorMappedProperties } from './src/core/file-task-property-draft';
 import type { MiniCalendarNoteRequest } from './src/ui/calendar/mini-calendar-notes';
 import { resolveFileLightboxOpening } from './src/ui/file-lightbox-opening';
+import { cleanupTaskContextualHoverMenus } from './src/ui/contextual-hover-menu';
+import { SidebarTaskRows } from './src/ui/sidebar-task-rows';
 import { MiniCalendarView, MINI_CALENDAR_VIEW_TYPE, openMiniCalendar } from './src/ui/calendar/mini-calendar-view';
 import { resolveStatusValue, resolvePriorityValue } from './src/agent-runtime/runtime/task-creation-adapter';
 import { createRoutedCreationMutationGatewayV1 } from './src/agent-runtime/extensions/task-creation-v1/mutation-gateway';
@@ -17900,13 +17902,38 @@ export default class OperonPlugin extends Plugin {
 	/**
 	 * Register workspace views and floating dock.
 	 */
+	private async setMiniCalendarCompact(value: boolean): Promise<void> {
+		try {
+			await this.storage.saveMiniCalendarCompact(value);
+		} catch (error) {
+			console.error('Operon: Mini Calendar preference save failed', error);
+			new Notice(t('calendar', 'miniCalendarSaveFailed'));
+			return;
+		}
+		this.settingsTab?.refreshMiniCalendarPreference();
+		for (const leaf of this.app.workspace.getLeavesOfType(MINI_CALENDAR_VIEW_TYPE)) {
+			callUnknownMethod(leaf.view, 'render');
+		}
+	}
+
 	private registerViews(): void {
 		this.registerView(MINI_CALENDAR_VIEW_TYPE, leaf => new MiniCalendarView(leaf, () => this.settings, undefined, request => this.openMiniCalendarNote(request), error => {
 			console.error('Operon: Mini Calendar note opening failed', error);
 			new Notice(t('notifications', 'miniCalendarOpenFailed'));
 		}, monday => this.uiPeriodicNoteRequest('weekly', monday, {
 			folder: this.settings.weeklyNoteFolder, format: this.settings.weeklyNoteFormat,
-		}).config.weekStart ?? 'monday'));
+		}).config.weekStart ?? 'monday', this.indexer, {
+			saveMode: value => this.setMiniCalendarCompact(value),
+			rows: new SidebarTaskRows(this.settings, 'sidebarMiniCalendar', {
+				openTaskEditor: openEditorForId, openTaskSource: openTaskSourceInNewTab,
+				cycleStatus: id => this.handleTaskIconClick(id),
+				onContextualAction: (id, action, context, invocation) => this.handleContextualMenuAction(id, action, context, invocation),
+				hasSubtasks: id => this.indexer.secondary.getChildIds(id).size > 0,
+				toggleTimer: id => this.toggleTimerForTask(id, 'command'),
+			}, id => this.indexer.getTask(id), id => this.storage.pinned.isPinned(id), id => this.timeTracker.isTimerRunning(id)),
+			activeTracker: () => this.timeTracker.getActiveOperonId(),
+			cleanupMenus: cleanupTaskContextualHoverMenus,
+		}));
 		const openEditorForId = (operonId: string) => this.openEditorForId(operonId);
 		const openTaskSourceInNewTab = (operonId: string): void => { void this.openMaterializedTaskSourceInNewTab(operonId); };
 		const replaceActiveManualOrder = async (orderedTaskIds: string[]): Promise<void> => {
@@ -27751,6 +27778,9 @@ export default class OperonPlugin extends Plugin {
 	}
 
 	private refreshTimerStateSurfaces(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(MINI_CALENDAR_VIEW_TYPE)) {
+			callUnknownMethod(leaf.view, 'refreshCompactTasks');
+		}
   this.taskCardEmbeds?.refresh({ kind: 'full', reason: 'timer-state' });
 		this.pinnedDock?.render();
 		this.refreshUpcomingTasksSidebar();

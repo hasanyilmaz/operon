@@ -1681,6 +1681,7 @@ export interface OperonSettings extends TaskCardSettings {
 	statusDockSections?: StatusDockSection[];
 	statusDockClickAction?: TaskFinderResultBehavior;
 	miniCalendarClickAction?: TaskFinderResultBehavior;
+	miniCalendarCompact?: boolean;
 	miniCalendarViewMode?: 'continuous' | 'month';
 	/** Legacy choices remain readable for backup compatibility; the dock has one mode. */
 	statusDockMode?: StatusDockMode;
@@ -3664,6 +3665,7 @@ export function buildDefaultContextualMenuSurfaceActionMatrix(): ContextualMenuS
 		livePreviewTask: [...DEFAULT_CONTEXTUAL_MENU_COMMON_SURFACE_ACTIONS],
 		taskWikilinkOverlay: [...DEFAULT_CONTEXTUAL_MENU_COMMON_SURFACE_ACTIONS],
 		pinnedTask: [...DEFAULT_CONTEXTUAL_MENU_WITH_CANCEL_ACTIONS],
+		sidebarMiniCalendar: [...DEFAULT_CONTEXTUAL_MENU_WITH_CANCEL_ACTIONS],
 		upcomingTask: [...DEFAULT_CONTEXTUAL_MENU_WITH_CANCEL_ACTIONS],
 		trackerTask: [...DEFAULT_CONTEXTUAL_MENU_TRACKER_ACTIONS],
 		flowTimeTask: [...DEFAULT_CONTEXTUAL_MENU_COMMON_SURFACE_ACTIONS],
@@ -4566,6 +4568,8 @@ export function migrateSettings(raw: unknown): OperonSettings {
 	else delete out.statusDockClickAction;
 	if (src.miniCalendarClickAction === 'source' || src.miniCalendarClickAction === 'source-and-editor' || src.miniCalendarClickAction === 'editor') out.miniCalendarClickAction = src.miniCalendarClickAction;
 	else delete out.miniCalendarClickAction;
+	if (typeof src.miniCalendarCompact === 'boolean') out.miniCalendarCompact = src.miniCalendarCompact;
+	else delete out.miniCalendarCompact;
 	if (src.miniCalendarViewMode === 'continuous' || src.miniCalendarViewMode === 'month') out.miniCalendarViewMode = src.miniCalendarViewMode;
 	else delete out.miniCalendarViewMode;
 	if (src.statusDockMode === 'compact' || src.statusDockMode === 'detailed') out.statusDockMode = src.statusDockMode;

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3945,
+  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -159,9 +159,14 @@
       "materializationUpdates": "Sera modifié",
       "miniCalendarClickAction": "Comportement au clic",
       "miniCalendarClickActionDesc": "Choisissez ce qui s’ouvre en cliquant sur un jour ou un numéro de semaine. Les tâches de fichier utilisent l’éditeur de tâches, les autres notes l’éditeur de propriétés. Sur mobile, les notes s’ouvrent dans la vue normale d’Obsidian.",
+      "miniCalendarCollapse": "Afficher la semaine compacte",
+      "miniCalendarCompact": "Mode compact",
+      "miniCalendarCompactDesc": "Affiche une semaine et ses tâches ouvertes dans le mini-calendrier latéral.",
       "miniCalendarContinuous": "Semaines continues",
+      "miniCalendarExpand": "Afficher le calendrier complet",
       "miniCalendarMonth": "Mois",
       "miniCalendarOpenWeek": "Ouvrir la semaine {{week}} : {{title}}",
+      "miniCalendarSaveFailed": "Impossible d’enregistrer la préférence du mini-calendrier.",
       "miniCalendarTitle": "Mini calendrier",
       "miniCalendarViewMode": "Mode d’affichage",
       "miniCalendarViewModeDesc": "Afficher des semaines à défilement continu ou un mois fixe. Concerne uniquement le mini-calendrier latéral.",
@@ -1449,6 +1454,7 @@
       "contextualMenuSurfaceLivePreviewTask": "Tâche en Aperçu en direct",
       "contextualMenuSurfacePinnedTask": "Tâche épinglée",
       "contextualMenuSurfaceReadingRow": "Ligne en vue lecture",
+      "contextualMenuSurfaceSidebarMiniCalendar": "Mini-calendrier latéral",
       "contextualMenuSurfaceTableTask": "Tâche Table",
       "contextualMenuSurfaceTaskCard": "Cartes de tâches",
       "contextualMenuSurfaceTaskWikilinkOverlay": "Superposition de wikilink de tâche",
@@ -3984,5 +3990,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "2b7b389e77f69d8dd3f5080988634091bc0a4e1b962ed57d27993bda853cd9a5"
+  "sourceVersion": "0e2a5212f49aa47803c1e702fc91dfcb1448c0b2b09d8900fb931e1f789b44eb"
 }

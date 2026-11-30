@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3945,
+  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -159,9 +159,14 @@
       "materializationUpdates": "Wird geändert",
       "miniCalendarClickAction": "Klickverhalten",
       "miniCalendarClickActionDesc": "Wähle, was beim Klick auf einen Tag oder eine Wochennummer geöffnet wird. Datei-Aufgaben verwenden den Aufgaben-Editor, andere Notizen den Eigenschaften-Editor. Mobil öffnen sich Notizen in der normalen Obsidian-Ansicht.",
+      "miniCalendarCollapse": "Kompakte Woche anzeigen",
+      "miniCalendarCompact": "Kompaktmodus",
+      "miniCalendarCompactDesc": "Zeigt im Mini-Kalender der Seitenleiste eine Woche und ihre offenen Aufgaben.",
       "miniCalendarContinuous": "Fortlaufende Wochen",
+      "miniCalendarExpand": "Vollständigen Kalender anzeigen",
       "miniCalendarMonth": "Monat",
       "miniCalendarOpenWeek": "Woche {{week}} öffnen: {{title}}",
+      "miniCalendarSaveFailed": "Die Mini-Kalender-Einstellung konnte nicht gespeichert werden.",
       "miniCalendarTitle": "Mini-Kalender",
       "miniCalendarViewMode": "Ansichtsmodus",
       "miniCalendarViewModeDesc": "Eine fortlaufende Wochenansicht oder einen festen Monat anzeigen. Gilt nur für die Mini-Kalender-Seitenleiste.",
@@ -1449,6 +1454,7 @@
       "contextualMenuSurfaceLivePreviewTask": "Live-Vorschau-Aufgabe",
       "contextualMenuSurfacePinnedTask": "Angeheftete Aufgabe",
       "contextualMenuSurfaceReadingRow": "Lesezeile",
+      "contextualMenuSurfaceSidebarMiniCalendar": "Mini-Kalender der Seitenleiste",
       "contextualMenuSurfaceTableTask": "Table-Aufgabe",
       "contextualMenuSurfaceTaskCard": "Aufgabenkarten",
       "contextualMenuSurfaceTaskWikilinkOverlay": "Aufgaben-Wikilink-Overlay",
@@ -3984,5 +3990,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "5252add461179dcf79bb9930cc41ac96eff875819b1d67dac09cf9585b49db3c"
+  "sourceVersion": "9190bc0afc7ee326a31bf998b029020ecc65300699bc6eb0a210a180e9ad85aa"
 }

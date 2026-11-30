@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 /** Regression coverage for centered dates, equal week columns, and accessible tooltip-free week buttons. */
 export async function assertMiniCalendarGeometry(page, continuous = false) {
+ await assertDotPositions(page);
  const geometry = await page.evaluate(continuous => {
   const root = document.getElementById('panel');
   const days = [...root.querySelectorAll('[data-date-key]')];
@@ -45,4 +46,19 @@ export async function assertMiniCalendarGeometry(page, continuous = false) {
  await week.hover(); await page.waitForTimeout(80);
  assert.equal(await page.locator('.operon-hover-tooltip').count(),0);
  await page.locator('#outside').hover();
+}
+
+export async function assertDotPositions(page) {
+ const errors = await page.locator('#panel .operon-mini-task-dots').evaluateAll(dots => dots.map(dot=>{
+  const button=dot.parentElement, box=button.getBoundingClientRect(), rect=dot.getBoundingClientRect();
+  const style=getComputedStyle(button);
+  const label=button.querySelector('.operon-mini-day-number,.operon-mini-month-label') ?? button;
+  const font=getComputedStyle(label), ctx=document.createElement('canvas').getContext('2d');
+  ctx.font=font.fontSize+' '+font.fontFamily;
+  const digitHeight=ctx.measureText('8').actualBoundingBoxAscent;
+  const digitBottom=box.top+(box.height+digitHeight)/2;
+  const border=box.bottom-parseFloat(style.borderBottomWidth);
+  return Math.abs((rect.top+rect.bottom)/2-(border+digitBottom)/2);
+ }));
+ assert.ok(errors.length>0 && errors.every(error=>error<=1.5),JSON.stringify(errors));
 }

@@ -1,3 +1,4 @@
+import { assertCompactWeek, compactControls, assertTaskActivity, installTaskActivity } from './test-support/mini-calendar-task-activity.mjs';
 import { assertMiniCalendarGeometry } from './test-support/mini-calendar-geometry.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.OPERON_TEST_PLAYWRIGHT || 'playwright');
 const bundle = await build({
- stdin: { contents: "export { MiniCalendarView } from './src/ui/calendar/mini-calendar-view';", resolveDir: root },
+ stdin: { contents: "export { MiniCalendarView } from './src/ui/calendar/mini-calendar-view'; export { cleanupTaskContextualHoverMenus } from './src/ui/contextual-hover-menu'; export { SidebarTaskRows } from './src/ui/sidebar-task-rows'; export { DEFAULT_SETTINGS } from './src/types/settings';", resolveDir: root },
  bundle: true, write: false, format: 'iife', globalName: 'Subject', platform: 'browser', logLevel: 'silent',
  plugins: [{ name: 'obsidian-host', setup(builder) {
   builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'host', namespace: 'host' }));
@@ -32,8 +33,8 @@ try {
   console.log(`Checking ${width}px touch=${touch}`);
   await page.setContent(`<style>
    * { box-sizing:border-box } body { margin:0; --font-ui-small:13px; --background-modifier-border:#555; --text-normal:#eee; --text-muted:#aaa; --text-faint:#777; --interactive-accent:#40a0ff; --text-accent:#40a0ff; --background-primary:#222; --background-secondary:#333; --layer-menu:65; font:13px sans-serif; background:#222; color:#eee }
-   button { font:inherit; padding:4px 10px; min-height:28px } #panel { width:${width}px } #outside { position:absolute; left:550px; top:30px }
-   </style><style>${readFileSync(path.join(root, 'styles.css'), 'utf8')}</style><div id="panel"></div><button id="outside">Outside</button>`);
+   button { font:inherit; padding:4px 10px; min-height:28px } #panel { width:${width}px; height:480px } #outside { position:absolute; left:550px; top:30px }
+   </style><style>${readFileSync(path.join(root, 'styles.css'), 'utf8')}</style><div id="panel" class="view-content"></div><button id="outside">Outside</button>`);
   await page.evaluate(() => {
    Element.prototype.createEl = function(tag, options = {}) {
     const el = this.ownerDocument.createElement(tag);
@@ -56,15 +57,23 @@ try {
    window.createSpan = options => document.body.createSpan(options);
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const activityDates = {monday:'2026-11-09',today:'2026-11-13',friday:'2026-11-15'};
+  await page.evaluate(installTaskActivity,activityDates);
   await page.evaluate(async () => {
-   window.settings = { miniCalendarViewMode: 'month', language: 'en', dateDisplayFormat: 'YYYY-MM-DD', calendarWeekStart: 'monday', calendarSidebarShowWeekNumbers: true };
+   window.settings = { ...Subject.DEFAULT_SETTINGS, miniCalendarViewMode: 'month', language: 'en', dateDisplayFormat: 'YYYY-MM-DD', calendarWeekStart: 'monday', calendarSidebarShowWeekNumbers: true };
    const root = document.getElementById('panel');
    window.app = { locale: 'en-US' };
    window.opened = [];
-   window.view = new Subject.MiniCalendarView({ app, contentEl: root, containerEl: root }, () => settings, () => new Date(2026, 10, 13, 12), async request => { opened.push({kind: request.kind, date: request.dateKey}); });
+   });
+  await page.evaluate(compactControls);
+  await page.evaluate(async () => {
+   const root = document.getElementById("panel");
+   window.view = new Subject.MiniCalendarView({ app, contentEl: root, containerEl: root }, () => settings, () => new Date(2026, 10, 13, 12), async request => { opened.push({kind: request.kind, date: request.dateKey}); }, undefined, undefined, window.taskSource, window.controls);
    await view.onOpen();
   });
+  await assertCompactWeek(page,activityDates,touch);
   await assertMiniCalendarGeometry(page);
+  if (!touch && width === 320) await assertTaskActivity(page,activityDates);
   const geometry = await page.evaluate(() => {
    const root = document.getElementById('panel');
    const rect = root.getBoundingClientRect();

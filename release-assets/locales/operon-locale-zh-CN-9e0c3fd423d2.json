@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3945,
+  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -159,9 +159,14 @@
       "materializationUpdates": "将被更改",
       "miniCalendarClickAction": "点击行为",
       "miniCalendarClickActionDesc": "选择点击日期或周数时打开的内容。文件任务使用任务编辑器，其他笔记使用属性编辑器。在移动设备上，笔记在普通 Obsidian 视图中打开。",
+      "miniCalendarCollapse": "显示紧凑周视图",
+      "miniCalendarCompact": "紧凑模式",
+      "miniCalendarCompactDesc": "在侧边栏迷你日历中显示一周及其未完成任务。",
       "miniCalendarContinuous": "连续周视图",
+      "miniCalendarExpand": "显示完整日历",
       "miniCalendarMonth": "月",
       "miniCalendarOpenWeek": "打开 {{week}} 周：{{title}}",
+      "miniCalendarSaveFailed": "无法保存迷你日历偏好设置。",
       "miniCalendarTitle": "迷你日历",
       "miniCalendarViewMode": "视图模式",
       "miniCalendarViewModeDesc": "显示可连续滚动的周或固定月份。仅适用于侧边栏迷你日历。",
@@ -1449,6 +1454,7 @@
       "contextualMenuSurfaceLivePreviewTask": "实时预览任务",
       "contextualMenuSurfacePinnedTask": "置顶任务",
       "contextualMenuSurfaceReadingRow": "阅读行",
+      "contextualMenuSurfaceSidebarMiniCalendar": "侧边栏迷你日历",
       "contextualMenuSurfaceTableTask": "Table 任务",
       "contextualMenuSurfaceTaskCard": "任务卡片",
       "contextualMenuSurfaceTaskWikilinkOverlay": "任务维基链接覆盖层",
@@ -3984,5 +3990,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "46a9fdf2258f128de08bb30dc9e28b92f5074dfa860ecf1b1326e56975539058"
+  "sourceVersion": "0af11cd5c14503a2832b667dcb0909543299e9d794eda7cd84a05f58229a2f8a"
 }

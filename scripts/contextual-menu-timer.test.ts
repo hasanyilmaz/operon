@@ -84,7 +84,7 @@ test('failed stop leaves the active session and Stop appearance intact',async()=
 // Evaluate the production bindings, including lazy callbacks, rather than matching source text.
 const surfaces = [
  'reading-task-row','live-preview-conceal','reading-task-wikilink-overlay','live-preview-task-wikilink-overlay','task-card-controls',
- 'pinned-tasks-dock','pinned-tasks-sidebar-view','time-session-history-view','flow-time-view','upcoming-tasks-sidebar-view','inline-task-bar',
+ 'pinned-tasks-dock','sidebar-task-rows','time-session-history-view','flow-time-view','upcoming-tasks-sidebar-view','inline-task-bar',
  'table/table-task-icon-button','table/table-task-data-type-button','table/operon-table-view','embed-table-processor','calendar/calendar-view','kanban/kanban-view',
 ];
 for(const name of surfaces)test(`${name}: menu state comes from the correct live task`,()=>{
@@ -96,7 +96,7 @@ for(const name of surfaces)test(`${name}: menu state comes from the correct live
   const currentTask={operonId:id,taskId:id};
   const callbacks={isTaskTracking,getActiveTrackerState:()=>({operonId:active})};
   const tracker={isTimerRunning:isTaskTracking};
-  const host={id,task:currentTask,callbacks,tracker,timeTracker:tracker,deps:{chips:callbacks}};
+  const host={id,task:currentTask,callbacks,tracker,isTracking:isTaskTracking,timeTracker:tracker,deps:{chips:callbacks}};
   const globals={task:currentTask,item:currentTask,resolved:{task:currentTask},callbacks,cbs:callbacks,options:{task:currentTask,isTracking:isTaskTracking},deps:callbacks};
   for(const binding of bindings){active='A';const value=expression(binding,ast,globals,host);assert.equal(typeof value==='function'?value(id):value,id==='A');
    if(typeof value==='function'){active='B';assert.equal(value(id),id==='B','binding must read current state on reopening');}}

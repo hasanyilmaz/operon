@@ -14345,12 +14345,16 @@ button.operon-pinned-unpin svg {
    Pinned Tasks Sidebar
    ======================================== */
 
-.view-content.operon-pinned-sidebar-view {
+.view-content.operon-pinned-sidebar-view,
+.operon-mini-compact-list {
 	--operon-pinned-sidebar-control-radius: 8px;
 	--operon-pinned-sidebar-control-border: color-mix(in srgb, var(--text-muted) 26%, var(--background-modifier-border));
 	--operon-pinned-sidebar-control-hover-border: color-mix(in srgb, var(--operon-card-color, var(--interactive-accent)) 38%, var(--background-modifier-border));
 	--operon-pinned-sidebar-control-focus-ring: color-mix(in srgb, var(--operon-card-color, var(--interactive-accent)) 12%, transparent);
 	--operon-pinned-sidebar-row-border: color-mix(in srgb, var(--background-modifier-border) 88%, transparent);
+}
+
+.view-content.operon-pinned-sidebar-view {
 	display: flex;
 	flex-direction: column;
 	height: 100%;
@@ -18924,6 +18928,7 @@ body .operon-calendar-month-picker button.operon-calendar-toolbar-button[aria-pr
 }
 
 /* Keep resizing the continuous week grid inexpensive with themes that stack button shadows. */
+.operon-mini-calendar-view.is-compact .operon-mini-compact-week :where(button),
 .operon-mini-calendar-view.is-continuous .operon-mini-calendar-week :where(button) {
 	box-shadow: none;
 	border-color: var(--background-modifier-border);
@@ -37907,7 +37912,12 @@ body .operon-task-editor.operon-task-editor-phone-desktop:not(.operon-task-edito
 .operon-mini-calendar-view {
 	padding: 12px;
 	min-width: 0;
-	overflow: auto;
+	min-height: 0;
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	overflow: hidden;
 }
 
 .operon-mini-calendar-view .operon-calendar-sidebar-month-weekdays.has-week-numbers,
@@ -37934,27 +37944,27 @@ body .operon-task-editor.operon-task-editor-phone-desktop:not(.operon-task-edito
 	box-sizing: border-box;
 }
 
-/* Standalone Mini Calendar: fixed header above a bounded week viewport. */
-.operon-mini-calendar-view.is-continuous {
+/* Keep the selected full layout's header and footer geometry in compact mode. */
+.operon-mini-calendar-view:not(.is-month-layout) {
 	--operon-mini-calendar-edge-gap: 5px;
-	display: flex;
-	flex-direction: column;
-	gap: 5px;
+	gap: var(--operon-mini-calendar-edge-gap);
 	padding-top: 0;
-	height: 100%;
-	min-height: 0;
-	box-sizing: border-box;
-	overflow: hidden;
 }
-.view-content.operon-mini-calendar-view.is-continuous {
+.view-content.operon-mini-calendar-view:not(.is-month-layout) {
 	padding-bottom: var(--operon-mini-calendar-edge-gap);
 }
-.operon-mini-calendar-view.is-continuous > .operon-calendar-sidebar-month-nav,
-.operon-mini-calendar-view.is-continuous > .operon-calendar-sidebar-month-weekdays { flex: 0 0 auto; }
-.operon-mini-calendar-view.is-continuous > .operon-calendar-sidebar-month-nav {
+.operon-mini-calendar-view .operon-calendar-sidebar-month-nav,
+.operon-mini-calendar-view .operon-calendar-sidebar-month-weekdays { flex: none; }
+.operon-mini-calendar-view:not(.is-month-layout) > .operon-calendar-sidebar-month-nav {
 	padding-top: var(--operon-mini-calendar-edge-gap);
 	margin-bottom: 5px;
 }
+.operon-mini-calendar-view.is-month-layout { gap: 10px; }
+.operon-mini-calendar-view.is-month-layout:not(.is-compact) > .operon-calendar-sidebar-month-grid {
+	min-height: 0;
+	overflow-y: auto;
+}
+.operon-mini-calendar-view.is-month-layout > .operon-mini-task-footer { margin-top: auto; }
 .operon-mini-calendar-scroll {
 	flex: 1 1 0;
 	min-height: 0;
@@ -37974,6 +37984,7 @@ body .operon-task-editor.operon-task-editor-phone-desktop:not(.operon-task-edito
 	padding-bottom: 6px;
 	box-sizing: border-box;
 }
+.operon-mini-calendar-view .operon-mini-compact-week :is(.operon-calendar-sidebar-month-day, .operon-calendar-sidebar-month-weeknum),
 .operon-mini-calendar-view .operon-mini-calendar-week .operon-calendar-sidebar-month-day,
 .operon-mini-calendar-view .operon-mini-calendar-week .operon-calendar-sidebar-month-weeknum {
 	height: 36px;
@@ -37998,13 +38009,14 @@ body.is-mobile .operon-mini-calendar-view .operon-calendar-sidebar-month-day,
 body.is-mobile .operon-mini-calendar-view button.operon-calendar-sidebar-month-weeknum,
 body.is-mobile .operon-mini-calendar-view .operon-calendar-toolbar-button { height: 44px; min-height: 44px; }
 @media (any-pointer: coarse) {
+	.operon-mini-calendar-view.is-compact .operon-mini-compact-week button,
 	.operon-mini-calendar-view.is-continuous .operon-calendar-sidebar-month-day,
 	.operon-mini-calendar-view.is-continuous button.operon-calendar-sidebar-month-weeknum,
 	.operon-mini-calendar-view .operon-calendar-sidebar-month-day,
 	.operon-mini-calendar-view button.operon-calendar-sidebar-month-weeknum,
 	.operon-mini-calendar-view .operon-calendar-toolbar-button { height: 44px; min-height: 44px; }
 	.operon-mini-calendar-view { padding: 8px; }
-	.operon-mini-calendar-view .operon-calendar-sidebar-month-nav { grid-template-columns: 36px minmax(0, 1fr) 36px; gap: 4px; }
+	.operon-mini-calendar-view .operon-calendar-sidebar-month-nav { --operon-mini-nav-size: 36px; grid-template-columns: 36px minmax(0, 1fr) 36px; gap: 4px; }
 	.operon-mini-calendar-view .operon-calendar-sidebar-month-weekdays,
 	.operon-mini-calendar-view .operon-calendar-sidebar-month-grid { gap: 6px 2px; }
 }
@@ -38204,3 +38216,33 @@ body .operon-property-editor .operon-editor-text-field-group.is-description > bu
 	overflow-y: auto;
 	padding-inline-start: var(--size-4-8);
 }
+
+/* Task activity in the standalone Mini Calendar. */
+.operon-mini-calendar-view :is(button[data-week-date], button[data-date-key]) { position: relative; }
+.operon-mini-task-dots {
+ /* Halfway between the centered digit’s lower edge and the bottom border. */
+ position: absolute; inset: calc(75% + 0.25cap) 0 auto; transform: translateY(-50%); display: flex; justify-content: center; gap: 2px; pointer-events: none;
+}
+.operon-mini-task-dots > span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.operon-mini-calendar-view :is(.operon-mini-task-bar, .operon-mini-task-metric) > .is-finished { color: var(--operon-mini-finished); }
+.operon-mini-calendar-view :is(.operon-mini-task-dots, .operon-mini-task-bar, .operon-mini-task-metric) > .is-overdue { color: var(--operon-mini-overdue); }
+.operon-mini-calendar-view :is(.operon-mini-task-dots, .operon-mini-task-bar, .operon-mini-task-metric) > .is-today { color: var(--operon-mini-today); }
+.operon-mini-calendar-view :is(.operon-mini-task-dots, .operon-mini-task-bar, .operon-mini-task-metric) > .is-planned { color: var(--interactive-accent); }
+.operon-mini-task-footer { flex: none; min-height: calc(8px + 1.5em); line-height: 1.5; min-width: 0; margin-top: 4px; font-size: var(--font-ui-smaller); }
+.operon-mini-task-bar { display: flex; gap: 2px; height: 4px; overflow: hidden; border-radius: 2px; }
+.operon-mini-task-bar > span {
+ flex-basis: 0; min-width: 0;
+ background-image: linear-gradient(to right, currentColor 0 max(65%, calc(100% - 2px)), transparent 0);
+}
+.operon-mini-task-summary { display: flex; align-items: baseline; gap: 4px; padding-top: 4px; white-space: nowrap; color: var(--text-muted); overflow: hidden; }
+.operon-mini-task-scope, .operon-mini-task-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.operon-mini-task-scope { margin-inline-end: auto; color: var(--text-normal); }
+.operon-mini-task-metric { display: inline-flex; min-width: 0; gap: 3px; align-items: baseline; }
+.operon-mini-task-metric + .operon-mini-task-metric { border-inline-start: 1px solid var(--background-modifier-border); padding-inline-start: 4px; }
+.operon-mini-task-metric b { font-variant-numeric: tabular-nums; }
+
+.operon-mini-calendar-view .operon-calendar-sidebar-month-nav.has-compact-toggle {
+	grid-template-columns: var(--operon-mini-nav-size, 30px) minmax(0, 1fr) repeat(2, var(--operon-mini-nav-size, 30px));
+}
+.operon-mini-calendar-view.is-compact > .operon-mini-compact-list { flex: 1 1 0; overflow-x: hidden; }
+.operon-mini-calendar-view.is-compact .operon-mini-compact-week button.is-anchor { border-color: var(--interactive-accent); }

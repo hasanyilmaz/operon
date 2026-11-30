@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3945,
+  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -159,9 +159,14 @@
       "materializationUpdates": "Будет изменено",
       "miniCalendarClickAction": "Действие при нажатии",
       "miniCalendarClickActionDesc": "Выберите, что открывать при нажатии на день или номер недели. Для файлов-задач используется редактор задач, для остальных заметок — редактор свойств. На мобильном устройстве заметки открываются в обычном представлении Obsidian.",
+      "miniCalendarCollapse": "Показать одну неделю",
+      "miniCalendarCompact": "Компактный режим",
+      "miniCalendarCompactDesc": "Показывает одну неделю и её открытые задачи в боковом мини-календаре.",
       "miniCalendarContinuous": "Непрерывные недели",
+      "miniCalendarExpand": "Показать полный календарь",
       "miniCalendarMonth": "Месяц",
       "miniCalendarOpenWeek": "Открыть неделю {{week}}: {{title}}",
+      "miniCalendarSaveFailed": "Не удалось сохранить настройку мини-календаря.",
       "miniCalendarTitle": "Мини-календарь",
       "miniCalendarViewMode": "Режим отображения",
       "miniCalendarViewModeDesc": "Показывать непрерывно прокручиваемые недели или фиксированный месяц. Только для мини-календаря на боковой панели.",
@@ -1449,6 +1454,7 @@
       "contextualMenuSurfaceLivePreviewTask": "Задача Live Preview",
       "contextualMenuSurfacePinnedTask": "Закреплённая задача",
       "contextualMenuSurfaceReadingRow": "Строка режима чтения",
+      "contextualMenuSurfaceSidebarMiniCalendar": "Мини-календарь боковой панели",
       "contextualMenuSurfaceTableTask": "Задача Table",
       "contextualMenuSurfaceTaskCard": "Карточки задач",
       "contextualMenuSurfaceTaskWikilinkOverlay": "Оверлей вики-ссылки задачи",
@@ -3984,5 +3990,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "9b83c7781e75c0a5dfe4b54a3b90aa6662855fe1e9c5be4ebaf9090f17f1afa8"
+  "sourceVersion": "85381c25d318f5e6803de8e96ec60b95d695ea4f3c4fdfd9feff19b5041f0e5d"
 }

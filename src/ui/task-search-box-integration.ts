@@ -321,8 +321,7 @@ export function getTaskModifiedTime(task: IndexedTask): number {
 	return Date.parse(task.datetimeModified || task.fieldValues['datetimeModified'] || '') || 0;
 }
 
-export function getTaskOverdueDate(task: IndexedTask): string | null {
-	const today = localToday();
+export function getTaskOverdueDate(task: IndexedTask, today = localToday()): string | null {
 	const scheduled = (task.fieldValues['dateScheduled'] ?? '').trim();
 	const due = (task.fieldValues['dateDue'] ?? '').trim();
 	const overdueDates = [scheduled, due].filter(value => isPastDateKey(value, today));
@@ -330,13 +329,13 @@ export function getTaskOverdueDate(task: IndexedTask): string | null {
 	return overdueDates.sort((left, right) => left.localeCompare(right))[0] ?? null;
 }
 
-export function getTaskHappensTodayPriority(task: IndexedTask): number {
+export function getTaskHappensTodayPriority(task: IndexedTask, today = localToday()): number {
 	const due = (task.fieldValues['dateDue'] ?? '').trim();
-	if (isTodayDateKey(due)) return 1;
+	if (isTodayDateKey(due, today)) return 1;
 	const scheduled = (task.fieldValues['dateScheduled'] ?? '').trim();
-	if (isTodayDateKey(scheduled)) return 2;
+	if (isTodayDateKey(scheduled, today)) return 2;
 	const started = (task.fieldValues['dateStarted'] ?? '').trim();
-	if (isTodayDateKey(started)) return 3;
+	if (isTodayDateKey(started, today)) return 3;
 	return 0;
 }
 
@@ -352,6 +351,6 @@ function isPastDateKey(value: string, today: string): boolean {
 	return /^\d{4}-\d{2}-\d{2}$/.test(value) && value < today;
 }
 
-function isTodayDateKey(value: string): boolean {
-	return /^\d{4}-\d{2}-\d{2}$/.test(value) && value === localToday();
+function isTodayDateKey(value: string, today: string): boolean {
+	return /^\d{4}-\d{2}-\d{2}$/.test(value) && value === today;
 }

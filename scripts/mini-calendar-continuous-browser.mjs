@@ -1,3 +1,4 @@
+import { assertCompactWeek, compactControls, assertTaskActivity, installTaskActivity } from './test-support/mini-calendar-task-activity.mjs';
 import { assertMiniCalendarGeometry } from './test-support/mini-calendar-geometry.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
 const { chromium, webkit } = require(process.env.OPERON_TEST_PLAYWRIGHT || 'playwright');
 const bundle = await build({
- stdin: { contents: "export { MiniCalendarView } from './src/ui/calendar/mini-calendar-view';", resolveDir: root },
+ stdin: { contents: "export { MiniCalendarView } from './src/ui/calendar/mini-calendar-view'; export { cleanupTaskContextualHoverMenus } from './src/ui/contextual-hover-menu'; export { SidebarTaskRows } from './src/ui/sidebar-task-rows'; export { DEFAULT_SETTINGS } from './src/types/settings';", resolveDir: root },
  bundle: true, write: false, format: 'iife', globalName: 'Subject', platform: 'browser', logLevel: 'silent',
  plugins: [{ name: 'obsidian-host', setup(builder) {
   builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'host', namespace: 'host' }));
@@ -71,16 +72,24 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(4000);
   console.log(`${engine} ${width}x${height} touch=${touch}`);
-  await page.setContent(`<style>*{box-sizing:border-box}body{margin:0;--font-ui-small:13px;--background-modifier-border:#555;--text-normal:#eee;--text-muted:#aaa;--text-faint:#777;--interactive-accent:#40a0ff;--text-accent:#40a0ff;--background-primary:#222;--background-secondary:#333;--layer-menu:65;font:13px sans-serif}button{font:inherit;padding:4px 10px;min-height:28px}#panel{width:${width}px;height:${height}px}#outside{position:absolute;left:600px;top:20px}</style><style>${css}</style><div id="panel"></div><button id="outside">Outside</button>`);
+  await page.setContent(`<style>*{box-sizing:border-box}body{margin:0;--font-ui-small:13px;--background-modifier-border:#555;--text-normal:#eee;--text-muted:#aaa;--text-faint:#777;--interactive-accent:#40a0ff;--text-accent:#40a0ff;--background-primary:#222;--background-secondary:#333;--layer-menu:65;font:13px sans-serif}button{font:inherit;padding:4px 10px;min-height:28px}#panel{width:${width}px;height:${height}px}#outside{position:absolute;left:600px;top:20px}</style><style>${css}</style><div id="panel" class="view-content"></div><button id="outside">Outside</button>`);
   await installHost(page); await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const activityDates = {monday:'2027-01-11',today:'2027-01-13',friday:'2027-01-15'};
+  await page.evaluate(installTaskActivity,activityDates);
   await page.evaluate(async () => {
-   window.settings = { language: 'en', dateDisplayFormat: 'YYYY-MM-DD', calendarWeekStart: 'monday', calendarSidebarShowWeekNumbers: true, weeklyNoteFormat: 'GGGG-[W]WW' };
+   window.settings = { ...Subject.DEFAULT_SETTINGS, language: 'en', dateDisplayFormat: 'YYYY-MM-DD', calendarWeekStart: 'monday', calendarSidebarShowWeekNumbers: true, weeklyNoteFormat: 'GGGG-[W]WW' };
    const root = document.getElementById('panel'); window.app = { locale: 'en-US' }; window.opened = []; window.now = new Date(2027, 0, 13, 12);
-   window.view = new Subject.MiniCalendarView({ app, contentEl: root, containerEl: root }, () => settings, () => now, async request => { opened.push(request); });
+   });
+  await page.evaluate(compactControls);
+  await page.evaluate(async () => {
+   const root = document.getElementById("panel");
+   window.view = new Subject.MiniCalendarView({ app, contentEl: root, containerEl: root }, () => settings, () => now, async request => { opened.push(request); }, undefined, undefined, window.taskSource, window.controls);
    await view.onOpen();
   });
+  await assertCompactWeek(page,activityDates,touch);
   await settle(page);
   await assertMiniCalendarGeometry(page, true);
+  if (!touch && width === 320 && height === 480) await assertTaskActivity(page,activityDates);
   if (!touch && width === 320 && height === 480) {
    const theme = await page.addStyleTag({ content: 'button:not(.clickable-icon){box-shadow:0 2px 3px #aaa,0 1px 2px #bbb}' });
    for (const selector of ['.operon-calendar-sidebar-month-day', '.operon-calendar-sidebar-month-weeknum']) {
