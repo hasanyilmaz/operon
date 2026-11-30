@@ -2601,6 +2601,8 @@
 		"miniCalendarClickAction": "クリック時の動作",
 		"miniCalendarClickActionDesc": "日付や週番号をクリックしたときに開く画面を選択します。ファイルタスクにはタスクエディター、その他のノートにはプロパティエディターを使います。モバイルでは通常のObsidianビューでノートを開きます。",
 		"miniCalendarOpenWeek": "週 {{week}} を開く: {{title}}",
+		"miniCalendarLate": "開始時刻超過",
+		"miniCalendarLateDescription": "今日の開始予定時刻を過ぎた未完了のタスク。",
 		"miniCalendarCompact": "コンパクトモード",
 		"miniCalendarCompactDesc": "サイドバーのミニカレンダーに1週間とその未完了タスクを表示します。",
 		"miniCalendarExpand": "カレンダー全体を表示",

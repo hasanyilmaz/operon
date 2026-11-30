@@ -2601,6 +2601,8 @@
 		"miniCalendarClickAction": "Tıklama davranışı",
 		"miniCalendarClickActionDesc": "Bir güne veya hafta numarasına tıkladığınızda ne açılacağını seçin. Dosya görevleri Task Editor, diğer notlar Property Editor kullanır. Mobilde notlar normal Obsidian görünümünde açılır.",
 		"miniCalendarOpenWeek": "{{week}} haftasını aç: {{title}}",
+		"miniCalendarLate": "Saati geçmiş",
+		"miniCalendarLateDescription": "Bugün için belirlenen başlangıç saati geçmiş açık görevler.",
 		"miniCalendarCompact": "Kompakt mod",
 		"miniCalendarCompactDesc": "Kenar çubuğundaki mini takvimde tek haftayı ve açık görevlerini göster.",
 		"miniCalendarExpand": "Tam takvimi göster",

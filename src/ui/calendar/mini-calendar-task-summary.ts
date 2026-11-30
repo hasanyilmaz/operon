@@ -21,10 +21,10 @@ export class MiniCalendarTaskSummary {
 	private lastSummary = '';
 	private compactDay: string | null = null;
 
-	constructor(private readonly root: HTMLElement, source: MiniCalendarTaskSource, today: string,
+	constructor(private readonly root: HTMLElement, source: MiniCalendarTaskSource, today: string, clock: () => Date,
 		private readonly onTasksChanged?: () => void) {
 		this.today = today;
-		this.counts = new MiniCalendarTaskCounts(source);
+		this.counts = new MiniCalendarTaskCounts(source, clock);
 		this.counts.reset(today);
 		this.unsubscribe = source.subscribeIndexReconciliation(event => {
 			if (event.kind === 'full') this.counts.reset(this.today);
@@ -96,16 +96,19 @@ export class MiniCalendarTaskSummary {
 
 	readonly decorate = (button: HTMLButtonElement): void => {
 		const values = this.values(button);
-		const mask = dotKinds.filter(kind => values[kind]).join(' ');
+		// Overdue and Late share a single red dot, even when both have tasks.
+		const visible = dotKinds.filter(kind => values[kind] || (kind === 'overdue' && values.late));
+		const mask = visible.join(' ');
 		if ((button.dataset.taskKinds ?? '') === mask) return;
 		button.dataset.taskKinds = mask;
 		button.querySelector('.operon-mini-task-dots')?.remove();
 		if (!mask) return;
 		const dots = button.createSpan({ cls: 'operon-mini-task-dots', attr: { 'aria-hidden': 'true' } });
-		for (const kind of dotKinds) if (values[kind]) dots.createSpan('is-' + kind);
+		for (const kind of visible) dots.createSpan('is-' + kind);
 	};
 
-	private refresh(): void {
+	refresh(): void {
+		this.counts.sampleClock();
 		if (!this.options) return;
 		this.root.querySelectorAll<HTMLButtonElement>(cells).forEach(this.decorate);
 		this.draw();
@@ -143,6 +146,7 @@ export class MiniCalendarTaskSummary {
 		const labels = {
 			finished: t('calendar', 'finished'),
 			overdue: t('calendar', 'overdue'),
+			late: t('calendar', 'miniCalendarLate'),
 			today: new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(0, 'day')
 				.replace(/^./u, first => first.toLocaleUpperCase(lang)),
 			planned: t('calendar', 'timeTrackerGridLane_planned'),
@@ -150,6 +154,7 @@ export class MiniCalendarTaskSummary {
 		for (const kind of taskKinds) {
 			if (!values[kind]) continue;
 			const metric = line.createSpan('operon-mini-task-metric');
+			if (kind === 'late') metric.title = t('calendar', 'miniCalendarLateDescription');
 			metric.createSpan({ cls: 'operon-mini-task-label', text: labels[kind] });
 			metric.createEl('b', { cls: 'is-' + kind, text: String(values[kind]) });
 		}

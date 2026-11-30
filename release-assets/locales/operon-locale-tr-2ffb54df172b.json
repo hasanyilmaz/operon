@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3945,
-  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
+  "keyCount": 3947,
+  "keyFingerprint": "db59a07eae26dca4fa00eecc77be99e3d8c5981b3ab65bb85d0c8594d7cac094",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -164,6 +164,8 @@
       "miniCalendarCompactDesc": "Kenar çubuğundaki mini takvimde tek haftayı ve açık görevlerini göster.",
       "miniCalendarContinuous": "Sürekli haftalar",
       "miniCalendarExpand": "Tam takvimi göster",
+      "miniCalendarLate": "Saati geçmiş",
+      "miniCalendarLateDescription": "Bugün için belirlenen başlangıç saati geçmiş açık görevler.",
       "miniCalendarMonth": "Ay",
       "miniCalendarOpenWeek": "{{week}} haftasını aç: {{title}}",
       "miniCalendarSaveFailed": "Mini takvim tercihi kaydedilemedi.",
@@ -3990,5 +3992,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "0f01bce088e042eb3ee8e5b5aaf6628cfb56633cea1cf1eba488464f82743c5b"
+  "sourceVersion": "c0901fcd9c0f7ceaa83e066208831e285cef1369cf9cd282ded8ad696447e0e0"
 }

@@ -2601,6 +2601,8 @@
 		"miniCalendarClickAction": "Click behavior",
 		"miniCalendarClickActionDesc": "Choose what opens when you click a day or week number. File Tasks use Task Editor; other notes use Property Editor. On mobile, notes open in the normal Obsidian view.",
 		"miniCalendarOpenWeek": "Open week {{week}}: {{title}}",
+		"miniCalendarLate": "Late",
+		"miniCalendarLateDescription": "Open tasks whose scheduled start time has passed today.",
 		"miniCalendarCompact": "Compact mode",
 		"miniCalendarCompactDesc": "Show one week and its open tasks in the sidebar Mini Calendar.",
 		"miniCalendarExpand": "Show full calendar",

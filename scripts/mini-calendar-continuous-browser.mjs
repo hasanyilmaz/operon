@@ -86,6 +86,32 @@ try {
    window.view = new Subject.MiniCalendarView({ app, contentEl: root, containerEl: root }, () => settings, () => now, async request => { opened.push(request); }, undefined, undefined, window.taskSource, window.controls);
    await view.onOpen();
   });
+  if (!touch && width === 320 && height === 480) {
+   // Advance the injected clock while the real sidebar timer is pending. No edit,
+   // pointer move or focus event should be needed to repaint the same day.
+   await page.locator('[data-date-key="'+activityDates.today+'"]').hover();
+   await page.evaluate(date => {
+    now = new Date(date+'T11:59:59.950');
+    taskSource.move('timed', {dateScheduled:date, datetimeStart:date+'T12:00', datetimeEnd:date+'T13:00'});
+    now = new Date(date+'T12:00:00.001');
+   },activityDates.today);
+   const foot = page.locator('.operon-mini-task-footer');
+   await foot.locator('b.is-late').waitFor();
+   assert.equal(await foot.locator('b.is-today').innerText(),'2');
+   assert.equal(await foot.locator('b.is-late').innerText(),'1');
+   assert.equal(await foot.locator('b.is-overdue').count(),0);
+   assert.equal(await page.locator('[data-date-key="'+activityDates.today+'"] .operon-mini-task-dots .is-overdue').count(),1);
+   assert.equal(await page.locator('.operon-mini-compact-list [data-title="timed"]').count(),1);
+   await page.locator('[data-week-date]').first().hover();
+   assert.deepEqual(await foot.locator('.operon-mini-task-label').allTextContents(), ['Finished','Overdue','Late','Today','Planned']);
+   assert.equal(await foot.locator('.operon-mini-task-metric[title]').getAttribute('title'),'Open tasks whose scheduled start time has passed today.');
+   const colors = await foot.locator('b.is-overdue, b.is-late, .operon-mini-task-bar > :is(.is-overdue, .is-late)').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).color));
+   assert.equal(colors.length,4);
+   assert.equal(new Set(colors).size,1);
+   assert.equal(await page.locator('[data-week-date] .operon-mini-task-dots > span').count(),3);
+   await page.evaluate(()=>taskSource.move('timed',null));
+   await page.locator('[data-week-date]').first().hover();
+  }
   await assertCompactWeek(page,activityDates,touch);
   await settle(page);
   await assertMiniCalendarGeometry(page, true);

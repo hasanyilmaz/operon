@@ -1,15 +1,22 @@
 import type { OperonIndexer } from '../../indexer/indexer';
 import { getTaskDisplayTitle } from '../../core/task-display-title';
+import { validUpcomingTimestamp } from '../../core/upcoming-task-query';
 import type { IndexedTask } from '../../types/fields';
 import { getTaskHappensTodayPriority, getTaskOverdueDate } from '../task-search-box-integration';
 import { miniCalendarDate, miniCalendarDay, miniCalendarWeekStart } from './mini-calendar-scroll';
 
 export type MiniCalendarTaskSource = Pick<OperonIndexer, 'getAllTasks' | 'getTask' | 'subscribeIndexReconciliation'>;
 export const dotKinds = ['overdue', 'today', 'planned'] as const;
-export const taskKinds = ['finished', ...dotKinds] as const;
+export const taskKinds = ['finished', 'overdue', 'late', 'today', 'planned'] as const;
 type Kind = typeof taskKinds[number];
 export type TaskCounts = Record<Kind, number>;
-const empty = (): TaskCounts => ({ finished: 0, overdue: 0, today: 0, planned: 0 });
+const empty = (): TaskCounts => ({ finished: 0, overdue: 0, late: 0, today: 0, planned: 0 });
+
+function miniCalendarStartToday(task: IndexedTask | undefined, today: string): number | null {
+	const start = task?.fieldValues.datetimeStart?.trim().replace(' ', 'T');
+	if (task?.checkbox !== 'open' || !start?.startsWith(today + 'T')) return null;
+	return validUpcomingTimestamp(start, true);
+}
 
 /** Each task contributes at most one date in each category. Keep its old contribution for removals. */
 export class MiniCalendarTaskCounts {
@@ -19,13 +26,17 @@ export class MiniCalendarTaskCounts {
 	private readonly additionalTodayIds = new Set<string>();
 	private readonly listDateById = new Map<string, string>();
 	private readonly idsByListDate = new Map<string, Set<string>>();
+	private readonly startsToday = new Map<string, number>();
 	private today = '';
+	private observedTime = 0;
 
-	constructor(private readonly source: MiniCalendarTaskSource) {}
+	constructor(private readonly source: MiniCalendarTaskSource, private readonly clock: () => Date = () => new Date()) {}
 
 	reset(today: string): void {
 		this.today = today;
+		this.sampleClock();
 		this.byDay.clear();
+		this.startsToday.clear();
 		this.additionalTodayIds.clear();
 		this.listDateById.clear();
 		this.idsByListDate.clear();
@@ -48,7 +59,11 @@ export class MiniCalendarTaskCounts {
 			.map(value => value?.trim()).filter((value): value is string => !!value && /^\d{4}-\d{2}-\d{2}$/u.test(value)
 				&& value >= '0001-01-01' && miniCalendarDate(miniCalendarDay(value)) === value) : [];
 		const first = dates.sort()[0];
-		const alsoToday = first !== this.today && dates.includes(this.today);
+		const start = miniCalendarStartToday(task, this.today);
+		const startChanged = (this.startsToday.get(id) ?? null) !== start;
+		if (start !== null) this.startsToday.set(id, start);
+		else this.startsToday.delete(id);
+		const alsoToday = first !== this.today && (dates.includes(this.today) || start !== null);
 		const todayMembershipChanged = this.additionalTodayIds.has(id) !== alsoToday;
 		if (alsoToday) this.additionalTodayIds.add(id);
 		else this.additionalTodayIds.delete(id);
@@ -74,7 +89,7 @@ export class MiniCalendarTaskCounts {
 		} else if (task?.checkbox === 'open') {
 			const overdue = getTaskOverdueDate(task, this.today);
 			if (overdue) after.overdue = overdue;
-			if (getTaskHappensTodayPriority(task, this.today)) after.today = this.today;
+			if (start !== null || getTaskHappensTodayPriority(task, this.today)) after.today = this.today;
 			const scheduled = task.fieldValues.dateScheduled?.trim() ?? '';
 			if (/^\d{4}-\d{2}-\d{2}$/u.test(scheduled) && scheduled > this.today) after.planned = scheduled;
 		}
@@ -99,7 +114,7 @@ export class MiniCalendarTaskCounts {
 			if (taskKinds.some(kind => after[kind])) this.byId.set(id, after);
 			else this.byId.delete(id);
 		}
-		return changed || first !== previous || todayMembershipChanged;
+		return changed || first !== previous || todayMembershipChanged || startChanged;
 	}
 
 	tasks(date: string, days: number, fileTitle: boolean): IndexedTask[] {
@@ -111,12 +126,38 @@ export class MiniCalendarTaskCounts {
 			if (day === this.today) for (const id of this.additionalTodayIds) ids.add(id);
 		}
 		const tasks = Array.from(ids, id => this.source.getTask(id)).filter((task): task is IndexedTask => !!task);
-		return tasks.sort((a, b) => this.listDateById.get(a.operonId)!.localeCompare(this.listDateById.get(b.operonId)!)
+		return tasks.sort((a, b) => (this.listDateById.get(a.operonId) ?? this.today).localeCompare(this.listDateById.get(b.operonId) ?? this.today)
 			|| getTaskDisplayTitle(a, fileTitle).localeCompare(getTaskDisplayTitle(b, fileTitle))
 			|| a.operonId.localeCompare(b.operonId));
 	}
 
-	day(date: string): TaskCounts { return this.byDay.get(date) ?? empty(); }
+	// Use one clock reading for every cell and the next wake, even if a render crosses a start time.
+	sampleClock(): void { this.observedTime = this.clock().getTime(); }
+
+	nextStartChange(): number {
+		let next = Infinity;
+		for (const start of this.startsToday.values()) {
+			if (start >= this.observedTime) next = Math.min(next, start + 1);
+		}
+		return next;
+	}
+
+	private applyElapsedStarts(counts: TaskCounts, first: string): TaskCounts {
+		const result = { ...counts };
+		for (const [id, start] of this.startsToday) {
+			if (this.observedTime <= start) continue;
+			result.today--;
+			// A past scheduled/due date may already count this task in the same week.
+			const overdueDate = this.byId.get(id)?.overdue;
+			if (!overdueDate || overdueDate < first) result.late++;
+		}
+		return result;
+	}
+
+	day(date: string): TaskCounts {
+		const counts = this.byDay.get(date) ?? empty();
+		return date === this.today ? this.applyElapsedStarts(counts, date) : counts;
+	}
 
 	week(date: string, start: 'sunday' | 'monday'): TaskCounts {
 		const first = miniCalendarWeekStart(miniCalendarDay(date), start);
@@ -125,6 +166,8 @@ export class MiniCalendarTaskCounts {
 			const counts = this.byDay.get(miniCalendarDate(first + i));
 			if (counts) for (const kind of taskKinds) total[kind] += counts[kind];
 		}
-		return total;
+		const weekStart = miniCalendarDate(first);
+		return weekStart <= this.today && this.today <= miniCalendarDate(first + 6)
+			? this.applyElapsedStarts(total, weekStart) : total;
 	}
 }

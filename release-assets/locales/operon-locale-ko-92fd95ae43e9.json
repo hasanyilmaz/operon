@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3945,
-  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
+  "keyCount": 3947,
+  "keyFingerprint": "db59a07eae26dca4fa00eecc77be99e3d8c5981b3ab65bb85d0c8594d7cac094",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -164,6 +164,8 @@
       "miniCalendarCompactDesc": "사이드바 미니 캘린더에 한 주와 해당 주의 미완료 작업을 표시합니다.",
       "miniCalendarContinuous": "연속 주 보기",
       "miniCalendarExpand": "전체 캘린더 표시",
+      "miniCalendarLate": "시작 지연",
+      "miniCalendarLateDescription": "오늘 예정된 시작 시각이 지난 미완료 작업입니다.",
       "miniCalendarMonth": "월",
       "miniCalendarOpenWeek": "{{week}} 주 열기: {{title}}",
       "miniCalendarSaveFailed": "미니 캘린더 설정을 저장하지 못했습니다.",
@@ -3990,5 +3992,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "f31e2095f64591a369f3a975d4bdb5fdc2beb125c5a77ab19c20124fc9b398ab"
+  "sourceVersion": "e46074b632374bfa490dcf03eac5ec0980fac10dbd5c2074b7ac23d6e472b4ce"
 }

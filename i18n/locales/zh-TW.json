@@ -2601,6 +2601,8 @@
 		"miniCalendarClickAction": "點擊行為",
 		"miniCalendarClickActionDesc": "選擇點擊日期或週數時開啟的內容。檔案任務使用任務編輯器，其他筆記使用屬性編輯器。在行動裝置上，筆記會在一般 Obsidian 檢視中開啟。",
 		"miniCalendarOpenWeek": "開啟 {{week}} 週：{{title}}",
+		"miniCalendarLate": "已過開始時間",
+		"miniCalendarLateDescription": "已過今天預定開始時間的未完成任務。",
 		"miniCalendarCompact": "精簡模式",
 		"miniCalendarCompactDesc": "在側邊欄迷你日曆中顯示一週及其未完成的任務。",
 		"miniCalendarExpand": "顯示完整日曆",

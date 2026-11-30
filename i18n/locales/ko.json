@@ -2601,6 +2601,8 @@
 		"miniCalendarClickAction": "클릭 동작",
 		"miniCalendarClickActionDesc": "날짜나 주 번호를 클릭할 때 열 화면을 선택합니다. 파일 작업은 작업 편집기를, 다른 노트는 속성 편집기를 사용합니다. 모바일에서는 일반 Obsidian 보기로 노트를 엽니다.",
 		"miniCalendarOpenWeek": "{{week}} 주 열기: {{title}}",
+		"miniCalendarLate": "시작 지연",
+		"miniCalendarLateDescription": "오늘 예정된 시작 시각이 지난 미완료 작업입니다.",
 		"miniCalendarCompact": "간결 모드",
 		"miniCalendarCompactDesc": "사이드바 미니 캘린더에 한 주와 해당 주의 미완료 작업을 표시합니다.",
 		"miniCalendarExpand": "전체 캘린더 표시",

@@ -38225,7 +38225,7 @@ body .operon-property-editor .operon-editor-text-field-group.is-description > bu
 }
 .operon-mini-task-dots > span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .operon-mini-calendar-view :is(.operon-mini-task-bar, .operon-mini-task-metric) > .is-finished { color: var(--operon-mini-finished); }
-.operon-mini-calendar-view :is(.operon-mini-task-dots, .operon-mini-task-bar, .operon-mini-task-metric) > .is-overdue { color: var(--operon-mini-overdue); }
+.operon-mini-calendar-view :is(.operon-mini-task-dots, .operon-mini-task-bar, .operon-mini-task-metric) > :is(.is-overdue, .is-late) { color: var(--operon-mini-overdue); }
 .operon-mini-calendar-view :is(.operon-mini-task-dots, .operon-mini-task-bar, .operon-mini-task-metric) > .is-today { color: var(--operon-mini-today); }
 .operon-mini-calendar-view :is(.operon-mini-task-dots, .operon-mini-task-bar, .operon-mini-task-metric) > .is-planned { color: var(--interactive-accent); }
 .operon-mini-task-footer { flex: none; min-height: calc(8px + 1.5em); line-height: 1.5; min-width: 0; margin-top: 4px; font-size: var(--font-ui-smaller); }

@@ -2601,6 +2601,8 @@
 		"miniCalendarClickAction": "Comportamento ao clicar",
 		"miniCalendarClickActionDesc": "Escolha o que abrir ao clicar em um dia ou número de semana. Tarefas de arquivo usam o editor de tarefas; outras notas, o editor de propriedades. No celular, as notas abrem na visualização normal do Obsidian.",
 		"miniCalendarOpenWeek": "Abrir semana {{week}}: {{title}}",
+		"miniCalendarLate": "Início atrasado",
+		"miniCalendarLateDescription": "Tarefas abertas cujo horário de início previsto para hoje já passou.",
 		"miniCalendarCompact": "Modo compacto",
 		"miniCalendarCompactDesc": "Mostra uma semana e suas tarefas abertas no minicalendário lateral.",
 		"miniCalendarExpand": "Mostrar calendário completo",

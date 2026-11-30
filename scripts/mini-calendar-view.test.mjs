@@ -244,14 +244,14 @@ test('calendar task counts follow local midnight, date precedence, deduplication
  put('d',{dateDue:'2026-12-31'},'cancelled');
  const counts = new MiniCalendarTaskCounts({getAllTasks:()=>[...tasks.values()],getTask:id=>tasks.get(id)});
  counts.reset('2026-12-31');
- assert.deepEqual(counts.week('2026-12-28','monday'),{finished:0,overdue:0,today:1,planned:1});
- assert.deepEqual(counts.week('2026-12-28','sunday'),{finished:0,overdue:1,today:1,planned:0});
+ assert.deepEqual(counts.week('2026-12-28','monday'),{finished:0,overdue:0,late:0,today:1,planned:1});
+ assert.deepEqual(counts.week('2026-12-28','sunday'),{finished:0,overdue:1,late:0,today:1,planned:0});
  assert.equal(counts.update(['a','b','unknown']),false);
  counts.reset('2027-01-03');
- assert.deepEqual(counts.day('2027-01-03'),{finished:0,overdue:0,today:1,planned:0});
+ assert.deepEqual(counts.day('2027-01-03'),{finished:0,overdue:0,late:0,today:1,planned:0});
  counts.reset('2027-01-04');
- assert.deepEqual(counts.day('2027-01-03'),{finished:0,overdue:0,today:0,planned:0});
- assert.deepEqual(counts.day('2026-12-31'),{finished:0,overdue:1,today:0,planned:0});
+ assert.deepEqual(counts.day('2027-01-03'),{finished:0,overdue:0,late:0,today:0,planned:0});
+ assert.deepEqual(counts.day('2026-12-31'),{finished:0,overdue:1,late:0,today:0,planned:0});
  put('b',{dateDue:'2026-12-31'},'done');
  assert.equal(counts.update(['b']),true);
  assert.equal(counts.day('2026-12-31').overdue,0);
@@ -267,7 +267,7 @@ test('calendar task counts follow local midnight, date precedence, deduplication
  assert.equal(counts.day('2027-01-04').finished,1);
  put('a',{dateScheduled:'2027-01-04',dateCompleted:'2027-01-04'});
  counts.update(['a']);
- assert.deepEqual(counts.day('2027-01-04'),{finished:0,overdue:0,today:1,planned:0});
+ assert.deepEqual(counts.day('2027-01-04'),{finished:0,overdue:0,late:0,today:1,planned:0});
  tasks.clear();
  counts.reset('2027-01-04');
  assert.equal(counts.day('2026-12-27').overdue,0);
@@ -307,4 +307,52 @@ test('a task due today stays visible across week boundaries until it moves, fini
  assert.deepEqual(ids('2026-11-30'),['parent']);
  task.checkbox='done'; counts.update(['parent']); assert.deepEqual(ids('2026-11-30'),[]);
  task.checkbox='open'; counts.reset('2026-12-01'); assert.deepEqual(ids('2026-11-30'),[]);
+});
+
+test('only today’s open time blocks move from Today to Late after their local start', () => {
+ const today = '2026-11-30';
+ const tasks = new Map();
+ function put(id, fields, checkbox = 'open') {
+  tasks.set(id, {operonId:id, description:id, primary:{format:'inline'}, checkbox, fieldValues:fields});
+ }
+ put('timed', {dateScheduled:today, datetimeStart:today+'T09:15:12', datetimeEnd:today+'T17:00'});
+ put('all-day', {dateDue:today, datetimeEnd:today+'T08:00'});
+ put('later', {dateScheduled:today, datetimeStart:today+'T13:00'});
+ put('invalid', {dateDue:today, datetimeStart:today+'T09:75'});
+ put('yesterday', {dateDue:today, datetimeStart:'2026-11-29T09:00'});
+ put('tomorrow', {dateDue:today, datetimeStart:'2026-12-01T09:00'});
+ put('start-only', {datetimeStart:today+' 09:15:12'});
+ put('done', {dateCompleted:today, datetimeStart:today+'T08:30'}, 'done');
+ put('cancelled', {datetimeStart:today+'T08:30'}, 'cancelled');
+ let now = new Date(2026, 10, 30, 9, 15, 12);
+ const counts = new MiniCalendarTaskCounts({getAllTasks:()=>tasks.values(),getTask:id=>tasks.get(id)}, () => now);
+ counts.reset(today);
+ assert.deepEqual(counts.day(today), {finished:1, overdue:0, late:0, today:7, planned:0});
+ assert.equal(counts.nextStartChange(), +now + 1);
+ now = new Date(+now + 1);
+ assert.equal(counts.nextStartChange(), +now);
+ counts.sampleClock();
+ assert.deepEqual(counts.day(today), {finished:1, overdue:0, late:2, today:5, planned:0});
+ assert.equal(counts.tasks(today,1,false).filter(task => task.operonId === 'start-only').length, 1);
+ assert.equal(counts.nextStartChange(), +new Date(2026, 10, 30, 13) + 1);
+ put('timed', {dateScheduled:today, datetimeStart:today+'T14:30'});
+ tasks.delete('start-only');
+ counts.update(['timed', 'start-only']);
+ assert.deepEqual(counts.day(today), {finished:1, overdue:0, late:0, today:6, planned:0});
+ now = new Date(2026, 11, 1, 10);
+ counts.reset('2026-12-01');
+ assert.equal(counts.day(today).overdue, 6);
+ assert.deepEqual(counts.day('2026-12-01'), {finished:0, overdue:0, late:1, today:0, planned:0});
+});
+
+test('a timed task already overdue on Sunday remains unique in either week layout', () => {
+ const today = '2026-11-30';
+ const task = {operonId:'both', checkbox:'open', fieldValues:{dateDue:'2026-11-29', datetimeStart:today+'T09:00', dateScheduled:today}};
+ const counts = new MiniCalendarTaskCounts({getAllTasks:()=>[task],getTask:()=>task}, () => new Date(2026,10,30,10));
+ counts.reset(today);
+ assert.equal(counts.day('2026-11-29').overdue,1);
+ assert.deepEqual(counts.day(today), {finished:0, overdue:0, late:1, today:0, planned:0});
+ assert.deepEqual(counts.week(today,'sunday'), {finished:0, overdue:1, late:0, today:0, planned:0});
+ assert.deepEqual(counts.week(today,'monday'), {finished:0, overdue:0, late:1, today:0, planned:0});
+ assert.equal(counts.week('2026-11-23','monday').overdue,1);
 });

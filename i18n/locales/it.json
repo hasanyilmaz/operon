@@ -2601,6 +2601,8 @@
 		"miniCalendarClickAction": "Comportamento al clic",
 		"miniCalendarClickActionDesc": "Scegli cosa aprire facendo clic su un giorno o un numero di settimana. Le attività di file usano l’editor attività; le altre note, l’editor proprietà. Su mobile le note si aprono nella vista normale di Obsidian.",
 		"miniCalendarOpenWeek": "Apri settimana {{week}}: {{title}}",
+		"miniCalendarLate": "In ritardo",
+		"miniCalendarLateDescription": "Attività aperte per cui è già passata l’ora di inizio prevista per oggi.",
 		"miniCalendarCompact": "Modalità compatta",
 		"miniCalendarCompactDesc": "Mostra una settimana e le sue attività aperte nel mini calendario laterale.",
 		"miniCalendarExpand": "Mostra calendario completo",

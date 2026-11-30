@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3945,
-  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
+  "keyCount": 3947,
+  "keyFingerprint": "db59a07eae26dca4fa00eecc77be99e3d8c5981b3ab65bb85d0c8594d7cac094",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -164,6 +164,8 @@
       "miniCalendarCompactDesc": "Показывает одну неделю и её открытые задачи в боковом мини-календаре.",
       "miniCalendarContinuous": "Непрерывные недели",
       "miniCalendarExpand": "Показать полный календарь",
+      "miniCalendarLate": "Старт пропущен",
+      "miniCalendarLateDescription": "Открытые задачи, у которых уже прошло запланированное на сегодня время начала.",
       "miniCalendarMonth": "Месяц",
       "miniCalendarOpenWeek": "Открыть неделю {{week}}: {{title}}",
       "miniCalendarSaveFailed": "Не удалось сохранить настройку мини-календаря.",
@@ -3990,5 +3992,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "85381c25d318f5e6803de8e96ec60b95d695ea4f3c4fdfd9feff19b5041f0e5d"
+  "sourceVersion": "4fa0ac1fb335d522d3abc65b5562a80a42a178f10a3ecd9f769a2b2d1378d76c"
 }

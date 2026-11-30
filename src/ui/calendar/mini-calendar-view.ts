@@ -81,7 +81,10 @@ export class MiniCalendarView extends ItemView {
 		this.signature = null;
 		this.contentEl.addClass('operon-mini-calendar-view');
 		this.contentEl.tabIndex = -1;
-		if (this.taskSource) this.taskSummary = new MiniCalendarTaskSummary(this.contentEl, this.taskSource, this.anchorDate, () => this.compactWeek?.refresh());
+		if (this.taskSource) this.taskSummary = new MiniCalendarTaskSummary(this.contentEl, this.taskSource, this.anchorDate, this.clock, () => {
+			this.compactWeek?.refresh();
+			this.scheduleWake();
+		});
 		this.bindWindowListeners();
 		this.stopMigration = this.containerEl.onWindowMigrated?.(() => {
 			this.noteOpener.invalidate();
@@ -236,18 +239,24 @@ export class MiniCalendarView extends ItemView {
 		closeFloatingPanelsForRoot(this.contentEl);
 	}
 
-	private scheduleMidnight(): void {
+	private scheduleWake(): void {
 		if (this.wakeTimer !== null) this.timerWindow?.clearTimeout(this.wakeTimer);
 		this.wakeTimer = null;
 		if (this.closed || !this.timerWindow) return;
 		const now = this.clock();
 		const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+		const next = Math.min(midnight.getTime(), this.taskSummary?.counts.nextStartChange() ?? Infinity);
 		this.wakeTimer = this.timerWindow.setTimeout(() => {
 			this.wakeTimer = null;
-			this.render();
-			this.scheduleMidnight();
-		}, Math.max(1, midnight.getTime() - now.getTime()));
+			this.refreshClock();
+		}, Math.max(1, next - now.getTime()));
 	}
+
+	private readonly refreshClock = (): void => {
+		this.render();
+		this.taskSummary?.refresh();
+		this.scheduleWake();
+	};
 
 	private bindWindowListeners(): void {
 		this.stopWindowListeners?.();
@@ -261,23 +270,22 @@ export class MiniCalendarView extends ItemView {
 		const doc = this.contentEl.ownerDocument;
 		const win = doc.defaultView;
 		this.timerWindow = win;
-		const refresh = (): void => { this.render(); this.scheduleMidnight(); };
 		const retainFocus = (): void => {
 			if (!this.contentEl.contains(doc.activeElement)) this.focusCalendar();
 		};
 		this.contentEl.addEventListener('pointerdown', retainFocus);
-		doc.addEventListener('visibilitychange', refresh);
-		win?.addEventListener('focus', refresh);
-		win?.addEventListener('pageshow', refresh);
+		doc.addEventListener('visibilitychange', this.refreshClock);
+		win?.addEventListener('focus', this.refreshClock);
+		win?.addEventListener('pageshow', this.refreshClock);
 		this.stopWindowListeners = () => {
 			this.contentEl.removeEventListener('pointerdown', retainFocus);
-			doc.removeEventListener('visibilitychange', refresh);
-			win?.removeEventListener('focus', refresh);
-			win?.removeEventListener('pageshow', refresh);
+			doc.removeEventListener('visibilitychange', this.refreshClock);
+			win?.removeEventListener('focus', this.refreshClock);
+			win?.removeEventListener('pageshow', this.refreshClock);
 			if (this.wakeTimer !== null) win?.clearTimeout(this.wakeTimer);
 			this.wakeTimer = null;
 		};
-		this.scheduleMidnight();
+		this.scheduleWake();
 	}
 
 	private dispose(): void {

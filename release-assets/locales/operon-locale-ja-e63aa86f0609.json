@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3945,
-  "keyFingerprint": "2119ceaa71f29e393f542764978c411dde0683626ef337a598aa60004ae64f28",
+  "keyCount": 3947,
+  "keyFingerprint": "db59a07eae26dca4fa00eecc77be99e3d8c5981b3ab65bb85d0c8594d7cac094",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -164,6 +164,8 @@
       "miniCalendarCompactDesc": "サイドバーのミニカレンダーに1週間とその未完了タスクを表示します。",
       "miniCalendarContinuous": "連続する週",
       "miniCalendarExpand": "カレンダー全体を表示",
+      "miniCalendarLate": "開始時刻超過",
+      "miniCalendarLateDescription": "今日の開始予定時刻を過ぎた未完了のタスク。",
       "miniCalendarMonth": "月",
       "miniCalendarOpenWeek": "週 {{week}} を開く: {{title}}",
       "miniCalendarSaveFailed": "ミニカレンダーの設定を保存できませんでした。",
@@ -3990,5 +3992,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "35897f440c30caa79c8d91c8a47f820fd10ccb0b0c9c7c2b2861401911fa8a2c"
+  "sourceVersion": "16a8a83fbd8eae2001ff9558cdc996e0da2f84cf9a8beb64fad8b52d689680f6"
 }
