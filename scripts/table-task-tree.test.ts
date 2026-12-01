@@ -245,12 +245,12 @@ async function run(): Promise<void> {
 		'detailed Task Tree must place the border around the complete icon and number token',
 	);
 	equal(
-		styles.includes('.operon-table-row:hover .operon-table-task-tree-cell.is-detailed :is(.operon-table-task-tree-toggle, .operon-table-task-tree-branch-icon, .operon-table-task-tree-base-leaf-icon)'),
+		styles.includes('.operon-table-row:is(:hover, .is-operon-linked-row-hover, .is-operon-table-refresh-hover) .operon-table-task-tree-cell.is-detailed :is(.operon-table-task-tree-toggle, .operon-table-task-tree-branch-icon, .operon-table-task-tree-base-leaf-icon)'),
 		true,
 		'detailed outer token border must suppress the later row-hover inner icon border',
 	);
 	equal(
-		styles.includes('.operon-table-row:hover .operon-table-task-tree-cell.is-detailed .operon-table-task-tree-content.has-value {'),
+		styles.includes('.operon-table-row:is(:hover, .is-operon-linked-row-hover, .is-operon-table-refresh-hover) .operon-table-task-tree-cell.is-detailed .operon-table-task-tree-content.has-value {'),
 		true,
 		'detailed Task Tree token must enter its accent hover state with the complete Table row',
 	);

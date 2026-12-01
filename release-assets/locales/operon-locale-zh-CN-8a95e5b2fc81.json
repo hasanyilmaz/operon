@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3966,
+  "keyFingerprint": "b089c89be910d1a2b2d39ac77ffa3b77571e0d5ac1e641aa1831e32ecd0fd8e6",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -3192,6 +3192,33 @@
       "alignColumnLeft": "左对齐",
       "alignColumnRight": "右对齐",
       "allTasksScope": "所有任务",
+      "bulkActions": "{{count}} selected",
+      "bulkApply": "Apply to selection",
+      "bulkCancel": "Cancel",
+      "bulkChanged": "Tasks or sources changed. Review the selection and try again.",
+      "bulkClear": "Clear value",
+      "bulkCollateral": "Other tasks in files that will be deleted",
+      "bulkDelete": "Delete selected tasks…",
+      "bulkDeleteConfirm": "Delete listed tasks",
+      "bulkDeleteStopped": "Deletion stopped. Confirmed: {{success}}; pending or uncertain: {{remaining}}. Review the table before retrying.",
+      "bulkDeleteWarning": "Deletion runs task by task and is not one transaction. Other tasks in the listed files will also be deleted. Surviving subtasks will become roots. Original files are backed up under .obsidian/plugins/operon/bulk-delete-backups before starting. If an error occurs, deletion stops and earlier changes are not automatically undone.",
+      "bulkDeleted": "Tasks deleted: {{count}}.",
+      "bulkDependencies": "Surviving tasks whose dependencies will be cleared",
+      "bulkDue": "Due date",
+      "bulkField": "Field",
+      "bulkFiles": "Files to be moved to trash",
+      "bulkNoParent": "No parent",
+      "bulkOrphans": "Surviving subtasks that will become roots",
+      "bulkParent": "Parent task",
+      "bulkPriority": "Priority",
+      "bulkResult": "Updated: {{success}}; failed: {{failed}}.",
+      "bulkScheduled": "Scheduled date",
+      "bulkSelectTask": "Select task",
+      "bulkSelectVisible": "Select visible tasks",
+      "bulkSelected": "Selected tasks",
+      "bulkSelectionToggle": "Show or hide task selection",
+      "bulkStatus": "Status",
+      "bulkValue": "Value",
       "clearAllSummaries": "清除所有汇总",
       "clearSearch": "清除搜索",
       "collapseGroup": "折叠分组",
@@ -3984,5 +4011,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "46a9fdf2258f128de08bb30dc9e28b92f5074dfa860ecf1b1326e56975539058"
+  "sourceVersion": "e149d810e46ea5a41f11adcf423a930b92d7d569ec4b047fa008258198a0e386"
 }

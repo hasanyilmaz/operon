@@ -1,4 +1,6 @@
 import { FilterFieldCatalog } from './src/ui/filter-condition-editor';
+import { snapshotTableBulkDeleteTasks, type TableBulkDeletePlan } from './src/ui/table/table-bulk-delete-plan';
+import { executeTableBulkDelete, type TableBulkDeleteResult } from './src/ui/table/table-bulk-delete';
 import type { FilterGroup } from './src/types/settings';
 import { isEmptyFilePropertyValue } from './src/core/raw-yaml-property';
 import { editorMappedProperties } from './src/core/file-task-property-draft';
@@ -18323,6 +18325,7 @@ export default class OperonPlugin extends Plugin {
 						onFlushPresetWrites: presetId => this.tablePresetRegistry.flushPatches(presetId),
 					onSaveFilterSet: (filterSet) => this.saveFilterSetAndRefresh(filterSet),
 					onUpdateTaskFields: (operonId, payload) => this.updateTableTaskFieldsAndRefresh(operonId, payload),
+					onBulkDeleteTasks: plan => this.deleteTableTasks(plan),
 					onFileTaskTitleChanged: (operonId, title) => this.handleFileTaskTitleChanged(operonId, title),
 					onRenameFileTask: (operonId, filename) => this.renameFileTaskFromTitle(operonId, filename),
 					onUpdateGanttTaskFields: (operonId, payload, context) => (
@@ -18371,6 +18374,7 @@ export default class OperonPlugin extends Plugin {
 						onFlushPresetWrites: presetId => this.tablePresetRegistry.flushPatches(presetId),
 						onSaveFilterSet: (filterSet) => this.saveFilterSetAndRefresh(filterSet),
 					onUpdateTaskFields: (operonId, payload) => this.updateTableTaskFieldsAndRefresh(operonId, payload),
+					onBulkDeleteTasks: plan => this.deleteTableTasks(plan),
 					onFileTaskTitleChanged: (operonId, title) => this.handleFileTaskTitleChanged(operonId, title),
 					onRenameFileTask: (operonId, filename) => this.renameFileTaskFromTitle(operonId, filename),
 					onUpdateGanttTaskFields: (operonId, payload, context) => (
@@ -26087,10 +26091,53 @@ export default class OperonPlugin extends Plugin {
 		return repairRequired;
 	}
 
+	private async deleteTableTasks(plan: TableBulkDeletePlan): Promise<TableBulkDeleteResult> {
+		return executeTableBulkDelete(plan, {
+			refreshAll: async () => {
+				const paths = [...new Set(this.indexer.getAllTasks().map(task => task.primary.filePath))];
+				if (!await this.persistTaskEditorDeleteOpenSources(paths)) return false;
+				await this.indexer.reindexFilesBatch(paths, { notify: false });
+				return true;
+			},
+			snapshot: () => snapshotTableBulkDeleteTasks(this.indexer),
+			backup: async paths => {
+				const adapter = this.app.vault.adapter;
+				const root = `${this.app.vault.configDir}/plugins/operon/bulk-delete-backups`;
+				if (!await adapter.exists(root)) await adapter.mkdir(root);
+				const directory = `${root}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+				await adapter.mkdir(directory);
+				const contents = new Map<string, string>();
+				const manifest: Array<{ path: string; backup: string }> = [];
+				for (const [index, path] of paths.entries()) {
+					const file = this.app.vault.getAbstractFileByPath(path);
+					if (!(file instanceof TFile)) return null;
+					const content = await this.app.vault.read(file);
+					const backup = `${index}.md`;
+					await adapter.write(`${directory}/${backup}`, content);
+					contents.set(path, content);
+					manifest.push({ path, backup });
+				}
+				await adapter.write(`${directory}/manifest.json`, JSON.stringify(manifest, null, 2));
+				return contents;
+			},
+			refreshFile: async path => {
+				if (!await this.persistTaskEditorDeleteOpenSources([path])) return null;
+				await this.indexer.reindexFilesBatch([path], { notify: false });
+				const file = this.app.vault.getAbstractFileByPath(path);
+				return file instanceof TFile ? await this.app.vault.read(file) : null;
+			},
+			deleteOne: async (id, expectedContent, expectedRelations) => this.deleteTaskFromEditor(
+				{ operonId: id }, this.getTaskEditorDeleteDirectChildCountById(id), undefined, expectedContent, expectedRelations,
+			),
+		});
+	}
+
 	private async deleteTaskFromEditor(
 		task: Pick<ParsedTask, 'operonId'>,
 		expectedDirectChildCount: number,
   conversion?: { guard(prepared: PreparedTaskEditorDeleteMutation): boolean; uncertain(): void },
+		expectedTargetContent?: string,
+		expectedRelations?: readonly string[],
 	): Promise<boolean> {
 		const operonId = task.operonId?.trim();
 		if (!operonId) {
@@ -26155,6 +26202,14 @@ export default class OperonPlugin extends Plugin {
 				targetFilePath: prepared.target.filePath,
 				companions: prepared.companions,
 				runExclusive: operation => this.writer.runExclusiveTaskMutation(async permit => {
+					if (expectedTargetContent !== undefined && prepared.target.expectedContent !== expectedTargetContent) throw new Error('Bulk delete target changed');
+					if (expectedRelations) {
+						const actual = [
+							...prepared.relationPlan.detachedChildren.map(child => `parent:${child.operonId}`),
+							...prepared.relationPlan.clearedDependencyReferences.flatMap(entry => entry.fields.map(field => `${field}:${entry.operonId}`)),
+						].sort((a, b) => a.localeCompare(b));
+						if (JSON.stringify(actual) !== JSON.stringify(expectedRelations)) throw new Error('Bulk delete relationships changed');
+					}
       if (conversion && !conversion.guard(prepared)) throw new Error('Canvas conversion source changed');
       return await operation(permit);
      }),

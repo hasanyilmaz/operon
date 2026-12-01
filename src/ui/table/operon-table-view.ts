@@ -1,4 +1,13 @@
 import { localWeekNumbering } from '../../core/periodic-note-path';
+import { TableBulkSelection } from './table-bulk-selection';
+import { TableBulkActionModal } from './table-bulk-action-modal';
+import { bulkParentCandidates } from './table-bulk-parent';
+import { planTableBulkDelete, snapshotTableBulkDeleteTasks, type TableBulkDeletePlan } from './table-bulk-delete-plan';
+import { runTableBulkOperation } from './table-bulk-operation';
+import type { TableBulkDeleteResult } from './table-bulk-delete';
+import { ConfirmActionModal } from '../confirm-action-modal';
+
+const TABLE_BULK_SELECT_COLUMN = '__bulkSelection';
 import { cleanupTaskMediaChipPreviews } from '../compact-chip-link-preview';
 import { bindTableTaskOpening, bindTablePropertyOpening, bindTableMarkdownOpening, readTablePropertyLinkValue, type TableOpeningContext } from './table-link-opening';
 import { isDesktopOpeningChip } from '../links-chip-action';
@@ -341,6 +350,7 @@ export interface OperonTableCallbacks {
 	onFlushPresetWrites?: (presetId: string) => Promise<void>;
 	onSaveFilterSet?: (filterSet: FilterSet) => Promise<void>;
 	onUpdateTaskFields?: (operonId: string, payload: Record<string, string>) => void | Promise<boolean>;
+	onBulkDeleteTasks?: (plan: TableBulkDeletePlan) => Promise<TableBulkDeleteResult>;
 	onFileTaskTitleChanged?: (operonId: string, title: string) => Promise<FileTaskRenameSuggestion | null>;
 	onRenameFileTask?: (operonId: string, filename: string) => Promise<void>;
 	onUpdateGanttTaskFields?: (
@@ -479,6 +489,10 @@ export class OperonTableView extends FileView {
 	private readonly ganttTaskModelCache = new TableGanttTaskModelCache();
 	private readonly scrollPerformance = new TableScrollPerformanceRecorder('workspace');
 	private readonly virtualRows = createTableVirtualRowCache<HTMLElement>();
+	private readonly bulkSelection = new TableBulkSelection();
+	private bulkSelectionVisible = false;
+	private bulkActionBusy = false;
+	private bulkSelectionPresetId: string | null = null;
 	private appliedGanttPresetSignature: string | null = null;
 	private currentRenderState: TableRenderState | null = null;
 	private lastRenderedRangeKey: string | null = null;
@@ -962,6 +976,10 @@ export class OperonTableView extends FileView {
 		const tablePresets = this.getAvailableTablePresets();
 		const projectSerialSignature = this.callbacks.getProjectSerialSignature?.() ?? '';
 		const preset = this.getCurrentPreset() ?? tablePresets[0] ?? createDefaultTablePreset();
+		if (this.bulkSelectionPresetId !== preset.id) {
+			this.bulkSelection.clear();
+			this.bulkSelectionPresetId = preset.id;
+		}
 		const renderTrace = beginTableLoadPerformance('table.render.detail', getOwnerWindow(this.contentEl));
 		renderTrace?.setContext({ presetId: preset.id, sortRules: preset.sortRules.length });
 		this.syncGanttSessionFromPreset(preset);
@@ -1009,6 +1027,9 @@ export class OperonTableView extends FileView {
 		const resolvedColumns = resolveTableColumns(preset, settings);
 		const taskColumns = resolvedColumns.taskColumns.map(column => ({ ...column }));
 		const columns = resolvedColumns.renderColumns.map(column => ({ ...column }));
+		if (this.bulkSelectionVisible) {
+			columns.unshift({ key: TABLE_BULK_SELECT_COLUMN, kind: 'admin', widthPx: 42 });
+		}
 		const locationResolver = getTableLocationCellResolver(this.app, settings, columns);
 		const locationIndexSignature = buildTableLocationCellIndexSignature(this.app, settings, columns);
 		const normalizedSearchQuery = searchContext.activeSearchQuery.trim().toLocaleLowerCase();
@@ -1422,10 +1443,129 @@ export class OperonTableView extends FileView {
 					searchQuery,
 					parentSearchUi,
 				),
-				renderExport: end => this.renderTableExportButton(end),
+				renderExport: end => {
+					this.renderTableBulkToggle(end);
+					this.renderTableExportButton(end);
+				},
 			},
 		});
 		this.toolbarLayoutCleanup = composed.disposeLayout;
+	}
+
+	private renderTableBulkToggle(end: HTMLElement): void {
+		const button = end.createEl('button', { cls: 'operon-table-toolbar-icon-button', attr: { 'aria-label': t('table', 'bulkSelectionToggle'), 'aria-pressed': String(this.bulkSelectionVisible), title: t('table', 'bulkSelectionToggle') } });
+		setIcon(button, 'list-checks');
+		button.disabled = this.bulkActionBusy;
+		button.addEventListener('click', () => {
+			this.bulkSelectionVisible = !this.bulkSelectionVisible;
+			if (!this.bulkSelectionVisible) this.bulkSelection.clear();
+			this.render();
+		});
+		if (!this.bulkSelectionVisible) return;
+		const actions = end.createEl('button', { cls: 'operon-table-bulk-actions', text: t('table', 'bulkActions', { count: String(this.bulkSelection.size) }) });
+		actions.disabled = this.bulkActionBusy || !this.bulkSelection.size;
+		actions.addEventListener('click', () => this.openBulkActions());
+	}
+
+	private openBulkActions(): void {
+		if (this.bulkActionBusy || !this.bulkSelection.size) return;
+		const ids = this.bulkSelection.ids();
+		new TableBulkActionModal(this.app, this.getSettings(), this.indexer.getAllTasks(), ids,
+			payload => { void this.applyBulkFields(ids, payload); },
+			() => this.confirmBulkDelete(ids),
+		).open();
+	}
+
+	private async applyBulkFields(ids: string[], payload: Record<string, string>): Promise<void> {
+		const update = this.callbacks.onUpdateTaskFields;
+		if (!update || this.bulkActionBusy) return;
+		this.bulkActionBusy = true;
+		this.syncBulkSelection();
+		try {
+			const result = await runTableBulkOperation(ids, async id => {
+				if (this.indexer.hasDuplicateOperonIdConflict(id) || !this.indexer.getTask(id)) return false;
+				const parent = payload.parentTask;
+				if (parent && !bulkParentCandidates(this.indexer.getAllTasks(), ids).some(task => task.operonId === parent)) return false;
+				return await update(id, payload) !== false;
+			});
+			for (const id of result.succeeded) this.bulkSelection.set(id, false);
+			new Notice(t('table', 'bulkResult', { success: String(result.succeeded.length), failed: String(result.failed.length) }));
+		} finally {
+			this.bulkActionBusy = false;
+			this.render();
+		}
+	}
+
+	private confirmBulkDelete(ids: string[]): void {
+		if (!this.callbacks.onBulkDeleteTasks || this.bulkActionBusy) return;
+		const plan = planTableBulkDelete(ids, snapshotTableBulkDeleteTasks(this.indexer));
+		if (!plan) { new Notice(t('table', 'bulkChanged')); return; }
+		const taskLabel = (id: string): string => {
+			const task = this.indexer.getTask(id);
+			return task ? `${task.description} (${id}, ${task.primary.filePath})` : id;
+		};
+		new ConfirmActionModal(this.app, {
+			title: t('table', 'bulkDelete'),
+			message: t('table', 'bulkDeleteWarning'),
+			confirmText: t('table', 'bulkDeleteConfirm'),
+			cancelText: t('table', 'bulkCancel'),
+			danger: true,
+			initialFocus: 'cancel',
+			renderDetails: content => {
+				const add = (label: string, values: readonly string[]): void => {
+					content.createEl('h3', { text: `${label} (${values.length})` });
+					const list = content.createEl('ul');
+					for (const value of values) list.createEl('li', { text: value });
+				};
+				add(t('table', 'bulkSelected'), plan.selectedIds.map(taskLabel));
+				add(t('table', 'bulkCollateral'), plan.collateralIds.map(taskLabel));
+				add(t('table', 'bulkOrphans'), plan.orphanedIds.map(taskLabel));
+				add(t('table', 'bulkDependencies'), plan.dependencyIds.map(taskLabel));
+				add(t('table', 'bulkFiles'), plan.trashedFiles);
+			},
+		}, confirmed => { if (confirmed) void this.executeBulkDelete(plan); }).open();
+	}
+
+	private async executeBulkDelete(plan: TableBulkDeletePlan): Promise<void> {
+		const remove = this.callbacks.onBulkDeleteTasks;
+		if (!remove || this.bulkActionBusy) return;
+		this.bulkActionBusy = true;
+		this.syncBulkSelection();
+		try {
+			const result = await remove(plan);
+			for (const id of result.deletedIds) this.bulkSelection.set(id, false);
+			new Notice(result.outcome === 'committed'
+				? t('table', 'bulkDeleted', { count: String(result.deletedIds.length) })
+				: t('table', 'bulkDeleteStopped', { success: String(result.deletedIds.length), remaining: String(result.remainingIds.length) }));
+		} catch (error) {
+			console.error('Operon: bulk deletion failed', error);
+			new Notice(t('table', 'bulkChanged'));
+		} finally {
+			this.bulkActionBusy = false;
+			this.render();
+		}
+	}
+
+	private bulkVisibleIds(): string[] {
+		return (this.currentRenderState?.items ?? []).flatMap(item =>
+			item.kind === 'task' || item.kind === 'parentContext' ? [item.task.operonId] : []);
+	}
+
+	private syncBulkSelection(): void {
+		this.contentEl.querySelectorAll<HTMLButtonElement>('.operon-table-bulk-actions').forEach(button => {
+			button.disabled = this.bulkActionBusy || !this.bulkSelection.size;
+			button.setText(t('table', 'bulkActions', { count: String(this.bulkSelection.size) }));
+		});
+		this.contentEl.querySelectorAll<HTMLInputElement>('input[data-bulk-task-id]').forEach(input => {
+			input.disabled = this.bulkActionBusy;
+			input.checked = this.bulkSelection.has(input.dataset.bulkTaskId ?? '');
+		});
+		const state = this.bulkSelection.visibleState(this.bulkVisibleIds());
+		this.contentEl.querySelectorAll<HTMLInputElement>('input[data-bulk-select-all]').forEach(input => {
+			input.disabled = this.bulkActionBusy;
+			input.checked = state === 'all';
+			input.indeterminate = state === 'some';
+		});
 	}
 
 	private renderTableGanttToggle(end: HTMLElement, preset: TablePreset): void {
@@ -2341,6 +2481,21 @@ export class OperonTableView extends FileView {
 	}
 
 	private renderHeaderCell(header: HTMLElement, column: TableColumn, columnIndex: number): void {
+		if (column.key === TABLE_BULK_SELECT_COLUMN) {
+			const cell = header.createDiv('operon-table-header-cell operon-table-admin-cell operon-table-bulk-select-cell');
+			cell.setAttribute('role', 'columnheader');
+			cell.setAttribute('aria-colindex', String(columnIndex + 1));
+			applyTableColumnGeometryClass(cell, this.currentRenderState?.columnGeometry.entries[columnIndex]);
+			const input = cell.createEl('input', { type: 'checkbox', attr: { 'aria-label': t('table', 'bulkSelectVisible'), 'data-bulk-select-all': '' } });
+			const state = this.bulkSelection.visibleState(this.bulkVisibleIds());
+			input.checked = state === 'all';
+			input.indeterminate = state === 'some';
+			input.addEventListener('change', () => {
+				this.bulkSelection.setVisible(this.bulkVisibleIds(), input.checked);
+				this.syncBulkSelection();
+			});
+			return;
+		}
 		renderInteractiveTableHeaderCell(header, column, columnIndex, {
 			root: this.contentEl,
 			state: this.headerInteractionState,
@@ -2707,6 +2862,7 @@ export class OperonTableView extends FileView {
 			},
 		});
 		orderTableVirtualRowElements(canvas, reconciled.entries.map(entry => entry.row));
+		if (this.bulkSelectionVisible) this.syncBulkSelection();
 		this.scrollPerformance.recordCounter('virtualRowsEntered', reconciled.stats.entered);
 		this.scrollPerformance.recordCounter('virtualRowsExited', reconciled.stats.exited);
 		this.scrollPerformance.recordCounter('tableRowsCreated', reconciled.stats.created);
@@ -3056,6 +3212,18 @@ export class OperonTableView extends FileView {
 		cell.setAttribute('aria-colindex', String(columnIndex + 1));
 		cell.dataset.column = column.key;
 		applyTableColumnGeometryClass(cell, renderState.columnGeometry.entries[columnIndex]);
+		if (column.key === TABLE_BULK_SELECT_COLUMN) {
+			cell.addClass('operon-table-admin-cell', 'operon-table-bulk-select-cell');
+			const input = cell.createEl('input', { type: 'checkbox', attr: { 'aria-label': t('table', 'bulkSelectTask'), 'data-bulk-task-id': task.operonId } });
+			input.checked = this.bulkSelection.has(task.operonId);
+			input.addEventListener('click', event => event.stopPropagation());
+			input.addEventListener('dblclick', event => event.stopPropagation());
+			input.addEventListener('change', () => {
+				this.bulkSelection.set(task.operonId, input.checked);
+				this.syncBulkSelection();
+			});
+			return;
+		}
 		if (isTableAdminColumn(column)) {
 			this.renderAdminCell(cell, task, column, renderState, rowOrdinal);
 			return;
