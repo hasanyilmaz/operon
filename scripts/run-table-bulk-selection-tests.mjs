@@ -253,7 +253,11 @@ try {
 	};
 	syncSelection.call(syncSubject);
 	assert.equal(parentBox.checked, false); assert.equal(parentBox.indeterminate, true);
-	assert.equal(expandedBox.indeterminate, false); assert.equal(leafBox.checked, true);
+	assert.equal(expandedBox.indeterminate, true); assert.equal(leafBox.checked, true);
+	syncSubject.currentRenderState.items[0].tree.expanded = true;
+	syncSelection.call(syncSubject); assert.equal(parentBox.indeterminate, true);
+	syncSubject.currentRenderState.items[0].tree.hasChildren = false;
+	syncSelection.call(syncSubject); assert.equal(parentBox.indeterminate, true);
 	states.set('root', true); syncSelection.call(syncSubject);
 	assert.equal(parentBox.checked, true); assert.equal(parentBox.indeterminate, true);
 	states.set('leaf', false); syncSelection.call(syncSubject);

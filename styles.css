@@ -33204,8 +33204,8 @@ button.operon-table-group-toggle:focus-visible {
 }
 
 .operon-table-bulk-select-cell input[type="checkbox"]:indeterminate {
-	background-color: var(--checkbox-color, var(--interactive-accent));
-	border-color: var(--checkbox-color, var(--interactive-accent));
+	background-color: color-mix(in srgb, var(--checkbox-color, var(--interactive-accent)) 65%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--checkbox-color, var(--interactive-accent)) 65%, var(--background-primary));
 }
 
 .operon-table-bulk-select-cell input[type="checkbox"]:indeterminate::after {
