@@ -122,6 +122,8 @@ export interface TableSummaryRule {
 export interface TableDisplayOptions {
 	showSource: boolean;
 	density: TableDensity;
+	/** Task Tree: only project descendants that also passed the preset's filter set. Default false keeps every subtask as context. */
+	taskTreeFilterDescendants: boolean;
 }
 
 export interface TablePresetSearchScope {
@@ -413,6 +415,7 @@ export function createDefaultTablePreset(ganttDefaults: Partial<TableGanttGlobal
 		display: {
 			showSource: true,
 			density: 'compact',
+			taskTreeFilterDescendants: false,
 		},
 		search: createDefaultTablePresetSearchState(),
 		gantt: createDefaultTableGanttSettings(ganttDefaults),
@@ -746,6 +749,7 @@ function normalizeTableDisplayOptions(value: unknown): TableDisplayOptions {
 	return {
 		showSource: typeof src.showSource === 'boolean' ? src.showSource : true,
 		density: src.density === 'comfortable' ? 'comfortable' : 'compact',
+		taskTreeFilterDescendants: src.taskTreeFilterDescendants === true,
 	};
 }
 

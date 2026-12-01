@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "61ef49991ea9aaff5d5c8a4439fffa91c830bd2ba6ed7b29cf7d4291812084ef",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} Aufgaben",
       "taskTreeCollapseAria": "Unteraufgaben von {{task}} einklappen",
       "taskTreeExpandAria": "Unteraufgaben von {{task}} erweitern",
+      "taskTreeFilterDescendants": "Unteraufgaben im Aufgabenbaum filtern",
+      "taskTreeFilterDescendantsDesc": "Wenn aktiv, zeigt das Aufklappen einer Aufgabe nur Unteraufgaben, die ebenfalls dem Tabellenfilter entsprechen. Deaktiviert erscheinen alle als Kontext.",
       "title": "Operon Table",
       "unpinColumn": "Spalte lösen",
       "untitledPreset": "Unbenannte Tabelle"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "5252add461179dcf79bb9930cc41ac96eff875819b1d67dac09cf9585b49db3c"
+  "sourceVersion": "38839f755014bc4ef4c2d62a583f8ef2ae8c627e291ffb110528887ff4e3da6a"
 }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "61ef49991ea9aaff5d5c8a4439fffa91c830bd2ba6ed7b29cf7d4291812084ef",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} tarefas",
       "taskTreeCollapseAria": "Recolher as subtarefas de {{task}}",
       "taskTreeExpandAria": "Expandir as subtarefas de {{task}}",
+      "taskTreeFilterDescendants": "Filtrar as subtarefas da árvore",
+      "taskTreeFilterDescendantsDesc": "Ativado: ao expandir uma tarefa, só aparecem as subtarefas que também correspondem ao filtro da tabela. Desativado: todas aparecem como contexto.",
       "title": "Tabela Operon",
       "unpinColumn": "Desfixar coluna",
       "untitledPreset": "Tabela sem título"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "cd0bbb52ece69a85c3b892ec416d8108847038d556877b7664fc7a833c836ffd"
+  "sourceVersion": "1336d464720aa7766a2853046d258e48e28a6805d799e063f310f0bcf668c610"
 }

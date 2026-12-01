@@ -5,6 +5,7 @@ import type { OperonSettings } from '../src/types/settings';
 import type { TableQueryGroup } from '../src/systems/table-query';
 import {
 	TABLE_TASK_TREE_COLUMN_KEY,
+	cloneTablePreset,
 	createDefaultTablePreset,
 	normalizeTablePreset,
 	resolveTableColumnDisplayMode,
@@ -12,9 +13,9 @@ import {
 import { parseOperonTableFile, serializeOperonTableFile } from '../src/storage/table-file';
 import { isTableColumnColorModeEligible } from '../src/ui/table/table-column-color';
 import { buildTableTaskFieldCatalog, getTableTaskField } from '../src/ui/table/table-field-catalog';
-import { replaceTablePresetColumns, setTablePresetColumnDisplayMode, setTablePresetColumnVisible } from '../src/ui/table/table-preset-model';
+import { applyTablePresetPatch, replaceTablePresetColumns, setTablePresetColumnDisplayMode, setTablePresetColumnVisible } from '../src/ui/table/table-preset-model';
 import { buildTableRenderItems, buildTableTaskOrdinalMap, resolveTableColumnAlignment } from '../src/ui/table/table-surface';
-import { formatTableTaskTreePath, projectTableTaskTree } from '../src/ui/table/table-task-tree';
+import { formatTableTaskTreePath, projectTableTaskTree, resolveTableTaskTreeProjectionOptions, type TableTaskTreeRenderItem } from '../src/ui/table/table-task-tree';
 
 let assertions = 0;
 const equal = <T>(actual: T, expected: T, message?: string): void => {
@@ -307,6 +308,93 @@ async function run(): Promise<void> {
 	equal(v3.status, 'valid');
 	if (v3.status === 'valid') deepEqual(v3.preset.expandedTaskTreeIds, []);
 	equal((JSON.parse(serializeOperonTableFile(v3.status === 'valid' ? v3.preset : v5Preset)) as { version: number }).version, 5);
+
+	// Filter task tree subtasks: the Display option narrows projected branches to the filter set's matches.
+	const defaultPreset = createDefaultTablePreset();
+	equal(defaultPreset.display.taskTreeFilterDescendants, false, 'taskTreeFilterDescendants defaults to off so every subtask stays visible as context');
+	const enabledPreset = normalizeTablePreset({
+		...defaultPreset,
+		display: { ...defaultPreset.display, taskTreeFilterDescendants: true },
+	}, { availableFilterSetIds: [] })!;
+	equal(enabledPreset.display.taskTreeFilterDescendants, true, 'normalization keeps an enabled taskTreeFilterDescendants');
+	equal(cloneTablePreset(enabledPreset).display.taskTreeFilterDescendants, true, 'cloning a preset keeps taskTreeFilterDescendants');
+	equal(normalizeTablePreset({
+		...defaultPreset,
+		display: { ...defaultPreset.display, taskTreeFilterDescendants: 'yes' },
+	}, { availableFilterSetIds: [] })!.display.taskTreeFilterDescendants, false, 'a non-boolean taskTreeFilterDescendants normalizes to off');
+	const patchedPreset = applyTablePresetPatch(defaultPreset, {
+		id: defaultPreset.id,
+		display: { ...defaultPreset.display, taskTreeFilterDescendants: true },
+	});
+	equal(patchedPreset.display.taskTreeFilterDescendants, true, 'a display patch carries taskTreeFilterDescendants');
+	deepEqual(resolveTableTaskTreeProjectionOptions(patchedPreset, new Set(['a'])), { filterDescendants: true, matchedTaskIds: new Set(['a']) }, 'projection options follow the preset display toggle');
+	deepEqual(resolveTableTaskTreeProjectionOptions(defaultPreset, new Set()), { filterDescendants: false, matchedTaskIds: new Set() }, 'projection options stay off by default');
+	const enTable = (JSON.parse(await readFile('i18n/locales/en.json', 'utf8')) as { table: Record<string, string> }).table;
+	equal(typeof enTable.taskTreeFilterDescendants, 'string', 'the quick settings toggle label is localized');
+	const esTable = (JSON.parse(await readFile('i18n/locales/es.json', 'utf8')) as { table: Record<string, string> }).table;
+	equal(esTable.taskTreeFilterDescendants, 'Filtrar las subtareas del árbol', 'the quick settings toggle label is translated');
+	const serializedPreset = JSON.parse(serializeOperonTableFile(enabledPreset)) as { version: unknown; display: Record<string, unknown> };
+	equal(serializedPreset.display.taskTreeFilterDescendants, true, 'serializing a preset file writes taskTreeFilterDescendants');
+	const reparsedPreset = parseOperonTableFile(JSON.stringify(serializedPreset));
+	equal(reparsedPreset.status, 'valid', 'a preset file with taskTreeFilterDescendants parses as valid');
+	if (reparsedPreset.status === 'valid') {
+		equal(reparsedPreset.preset.display.taskTreeFilterDescendants, true, 'taskTreeFilterDescendants survives the preset file round trip');
+	}
+	delete serializedPreset.display.taskTreeFilterDescendants;
+	const legacyDisplayParsed = parseOperonTableFile(JSON.stringify(serializedPreset));
+	equal(legacyDisplayParsed.status, 'valid', 'a preset file written before the option existed still parses');
+	if (legacyDisplayParsed.status === 'valid') {
+		equal(legacyDisplayParsed.preset.display.taskTreeFilterDescendants, false, 'a missing taskTreeFilterDescendants defaults to off');
+	}
+	const invalidDisplayParsed = parseOperonTableFile(JSON.stringify({ ...serializedPreset, display: { ...serializedPreset.display, taskTreeFilterDescendants: 'yes' } }));
+	equal(invalidDisplayParsed.status !== 'valid', true, 'a non-boolean taskTreeFilterDescendants is rejected like the other display fields');
+
+	const ftParent = task('ft-parent');
+	const ftChild1 = task('ft-child-1', 'ft-parent');
+	const ftChild2 = task('ft-child-2', 'ft-parent');
+	const ftGrandchild = task('ft-grandchild', 'ft-child-2');
+	const ftExcluded = task('ft-excluded', 'ft-parent');
+	const ftAll = [ftParent, ftChild1, ftChild2, ftGrandchild, ftExcluded];
+	const ftBase = buildTableRenderItems([ftParent, ftChild1, ftChild2, ftGrandchild], [], [], false);
+	const ftOrdinals = buildTableTaskOrdinalMap(ftBase);
+	const treeTasks = (items: TableTaskTreeRenderItem[]) => items.filter(
+		(item): item is Extract<TableTaskTreeRenderItem, { kind: 'task' }> => item.kind === 'task',
+	);
+	const ftCollapsed = treeTasks(projectTableTaskTree(ftBase, ftAll, [], undefined, ftOrdinals));
+	const ftParentExpansionKey = ftCollapsed.find(item => item.task.operonId === 'ft-parent')?.tree?.expansionKey ?? '';
+	const ftChild2ExpansionKey = ftCollapsed.find(item => item.task.operonId === 'ft-child-2')?.tree?.expansionKey ?? '';
+	const contextIds = (items: TableTaskTreeRenderItem[]) => treeTasks(items)
+		.filter(item => item.tree?.context)
+		.map(item => item.task.operonId);
+	const treeOf = (items: TableTaskTreeRenderItem[], operonId: string, context: boolean) => treeTasks(items)
+		.find(item => item.task.operonId === operonId && item.tree?.context === context)?.tree;
+	const ftMatched = new Set(['ft-parent', 'ft-child-1', 'ft-child-2', 'ft-grandchild']);
+
+	const filteredOn = projectTableTaskTree(ftBase, ftAll, [ftParentExpansionKey], undefined, ftOrdinals, { filterDescendants: true, matchedTaskIds: ftMatched });
+	deepEqual(contextIds(filteredOn), ['ft-child-1', 'ft-child-2'], 'filterDescendants hides the subtask that failed the filter set');
+	equal(treeTasks(filteredOn).filter(item => !item.tree?.context).length, 4, 'filterDescendants never removes a base row');
+	deepEqual(
+		contextIds(projectTableTaskTree(ftBase, ftAll, [ftParentExpansionKey], undefined, ftOrdinals, { filterDescendants: true })),
+		['ft-child-1', 'ft-child-2'],
+		'filterDescendants falls back to the base rows when no match set is given',
+	);
+	deepEqual(
+		contextIds(projectTableTaskTree(ftBase, ftAll, [ftParentExpansionKey], undefined, ftOrdinals, { filterDescendants: true, matchedTaskIds: new Set(['ft-parent', 'ft-child-2', 'ft-excluded']) })),
+		['ft-child-2', 'ft-excluded'],
+		'filterDescendants trusts matchedTaskIds over base membership (collapsed groups, excluded rows)',
+	);
+	const strictOn = projectTableTaskTree(ftBase, ftAll, [ftParentExpansionKey, ftChild2ExpansionKey], undefined, ftOrdinals, { filterDescendants: true, matchedTaskIds: new Set(['ft-parent', 'ft-child-2']) });
+	deepEqual(contextIds(strictOn), ['ft-child-2'], 'a matched child still projects under its parent while its unmatched grandchild stays hidden');
+	equal(treeOf(strictOn, 'ft-child-2', false)?.hasChildren, false, 'a branch whose only descendant failed the filter set loses its expander');
+	equal(treeOf(strictOn, 'ft-grandchild', false)?.context, false, 'the unmatched grandchild keeps only its own base row');
+	const leafOn = projectTableTaskTree(ftBase, ftAll, [ftParentExpansionKey], undefined, ftOrdinals, { filterDescendants: true, matchedTaskIds: new Set(['ft-parent']) });
+	deepEqual(contextIds(leafOn), [], 'a parent whose children all failed the filter set projects nothing even while expanded');
+	equal(treeOf(leafOn, 'ft-parent', false)?.hasChildren, false, 'a parent without matching children is a leaf');
+	deepEqual(
+		contextIds(projectTableTaskTree(ftBase, ftAll, [ftParentExpansionKey], undefined, ftOrdinals, { filterDescendants: false, matchedTaskIds: new Set(['ft-parent']) })),
+		['ft-child-1', 'ft-child-2', 'ft-excluded'],
+		'with the option off every subtask is still projected, whatever the match set says',
+	);
 
 	console.log(`Table task tree tests passed (${assertions} assertions).`);
 }

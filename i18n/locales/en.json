@@ -3952,6 +3952,8 @@
 		"density": "Density",
 		"densityCompact": "Compact",
 		"densityComfortable": "Comfortable",
+		"taskTreeFilterDescendants": "Filter task tree subtasks",
+		"taskTreeFilterDescendantsDesc": "When on, expanding a task only reveals subtasks that also match the table's filter. Off, every subtask appears for context.",
 		"savePreset": "Save",
 		"newPreset": "New",
 		"duplicatePreset": "Duplicate",

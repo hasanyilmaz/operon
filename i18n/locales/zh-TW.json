@@ -3952,6 +3952,8 @@
 		"density": "密度",
 		"densityCompact": "緊湊",
 		"densityComfortable": "舒適",
+		"taskTreeFilterDescendants": "篩選任務樹子任務",
+		"taskTreeFilterDescendantsDesc": "開啟後，展開任務時只顯示同樣符合表格篩選條件的子任務；關閉時，所有子任務作為上下文顯示。",
 		"savePreset": "儲存",
 		"newPreset": "新增",
 		"duplicatePreset": "複製",

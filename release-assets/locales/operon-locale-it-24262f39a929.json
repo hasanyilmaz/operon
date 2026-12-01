@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "61ef49991ea9aaff5d5c8a4439fffa91c830bd2ba6ed7b29cf7d4291812084ef",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} attività",
       "taskTreeCollapseAria": "Comprimi le attività secondarie di {{task}}",
       "taskTreeExpandAria": "Espandi le attività secondarie di {{task}}",
+      "taskTreeFilterDescendants": "Filtra le sottoattività dell'albero",
+      "taskTreeFilterDescendantsDesc": "Attivo: espandendo un'attività vengono mostrate solo le sottoattività che soddisfano anche il filtro della tabella. Disattivo: vengono mostrate tutte come contesto.",
       "title": "Operon Table",
       "unpinColumn": "Rimuovi fissaggio colonna",
       "untitledPreset": "Tabella senza titolo"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "ba624c48fbb331f75c8b5c2262a75f34ae23c5b9d4b284dd0b96555a6d54e95c"
+  "sourceVersion": "1330cd6130b722e7e826ac6768f4a83bf1411ed63e8c4b2e7a5304152d97b690"
 }

@@ -39,6 +39,8 @@ Add **Task Tree** when you want to inspect parent and subtask structure beside t
 
 Expanding a row projects its descendants directly beneath that occurrence, including descendants that the preset's filter did not return on their own. A matching child can therefore appear twice: once as its normal base row and once as context inside an expanded parent branch. Each visible occurrence expands independently, and the expansion state is saved with the preset.
 
+By default every subtask appears in that branch, whether or not the preset's filter returned it. To narrow a branch to the filter's own matches instead, turn on **Filter task tree subtasks** in the preset's Display settings: expanding a task then reveals only the subtasks that also pass the filter set, and a task whose subtasks all fall outside the filter shows no expand control. Base rows never change either way, because the option only shapes the projected branch. It follows the preset's filter set, not the table's search box, and it is saved with the preset.
+
 Task Tree never rewrites `parentTask`, moves the base rows, or changes Table counts, summaries, grouping, or export. Existing sort rules can still order siblings inside a projected branch, but Task Tree cannot itself be used as a group, sort, or summary field. It can be aligned, colored, resized, and switched between compact and detailed display like a presentation column. See [[DOCS-016 Parent and sub-tasks|Parent and sub-tasks]] and [[DOCS-107 Table grouping and sorting|Table grouping and sorting]].
 
 ## Countdown: time until a task date

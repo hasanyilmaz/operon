@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "61ef49991ea9aaff5d5c8a4439fffa91c830bd2ba6ed7b29cf7d4291812084ef",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} tâches",
       "taskTreeCollapseAria": "Réduire les sous-tâches de {{task}}",
       "taskTreeExpandAria": "Développer les sous-tâches de {{task}}",
+      "taskTreeFilterDescendants": "Filtrer les sous-tâches de l'arborescence",
+      "taskTreeFilterDescendantsDesc": "Activé : déplier une tâche ne révèle que les sous-tâches qui répondent aussi au filtre du tableau. Désactivé : toutes apparaissent comme contexte.",
       "title": "Operon Table",
       "unpinColumn": "Désépingler la colonne",
       "untitledPreset": "Tableau sans titre"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "2b7b389e77f69d8dd3f5080988634091bc0a4e1b962ed57d27993bda853cd9a5"
+  "sourceVersion": "a5978745478b0b933564f5788a8a385a47e7dc2890ebab683a3f22d3147214f1"
 }

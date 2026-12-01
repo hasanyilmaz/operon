@@ -1,5 +1,6 @@
 import { inheritTaskTimeScope } from '../../core/time-scope-values';
 import type { IndexedTask } from '../../types/fields';
+import type { TablePreset } from '../../types/table';
 import type { TableRenderItem } from './table-surface';
 
 export interface TableTaskTreeProjection {
@@ -17,6 +18,27 @@ export type TableTaskTreeRenderItem =
 	| Exclude<TableRenderItem, { kind: 'task' }>
 	| (Extract<TableRenderItem, { kind: 'task' }> & { tree?: TableTaskTreeProjection });
 
+export interface TableTaskTreeProjectionOptions {
+	/** Only project descendants that also passed the preset's filter set. */
+	filterDescendants?: boolean;
+	/**
+	 * operonIds that passed the preset's filter set, before search narrowing and group
+	 * collapse. Falls back to the base rows when omitted.
+	 */
+	matchedTaskIds?: ReadonlySet<string>;
+}
+
+/** Projection options for a preset: its Display toggle plus the tasks that passed its filter set. */
+export function resolveTableTaskTreeProjectionOptions(
+	preset: Pick<TablePreset, 'display'>,
+	scopeFilteredTaskIds: ReadonlySet<string>,
+): TableTaskTreeProjectionOptions {
+	return {
+		filterDescendants: preset.display.taskTreeFilterDescendants === true,
+		matchedTaskIds: scopeFilteredTaskIds,
+	};
+}
+
 function getParentId(task: IndexedTask): string | null {
 	const value = (task.fieldValues.parentTask ?? '').trim();
 	return value && value !== task.operonId ? value : null;
@@ -26,6 +48,9 @@ function getParentId(task: IndexedTask): string | null {
  * Adds expandable context projections without moving or hiding any row from
  * the already-materialized Table result. Projected descendants therefore never
  * enter Table counts, summaries, grouping or export.
+ *
+ * With `options.filterDescendants`, projected branches keep only the descendants
+ * that passed the preset's filter set; base rows are never affected.
  */
 export function projectTableTaskTree(
 	items: readonly TableRenderItem[],
@@ -33,6 +58,7 @@ export function projectTableTaskTree(
 	expandedOccurrenceKeys: readonly string[],
 	sortSiblings?: (tasks: readonly IndexedTask[]) => IndexedTask[],
 	taskOrdinals?: ReadonlyMap<string, number>,
+	options?: TableTaskTreeProjectionOptions,
 ): TableTaskTreeRenderItem[] {
 	const expanded = new Set(expandedOccurrenceKeys);
 	const matched = new Map(items.flatMap(item => item.kind === 'task' ? [[item.task.operonId, item.task] as const] : []));
@@ -62,10 +88,14 @@ export function projectTableTaskTree(
 			result.push(item);
 			continue;
 		}
-		const childrenInScope = (parent: IndexedTask): IndexedTask[] => {
-			const children = (childrenByParent.get(parent.operonId) ?? []).map(child => matched.get(child.operonId) ?? inheritTaskTimeScope(parent, child));
-			return sortSiblings ? sortSiblings(children) : children;
-		};
+	const filterDescendants = options?.filterDescendants === true;
+	const matchedTaskIds = options?.matchedTaskIds ?? null;
+	const childrenInScope = (parent: IndexedTask): IndexedTask[] => {
+		const children = (childrenByParent.get(parent.operonId) ?? [])
+			.filter(child => !filterDescendants || (matchedTaskIds ? matchedTaskIds.has(child.operonId) : matched.has(child.operonId)))
+			.map(child => matched.get(child.operonId) ?? inheritTaskTimeScope(parent, child));
+		return sortSiblings ? sortSiblings(children) : children;
+	};
 		const baseChildren = childrenInScope(item.task);
 		const baseLeaf = baseChildren.length === 0;
 		const baseExpansionKey = item.ordinalKey;

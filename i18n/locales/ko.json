@@ -3952,6 +3952,8 @@
 		"density": "밀도",
 		"densityCompact": "간결하게",
 		"densityComfortable": "여유롭게",
+		"taskTreeFilterDescendants": "작업 트리 하위 작업 필터링",
+		"taskTreeFilterDescendantsDesc": "켜면 작업을 펼칠 때 표 필터와도 일치하는 하위 작업만 표시합니다. 끄면 모든 하위 작업이 컨텍스트로 표시됩니다.",
 		"savePreset": "저장",
 		"newPreset": "새로 만들기",
 		"duplicatePreset": "복제",

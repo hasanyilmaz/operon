@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "61ef49991ea9aaff5d5c8a4439fffa91c830bd2ba6ed7b29cf7d4291812084ef",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} задач",
       "taskTreeCollapseAria": "Свернуть подзадачи для {{task}}",
       "taskTreeExpandAria": "Развернуть подзадачи для {{task}}",
+      "taskTreeFilterDescendants": "Фильтровать подзадачи в дереве задач",
+      "taskTreeFilterDescendantsDesc": "Включено: при разворачивании задачи показываются только подзадачи, соответствующие фильтру таблицы. Выключено: показываются все как контекст.",
       "title": "Operon Table",
       "unpinColumn": "Открепить столбец",
       "untitledPreset": "Таблица без названия"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "9b83c7781e75c0a5dfe4b54a3b90aa6662855fe1e9c5be4ebaf9090f17f1afa8"
+  "sourceVersion": "0b4029abc88da3f071cd5c91e730e13f6ea62dc58e7a0b2db74ff86999bd21cf"
 }

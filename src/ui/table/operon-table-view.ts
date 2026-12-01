@@ -127,7 +127,7 @@ import {
 	type TableColumnGeometry,
 	type TableRowOrdinal,
 } from './table-surface';
-import { projectTableTaskTree, type TableTaskTreeProjection, type TableTaskTreeRenderItem } from './table-task-tree';
+import { projectTableTaskTree, resolveTableTaskTreeProjectionOptions, type TableTaskTreeProjection, type TableTaskTreeRenderItem } from './table-task-tree';
 import { renderTableTaskTreeCell } from './table-task-tree-cell';
 import {
 	buildTableGroupSortPresetPatch,
@@ -394,6 +394,8 @@ interface TableRenderState {
 	searchedTaskCount: number;
 	settings: OperonSettings;
 	allTasks: IndexedTask[];
+	/** operonIds that passed the preset's filter set, before search narrowing and group collapse. */
+	scopeFilteredTaskIds: ReadonlySet<string>;
 	additionalFields: readonly TableTaskField[];
 	contextRenderFields: readonly TableTaskField[];
 	filePropertySignature: string;
@@ -1141,6 +1143,7 @@ export class OperonTableView extends FileView {
 			);
 		const taskOrdinals = buildTableTaskOrdinalMap(ordinalItems);
 		const taskTreeEnabled = taskColumns.some(column => column.key === TABLE_TASK_TREE_COLUMN_KEY);
+		const scopeFilteredTaskIds = new Set(result.scopeFilteredTasks.map(task => task.operonId));
 		const items: TableTaskTreeRenderItem[] = taskTreeEnabled
 			? projectTableTaskTree(baseItems, tasks, result.preset.expandedTaskTreeIds, siblings => sortTableTaskTreeSiblings(
 				siblings,
@@ -1148,7 +1151,7 @@ export class OperonTableView extends FileView {
 				result.valueResolver,
 				settings.priorities,
 				settings,
-			), taskOrdinals)
+			), taskOrdinals, resolveTableTaskTreeProjectionOptions(result.preset, scopeFilteredTaskIds))
 			: baseItems;
 		const contextFilePropertySnapshot = filePropertySnapshot;
 		const filePropertyRenderProjection = createTableFilePropertyRenderProjection(
@@ -1165,6 +1168,7 @@ export class OperonTableView extends FileView {
 			groups: result.groups,
 			items,
 			taskOrdinals,
+			scopeFilteredTaskIds,
 			summaries: result.summaries,
 			groupSummaries: result.groupSummaries,
 			scopedTaskCount: result.counts.scoped,
@@ -5094,7 +5098,7 @@ export class OperonTableView extends FileView {
 					this.currentRenderState!.valueResolver,
 					this.currentRenderState!.settings.priorities,
 					this.currentRenderState!.settings,
-				), buildTableTaskOrdinalMap(ordinalItems))
+				), buildTableTaskOrdinalMap(ordinalItems), resolveTableTaskTreeProjectionOptions(nextPreset, this.currentRenderState.scopeFilteredTaskIds))
 				: baseItems;
 			this.currentRenderState = {
 				...this.currentRenderState,
@@ -5149,6 +5153,7 @@ export class OperonTableView extends FileView {
 						this.currentRenderState!.settings,
 					),
 					this.currentRenderState.taskOrdinals,
+					resolveTableTaskTreeProjectionOptions(nextPreset, this.currentRenderState.scopeFilteredTaskIds),
 				),
 			};
 		}

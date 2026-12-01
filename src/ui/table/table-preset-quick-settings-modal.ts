@@ -111,6 +111,7 @@ export function buildTablePresetDirtyPatch(
 		patch.display = {
 			showSource: sourcePreset?.display.showSource ?? preset.display.showSource,
 			density: preset.display.density,
+			taskTreeFilterDescendants: preset.display.taskTreeFilterDescendants,
 		};
 	}
 	if (dirtyFields.has('gantt')) {
@@ -725,6 +726,16 @@ export class TablePresetQuickSettingsModal extends Modal {
 				dropdown.setValue(preset.display.density);
 				dropdown.onChange(value => {
 					preset.display.density = value === 'comfortable' ? 'comfortable' : 'compact';
+					this.markDirty('display');
+				});
+			});
+		new Setting(card)
+			.setName(t('table', 'taskTreeFilterDescendants'))
+			.setDesc(t('table', 'taskTreeFilterDescendantsDesc'))
+			.addToggle(toggle => {
+				toggle.setValue(preset.display.taskTreeFilterDescendants === true);
+				toggle.onChange(value => {
+					preset.display.taskTreeFilterDescendants = value;
 					this.markDirty('display');
 				});
 			});
