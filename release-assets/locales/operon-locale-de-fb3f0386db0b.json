@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3944,
-  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -1463,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Wenn aktiviert, werden von Operon erstellte Tagesnotizen mit den minimalen Operon-Datei-Aufgabenfeldern initialisiert.",
       "createWeeklyNotesAsOperonTask": "Wochennotizen als Operon-Aufgabe erstellen",
       "createWeeklyNotesAsOperonTaskDesc": "Wenn aktiviert, werden von Operon erstellte Wochennotizen mit den minimalen Operon-Datei-Aufgabenfeldern initialisiert.",
+      "customDateDisplayFormat": "Benutzerdefiniertes Datumsformat",
+      "customDateDisplayFormatDesc": "Moment.js-Tokens; werden verwendet, wenn das Datumsformat Benutzerdefiniert ist. YYYYMMDD_ddd zeigt z. B. 20260903_Thu.",
+      "customDatetimeDisplayFormat": "Benutzerdefiniertes Datums- und Zeitformat",
+      "customDatetimeDisplayFormatDesc": "Moment.js-Tokens für Datum-und-Zeit-Werte; werden verwendet, wenn das Datumsformat Benutzerdefiniert ist. YYYYMMDD_HHmm zeigt z. B. 20260903_1430. Leer lassen, um das benutzerdefinierte Datumsformat gefolgt vom Zeitformat zu zeigen.",
       "customKeysDesc": "Erstelle und verwalte benutzerdefinierte kanonische Felder, Oberflächen-Sichtbarkeit, Nutzung, Reihenfolge und Löschverhalten.",
       "dailyNoteFolder": "Ordner für Tagesnotizen",
       "dailyNoteFolderDesc": "Ordner für Tagesnotizen. Für den Vault-Stamm leer lassen.",
@@ -1474,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Markdown-Vorlage für neue Tagesnotizen. Für eine leere Notiz leer lassen.",
       "dailyNoteTemplatePlaceholder": "z. B. 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "Datumsformat",
+      "dateDisplayFormatCustom": "Benutzerdefiniert",
       "dateDisplayFormatDesc": "Wähle, wie Aufgabendaten in Operon angezeigt werden.",
       "default": "Standard",
       "defaultFileTaskTemplateNone": "Keine Standardvorlage",
@@ -3989,5 +3994,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "5dd1483807093ccae430c3fe03cab41a986f712ab2be60b140244479470cd207"
+  "sourceVersion": "708aa6d08f2dc229141142d463837ec3736cf4348357b5146b465d49af9d2a9d"
 }

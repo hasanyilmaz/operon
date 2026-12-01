@@ -235,6 +235,13 @@ function stripTaskCardDefaults(data: OperonDataPackageV1, verify = false): void 
 
 function stripFileTaskDisplayTitleDefaults(data: OperonDataPackageV1, verify = false): void {
 	const settings = data.settings as Partial<typeof data.settings>;
+	// Keep historical fixture hashes stable while checking new defaults on migration.
+	if (verify) {
+		assert.equal(settings.customDateDisplayFormat, '');
+		assert.equal(settings.customDatetimeDisplayFormat, '');
+	}
+	delete settings.customDateDisplayFormat;
+	delete settings.customDatetimeDisplayFormat;
 	if (verify) assert.equal(settings.fileTaskDisplayTitleEnabled, false);
 	delete settings.fileTaskDisplayTitleEnabled;
 	if (verify) {

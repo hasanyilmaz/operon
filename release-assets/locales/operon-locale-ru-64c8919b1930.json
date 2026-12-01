@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3944,
-  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -1463,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Если включено, ежедневные заметки, созданные Operon, инициализируются минимальными полями файловой задачи Operon.",
       "createWeeklyNotesAsOperonTask": "Создавать еженедельные заметки как задачу Operon",
       "createWeeklyNotesAsOperonTaskDesc": "Еженедельные заметки Operon получают минимальные поля файловой задачи.",
+      "customDateDisplayFormat": "Пользовательский формат даты",
+      "customDateDisplayFormatDesc": "Токены Moment.js, используются, когда формат даты — «Другой». Например, YYYYMMDD_ddd покажет 20260903_Thu.",
+      "customDatetimeDisplayFormat": "Пользовательский формат даты и времени",
+      "customDatetimeDisplayFormatDesc": "Токены Moment.js для значений даты и времени, используются, когда формат даты — «Другой». Например, YYYYMMDD_HHmm покажет 20260903_1430. Оставьте пустым, чтобы показать пользовательскую дату, за которой следует формат времени.",
       "customKeysDesc": "Создавайте и управляйте пользовательскими каноническими полями, видимостью на поверхностях, использованием, порядком и поведением при удалении.",
       "dailyNoteFolder": "Папка ежедневных заметок",
       "dailyNoteFolderDesc": "Папка ежедневных заметок. Оставьте пустой для корня хранилища.",
@@ -1474,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Markdown-шаблон для новых заметок. Оставьте пустым для пустой заметки.",
       "dailyNoteTemplatePlaceholder": "напр. 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "Формат даты",
+      "dateDisplayFormatCustom": "Другой",
       "dateDisplayFormatDesc": "Выберите, как даты задач отображаются в Operon.",
       "default": "По умолчанию",
       "defaultFileTaskTemplateNone": "Нет шаблона по умолчанию",
@@ -3989,5 +3994,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "d955745ff70f2aa2d2670070380513f445601d09912615068bf886e65d38b400"
+  "sourceVersion": "18245546faaa45e95f4a5b6706ee0f43339976990650dce881d1e99e81590029"
 }

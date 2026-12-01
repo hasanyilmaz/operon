@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3944,
-  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -1463,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Açık olduğunda Operon tarafından oluşturulan günlük notlar minimal Operon Dosya Görevi alanlarıyla başlatılır.",
       "createWeeklyNotesAsOperonTask": "Haftalık notları Operon görevi olarak oluştur",
       "createWeeklyNotesAsOperonTaskDesc": "Açık olduğunda Operon tarafından oluşturulan haftalık notlar minimal Operon Dosya Görevi alanlarıyla başlatılır.",
+      "customDateDisplayFormat": "Özel tarih biçimi",
+      "customDateDisplayFormatDesc": "Tarih biçimi Özel olduğunda kullanılan Moment.js belirteçleri. Örneğin YYYYMMDD_ddd, 20260903_Thu gösterir.",
+      "customDatetimeDisplayFormat": "Özel tarih ve saat biçimi",
+      "customDatetimeDisplayFormatDesc": "Tarih ve saat değerleri için Moment.js belirteçleri; tarih biçimi Özel olduğunda kullanılır. Örneğin YYYYMMDD_HHmm, 20260903_1430 gösterir. Özel tarihin ardından saat biçimini göstermek için boş bırakın.",
       "customKeysDesc": "Özel eş kurallı alanları, yüzey görünürlüğünü, kullanım bilgisini, sıralamayı ve silme davranışını oluşturup yönet.",
       "dailyNoteFolder": "Günlük not klasörü",
       "dailyNoteFolderDesc": "Operon'un günlük notları oluşturacağı klasör. Kasa kökü için boş bırakın.",
@@ -1474,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Operon günlük not oluştururken kullanılan Markdown şablonu. Boş not için boş bırakın.",
       "dailyNoteTemplatePlaceholder": "örn. 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "Tarih formatı",
+      "dateDisplayFormatCustom": "Özel",
       "dateDisplayFormatDesc": "Operon genelinde görev tarihlerinin nasıl gösterileceğini seç.",
       "default": "Varsayılan",
       "defaultFileTaskTemplateNone": "Varsayılan şablon yok",
@@ -3989,5 +3994,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "9cf970fd7252f6ad3f7a9b9b3a18640d89650a1e18685b4fe84fbb8388b4122e"
+  "sourceVersion": "632dcb0b1061cacf29e8347b29746a5fbb633f2b2db31fe3cddf37c0bb4f913c"
 }

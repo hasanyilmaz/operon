@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3944,
-  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -1463,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "启用后，由 Operon 创建的日记会以最简 Operon 文件任务字段初始化。",
       "createWeeklyNotesAsOperonTask": "将周记创建为 Operon 任务",
       "createWeeklyNotesAsOperonTaskDesc": "由 Operon 创建的周记会以最简文件任务字段初始化。",
+      "customDateDisplayFormat": "自定义日期格式",
+      "customDateDisplayFormatDesc": "日期格式为「自定义」时使用的 Moment.js 占位符。例如 YYYYMMDD_ddd 显示为 20260903_Thu。",
+      "customDatetimeDisplayFormat": "自定义日期和时间格式",
+      "customDatetimeDisplayFormatDesc": "用于“日期和时间”值的 Moment.js 占位符(日期格式为「自定义」时)。例如 YYYYMMDD_HHmm 显示为 20260903_1430。留空则显示自定义日期后接时间格式。",
       "customKeysDesc": "创建和管理自定义规范字段、界面可见性、用途、顺序和删除行为。",
       "dailyNoteFolder": "日记文件夹",
       "dailyNoteFolderDesc": "日记所在文件夹。留空则使用仓库根目录。",
@@ -1474,6 +1478,7 @@
       "dailyNoteTemplateDesc": "新建日记使用的 Markdown 模板。留空则创建空白笔记。",
       "dailyNoteTemplatePlaceholder": "例如 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "日期格式",
+      "dateDisplayFormatCustom": "自定义",
       "dateDisplayFormatDesc": "选择 Operon 中任务日期的显示方式。",
       "default": "默认",
       "defaultFileTaskTemplateNone": "无默认模板",
@@ -3989,5 +3994,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "88f3098bcc16bcc20bd5a2bce1f6cf13eb562a2558897899b8979cf20ed6d847"
+  "sourceVersion": "dbf7f3e51db186266637ac89c6b659368a923bebfefa7f95b525cac18d950036"
 }

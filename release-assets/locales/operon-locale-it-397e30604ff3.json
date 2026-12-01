@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3944,
-  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -1463,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Quando attivo, le note giornaliere create da Operon vengono inizializzate con i campi minimi di attività-file Operon.",
       "createWeeklyNotesAsOperonTask": "Crea note settimanali come attività Operon",
       "createWeeklyNotesAsOperonTaskDesc": "Le note settimanali create da Operon ricevono i campi minimi di attività-file.",
+      "customDateDisplayFormat": "Formato data personalizzato",
+      "customDateDisplayFormatDesc": "Token Moment.js, usati quando il formato data è Personalizzato. Ad esempio YYYYMMDD_ddd mostra 20260903_Thu.",
+      "customDatetimeDisplayFormat": "Formato data e ora personalizzato",
+      "customDatetimeDisplayFormatDesc": "Token Moment.js per i valori Data e ora, usati quando il formato data è Personalizzato. Ad esempio YYYYMMDD_HHmm mostra 20260903_1430. Lascia vuoto per mostrare la data personalizzata seguita dal formato ora.",
       "customKeysDesc": "Crea e gestisci campi canonici personalizzati, visibilità delle superfici, utilizzo, ordine e comportamento di eliminazione.",
       "dailyNoteFolder": "Cartella delle note giornaliere",
       "dailyNoteFolderDesc": "Cartella delle note giornaliere. Lascia vuoto per la radice del vault.",
@@ -1474,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Modello Markdown per le nuove note. Lascia vuoto per una nota vuota.",
       "dailyNoteTemplatePlaceholder": "es. 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "Formato data",
+      "dateDisplayFormatCustom": "Personalizzato",
       "dateDisplayFormatDesc": "Scegli come vengono visualizzate le date delle attività in Operon.",
       "default": "Predefinito",
       "defaultFileTaskTemplateNone": "Nessun modello predefinito",
@@ -3989,5 +3994,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "fd1d77b53baf2ca61bc308dcb577dd9b7ae7d6e2af1879ab376c51fe0e017db3"
+  "sourceVersion": "2dcd21f4e8e9844d9051537c6b016c060afd43cc17b2a20cd5276ecfcdbf15fa"
 }

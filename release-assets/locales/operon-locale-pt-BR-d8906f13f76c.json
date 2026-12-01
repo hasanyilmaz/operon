@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3944,
-  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -1463,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Quando ativado, as notas diárias criadas por Operon são inicializadas com os campos mínimos de tarefa em arquivo Operon.",
       "createWeeklyNotesAsOperonTask": "Criar notas semanais como uma tarefa Operon",
       "createWeeklyNotesAsOperonTaskDesc": "Quando ativado, as notas semanais criadas por Operon são inicializadas com os campos mínimos de tarefa em arquivo Operon.",
+      "customDateDisplayFormat": "Formato de data personalizado",
+      "customDateDisplayFormatDesc": "Tokens do Moment.js, usados quando o formato de data é Personalizado. Por exemplo, YYYYMMDD_ddd mostra 20260903_Thu.",
+      "customDatetimeDisplayFormat": "Formato de data e hora personalizado",
+      "customDatetimeDisplayFormatDesc": "Tokens do Moment.js para valores de Data e hora, usados quando o formato de data é Personalizado. Por exemplo, YYYYMMDD_HHmm mostra 20260903_1430. Deixe em branco para mostrar a data personalizada seguida do formato de hora.",
       "customKeysDesc": "Criar e gerenciar campos canônicos personalizados, visibilidade, uso, ordem e comportamento de exclusão.",
       "dailyNoteFolder": "Pasta das notas diárias",
       "dailyNoteFolderDesc": "Pasta usada quando Operon cria ou resolve Notas Diárias. Deixe vazio para a raiz do cofre.",
@@ -1474,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Modelo Markdown usado quando Operon cria uma Nota Diária. Deixe vazio para uma nota em branco.",
       "dailyNoteTemplatePlaceholder": "ex.: Templates/Nota Diária",
       "dateDisplayFormat": "Formato de data",
+      "dateDisplayFormatCustom": "Personalizado",
       "dateDisplayFormatDesc": "Escolha como as datas das tarefas são exibidas no Operon.",
       "default": "Padrão",
       "defaultFileTaskTemplateNone": "Nenhum template padrão",
@@ -3989,5 +3994,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "09767990fb42bf530d30de559dfd4683c47c91867cee234ed7ed0d2a435d0ce7"
+  "sourceVersion": "8c15a8e0bea9c9a234c1fd1ab7cbfa0278cf93849f5b0437b3771e01490fd455"
 }

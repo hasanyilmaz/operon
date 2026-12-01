@@ -1,11 +1,12 @@
 import { App } from 'obsidian';
 import { parseLocalDatetime } from '../systems/tracker-utils';
 import { OperonSettings } from '../types/settings';
-import { formatUiDate } from './ui-date-format';
+import { customDateDisplayFormatHasTime, formatCustomUiDate, formatUiDate } from './ui-date-format';
 import { getAppLocale } from './obsidian-app';
 
 type TimeFormatSettings = Pick<OperonSettings, 'timeFormat'>;
-type TaskDatetimeDisplaySettings = Pick<OperonSettings, 'dateDisplayFormat' | 'timeFormat'>;
+type TaskDatetimeDisplaySettings = Pick<OperonSettings, 'dateDisplayFormat' | 'timeFormat'>
+	& Partial<Pick<OperonSettings, 'customDateDisplayFormat' | 'customDatetimeDisplayFormat'>>;
 
 export function formatUiTimestamp(app: App, settings: TimeFormatSettings, value: string): string {
 	const date = parseLocalDatetime(value);
@@ -34,6 +35,9 @@ export function formatUiTaskDatetime(app: App, settings: TaskDatetimeDisplaySett
 	const trimmed = value.trim();
 	const datePart = /^(\d{4}-\d{2}-\d{2})T/u.exec(trimmed)?.[1];
 	if (!datePart) return value;
+	if (settings.dateDisplayFormat === 'custom' && customDateDisplayFormatHasTime(settings.customDatetimeDisplayFormat)) {
+		return formatCustomUiDate(trimmed, settings.customDatetimeDisplayFormat);
+	}
 	const time = formatUiTime(app, settings, trimmed);
 	if (time === trimmed) return value;
 	return `${formatUiDate(datePart, settings)} ${time}`;

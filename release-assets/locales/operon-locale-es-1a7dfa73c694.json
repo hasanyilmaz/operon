@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3944,
-  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -1463,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Cuando está activado, las notas diarias creadas por Operon se inicializan con los campos mínimos de una tarea de archivo de Operon.",
       "createWeeklyNotesAsOperonTask": "Crear notas semanales como tarea de Operon",
       "createWeeklyNotesAsOperonTaskDesc": "Las notas semanales creadas por Operon reciben los campos mínimos de una tarea de archivo.",
+      "customDateDisplayFormat": "Formato de fecha personalizado",
+      "customDateDisplayFormatDesc": "Tokens de Moment.js, se usan cuando Formato de fecha es Personalizado. Por ejemplo YYYYMMDD_ddd muestra 20260903_Thu.",
+      "customDatetimeDisplayFormat": "Formato de fecha y hora personalizado",
+      "customDatetimeDisplayFormatDesc": "Tokens de Moment.js para los valores de Fecha y hora, se usan cuando Formato de fecha es Personalizado. Por ejemplo YYYYMMDD_HHmm muestra 20260903_1430. Déjalo vacío para mostrar la fecha personalizada seguida del Formato de hora.",
       "customKeysDesc": "Crear y gestionar campos canónicos personalizados, visibilidad de superficies, uso, orden y comportamiento de eliminación.",
       "dailyNoteFolder": "Carpeta de notas diarias",
       "dailyNoteFolderDesc": "Carpeta de notas diarias. Déjala vacía para la raíz de la bóveda.",
@@ -1474,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Plantilla Markdown para notas nuevas. Déjala vacía para una nota en blanco.",
       "dailyNoteTemplatePlaceholder": "p. ej. 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "Formato de fecha",
+      "dateDisplayFormatCustom": "Personalizado",
       "dateDisplayFormatDesc": "Elige cómo se muestran las fechas de las tareas en Operon.",
       "default": "Predeterminado",
       "defaultFileTaskTemplateNone": "Sin plantilla predeterminada",
@@ -3989,5 +3994,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "2405fcdedcc818641ddf2900721949b6f998d91164bfa53b8100ff1efa92137b"
+  "sourceVersion": "088c7f1398ae4f2b82a4b109a878c562f205fb68b5f4c0e0a5aede3c02fd0ada"
 }

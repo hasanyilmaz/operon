@@ -82,6 +82,8 @@ export const ALL_OPERON_SETTINGS_BACKUP_KEYS = [
 	'languagePackSubscriptions',
 	'timeFormat',
 	'dateDisplayFormat',
+	'customDateDisplayFormat',
+	'customDatetimeDisplayFormat',
 	'demoWorkspacePromptDismissed',
 	'releaseNotesShowOnUpdate',
 	'releaseNotesLastShownVersion',

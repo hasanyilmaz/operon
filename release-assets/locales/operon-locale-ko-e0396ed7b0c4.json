@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3944,
-  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -1463,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "활성화하면 Operon이 만든 일일 노트를 최소 Operon 파일 작업 필드로 초기화합니다.",
       "createWeeklyNotesAsOperonTask": "주간 노트를 Operon 작업으로 생성",
       "createWeeklyNotesAsOperonTaskDesc": "활성화하면 Operon이 만든 주간 노트를 최소 Operon 파일 작업 필드로 초기화합니다.",
+      "customDateDisplayFormat": "사용자 지정 날짜 형식",
+      "customDateDisplayFormatDesc": "날짜 형식이 사용자 지정일 때 사용되는 Moment.js 토큰입니다. 예: YYYYMMDD_ddd는 20260903_Thu로 표시합니다.",
+      "customDatetimeDisplayFormat": "사용자 지정 날짜 및 시간 형식",
+      "customDatetimeDisplayFormatDesc": "날짜 및 시간 값에 사용되는 Moment.js 토큰입니다(날짜 형식이 사용자 지정일 때). 예: YYYYMMDD_HHmm은 20260903_1430으로 표시합니다. 비워 두면 사용자 지정 날짜 뒤에 시간 형식을 이어서 표시합니다.",
       "customKeysDesc": "사용자 정의 표준 필드, 화면별 표시 여부, 사용, 순서 및 삭제 동작을 만들고 관리합니다.",
       "dailyNoteFolder": "일일 노트 폴더",
       "dailyNoteFolderDesc": "Operon이 일일 노트를 만들 폴더입니다. 비워 두면 보관함 루트를 사용합니다.",
@@ -1474,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Operon이 일일 노트를 만들 때 사용할 마크다운 템플릿입니다. 비워 두면 빈 노트를 만듭니다.",
       "dailyNoteTemplatePlaceholder": "예: 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "날짜 형식",
+      "dateDisplayFormatCustom": "사용자 지정",
       "dateDisplayFormatDesc": "Operon 전체에서 작업 날짜를 표시할 형식을 선택합니다.",
       "default": "기본값",
       "defaultFileTaskTemplateNone": "기본 템플릿 없음",
@@ -3989,5 +3994,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "0d8e543cdb21f948a959214fd31202a8a56e507f5af10024f869c3358b1f6708"
+  "sourceVersion": "d4423b5a983e7adb3b7ab0c6625cc258deb43e86a77d48211cc9e252e66a76e9"
 }

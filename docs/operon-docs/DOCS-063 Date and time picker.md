@@ -18,8 +18,9 @@ The **Date format** setting in **Settings → Operon → Core → General → La
 - **YYYY-MM-DD** — `2026-09-03`, the default.
 - **DD/MM/YYYY** — `03/09/2026`.
 - **MM/DD/YYYY** — `09/03/2026`.
+- **Custom** — your own Moment.js pattern, typed in **Custom date format** below the dropdown. For example, `YYYYMMDD_ddd` shows `20260903_Thu`.
 
-This is a display preference, not a storage format. Task fields remain canonical ISO values such as `2026-09-03`, and changing the setting does not rewrite tasks, change Daily or Weekly Note filenames, or alter Calendar and Gantt headers. Date & time displays combine this preference with the separate 12-hour or 24-hour **Time format** setting.
+This is a display preference, not a storage format. Task fields remain canonical ISO values such as `2026-09-03`, and changing the setting does not rewrite tasks, change Daily or Weekly Note filenames, or alter Calendar and Gantt headers. Date & time displays combine this preference with the separate 12-hour or 24-hour **Time format** setting. With **Custom**, **Custom date & time format** can give Date & time values their own pattern instead, for example `YYYYMMDD_HHmm` for `20260903_1430`; leave it empty, or without time tokens, to show the custom date followed by the Time format.
 
 The selected date in the picker input and the date shown beside suggestions such as **Today** and **Tomorrow** follow this setting. In the suggestion list, relative labels and weekday names use English when Korean is selected. The calendar grid uses Obsidian's language setting. Custom keys typed as **Date** or **Date & time** use the same display behavior; their saved values remain unchanged.
 

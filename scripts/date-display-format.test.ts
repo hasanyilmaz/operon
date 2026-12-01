@@ -61,6 +61,22 @@ test('datetime formatting isolates the validated date prefix and is timezone-ind
 	assert.equal(formatUiDatePart('Sep 3, 2026', { dateDisplayFormat: 'DD/MM/YYYY' }), 'Sep 3, 2026');
 });
 
+test('custom date display formats use Moment tokens for dates and datetimes', () => {
+	const app = { locale: 'en-US' } as never;
+	const custom = { dateDisplayFormat: 'custom' as const, customDateDisplayFormat: 'YYYYMMDD_ddd', customDatetimeDisplayFormat: 'YYYYMMDD_HHmm' };
+	assert.equal(formatUiDate('2026-09-03', custom), '20260903_Thu');
+	assert.equal(formatUiDatePart('2026-09-03T23:30:00', custom), '20260903_Thu');
+	assert.equal(formatUiDate('2026-09-03', { dateDisplayFormat: 'custom' }), '2026-09-03');
+	assert.equal(formatUiDate('2026-09-03', { dateDisplayFormat: 'DD/MM/YYYY', customDateDisplayFormat: 'YYYYMMDD' }), '03/09/2026');
+	assert.equal(formatUiTaskDatetime(app, { ...custom, timeFormat: '24h' }, '2026-09-03T14:05:00'), '20260903_1405');
+	assert.equal(formatUiTaskDatetime(app, { ...custom, timeFormat: '24h', customDatetimeDisplayFormat: '' }, '2026-09-03T14:05:00'), '20260903_Thu 14:05');
+	assert.equal(formatUiTaskDatetime(app, { ...custom, timeFormat: '12h', customDatetimeDisplayFormat: 'YYYY-MM-DD' }, '2026-09-03T14:05:00'), '20260903_Thu 2:05 PM');
+	assert.equal(migrateSettings({ ...DEFAULT_SETTINGS, dateDisplayFormat: 'custom', customDateDisplayFormat: ' YYYYMMDD ', customDatetimeDisplayFormat: 'HHmm' }).customDateDisplayFormat, 'YYYYMMDD');
+	assert.equal(migrateSettings({ ...DEFAULT_SETTINGS, dateDisplayFormat: 'custom' }).customDatetimeDisplayFormat, '');
+	assert.equal(migrateSettings({ ...DEFAULT_SETTINGS, dateDisplayFormat: 'nope' }).dateDisplayFormat, 'YYYY-MM-DD');
+	assert.equal(getDateDisplayFormatDropdownOptions().custom, 'Custom');
+});
+
 test('task datetime display combines the selected date format with the existing time format', () => {
 	const app = { locale: 'en-US' } as never;
 	assert.equal(
@@ -281,11 +297,14 @@ test('General Settings and Settings Search share one fixed dropdown contract', (
 		'YYYY-MM-DD': 'YYYY-MM-DD — 2026-09-03',
 		'DD/MM/YYYY': 'DD/MM/YYYY — 03/09/2026',
 		'MM/DD/YYYY': 'MM/DD/YYYY — 09/03/2026',
+		custom: 'Custom',
 	});
 	const entry = OPERON_SETTINGS_SEARCH_REGISTRY.find(candidate => candidate.key === 'dateDisplayFormat');
 	assert.equal(entry?.id, 'settings.dateDisplayFormat');
 	assert.equal(entry?.control, 'dropdown');
 	assert.ok(entry?.aliases?.includes('date format'));
+	assert.equal(OPERON_SETTINGS_SEARCH_REGISTRY.find(candidate => candidate.key === 'customDateDisplayFormat')?.control, 'text');
+	assert.equal(OPERON_SETTINGS_SEARCH_REGISTRY.find(candidate => candidate.key === 'customDatetimeDisplayFormat')?.control, 'text');
 
 	const settingsTabSource = readFileSync('src/ui/settings-tab.ts', 'utf8');
 	const nativeEntryIds = OPERON_SETTINGS_SEARCH_REGISTRY.filter(entry => entry.tabId === 'coreGeneral').map(entry => entry.id);
