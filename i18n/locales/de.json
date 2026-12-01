@@ -3952,6 +3952,8 @@
 		"density": "Dichte",
 		"densityCompact": "Kompakt",
 		"densityComfortable": "Komfortabel",
+		"taskTreeFilterDescendants": "Unteraufgaben im Aufgabenbaum filtern",
+		"taskTreeFilterDescendantsDesc": "Wenn aktiv, zeigt das Aufklappen einer Aufgabe nur Unteraufgaben, die ebenfalls dem Tabellenfilter entsprechen. Deaktiviert erscheinen alle als Kontext.",
 		"savePreset": "Speichern",
 		"newPreset": "Neu",
 		"duplicatePreset": "Duplizieren",

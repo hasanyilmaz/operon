@@ -3952,6 +3952,8 @@
 		"density": "Densità",
 		"densityCompact": "Compatta",
 		"densityComfortable": "Comoda",
+		"taskTreeFilterDescendants": "Filtra le sottoattività dell'albero",
+		"taskTreeFilterDescendantsDesc": "Attivo: espandendo un'attività vengono mostrate solo le sottoattività che soddisfano anche il filtro della tabella. Disattivo: vengono mostrate tutte come contesto.",
 		"savePreset": "Salva",
 		"newPreset": "Nuovo",
 		"duplicatePreset": "Duplica",

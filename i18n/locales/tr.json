@@ -3952,6 +3952,8 @@
 		"density": "Yoğunluk",
 		"densityCompact": "Kompakt",
 		"densityComfortable": "Rahat",
+		"taskTreeFilterDescendants": "Görev ağacı alt görevlerini filtrele",
+		"taskTreeFilterDescendantsDesc": "Açıkken bir görev genişletildiğinde yalnızca tablonun filtresiyle eşleşen alt görevler gösterilir. Kapalıyken tüm alt görevler bağlam olarak gösterilir.",
 		"savePreset": "Kaydet",
 		"newPreset": "Yeni",
 		"duplicatePreset": "Çoğalt",

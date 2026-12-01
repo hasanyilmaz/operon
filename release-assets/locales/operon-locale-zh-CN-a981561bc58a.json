@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "61ef49991ea9aaff5d5c8a4439fffa91c830bd2ba6ed7b29cf7d4291812084ef",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} 个任务",
       "taskTreeCollapseAria": "折叠 {{task}} 的子任务",
       "taskTreeExpandAria": "展开 {{task}} 的子任务",
+      "taskTreeFilterDescendants": "筛选任务树子任务",
+      "taskTreeFilterDescendantsDesc": "开启后，展开任务时只显示同样符合表格筛选条件的子任务；关闭时，所有子任务作为上下文显示。",
       "title": "Operon Table",
       "unpinColumn": "取消固定列",
       "untitledPreset": "未命名表格"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "46a9fdf2258f128de08bb30dc9e28b92f5074dfa860ecf1b1326e56975539058"
+  "sourceVersion": "0d69da02ec5f06ea6acc09f2eab2e0fb0cdc07fdab14611e03dfea1fd2dafce8"
 }

@@ -534,8 +534,8 @@
     },
     {
       "path": "DOCS-106 Table columns.md",
-      "sha256": "c6c74062ca490d2875dba48fb04f6c5a56e9d0449041ef1443200f1ae24c0d8c",
-      "bytes": 19350
+      "sha256": "81f0f707e026ab7663716c362c39fdd5eedd013854e15ee8a9694dfff5543856",
+      "bytes": 19919
     },
     {
       "path": "DOCS-107 Table grouping and sorting.md",
@@ -793,5 +793,5 @@
       "bytes": 4059
     }
   ],
-  "generatedAt": "2026-11-26T12:49:06.772Z"
+  "generatedAt": "2026-12-01T12:23:42.044Z"
 }

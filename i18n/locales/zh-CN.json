@@ -3952,6 +3952,8 @@
 		"density": "密度",
 		"densityCompact": "紧凑",
 		"densityComfortable": "舒适",
+		"taskTreeFilterDescendants": "筛选任务树子任务",
+		"taskTreeFilterDescendantsDesc": "开启后，展开任务时只显示同样符合表格筛选条件的子任务；关闭时，所有子任务作为上下文显示。",
 		"savePreset": "保存",
 		"newPreset": "新建",
 		"duplicatePreset": "复制",

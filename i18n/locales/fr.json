@@ -3952,6 +3952,8 @@
 		"density": "Densité",
 		"densityCompact": "Compacte",
 		"densityComfortable": "Confortable",
+		"taskTreeFilterDescendants": "Filtrer les sous-tâches de l'arborescence",
+		"taskTreeFilterDescendantsDesc": "Activé : déplier une tâche ne révèle que les sous-tâches qui répondent aussi au filtre du tableau. Désactivé : toutes apparaissent comme contexte.",
 		"savePreset": "Enregistrer",
 		"newPreset": "Nouveau",
 		"duplicatePreset": "Dupliquer",

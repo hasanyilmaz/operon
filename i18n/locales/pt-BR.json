@@ -3952,6 +3952,8 @@
 		"density": "Densidade",
 		"densityCompact": "Compacto",
 		"densityComfortable": "Confortável",
+		"taskTreeFilterDescendants": "Filtrar as subtarefas da árvore",
+		"taskTreeFilterDescendantsDesc": "Ativado: ao expandir uma tarefa, só aparecem as subtarefas que também correspondem ao filtro da tabela. Desativado: todas aparecem como contexto.",
 		"savePreset": "Salvar",
 		"newPreset": "Novo",
 		"duplicatePreset": "Duplicar",

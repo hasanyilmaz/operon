@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "61ef49991ea9aaff5d5c8a4439fffa91c830bd2ba6ed7b29cf7d4291812084ef",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} görev",
       "taskTreeCollapseAria": "{{task}} görevinin alt görevlerini kapat",
       "taskTreeExpandAria": "{{task}} görevinin alt görevlerini aç",
+      "taskTreeFilterDescendants": "Görev ağacı alt görevlerini filtrele",
+      "taskTreeFilterDescendantsDesc": "Açıkken bir görev genişletildiğinde yalnızca tablonun filtresiyle eşleşen alt görevler gösterilir. Kapalıyken tüm alt görevler bağlam olarak gösterilir.",
       "title": "Operon Table",
       "unpinColumn": "Sütun sabitlemesini kaldır",
       "untitledPreset": "Adsız tablo"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "6ecdeed86dd3d5c3250996d68c649b60c040bf6f7361d45bc94238109d398761"
+  "sourceVersion": "5f03f8d3ed9ce79637f82774f6fb21deb822a036ef94c50e7104ce5cf8b42261"
 }

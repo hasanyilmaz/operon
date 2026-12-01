@@ -3952,6 +3952,8 @@
 		"density": "Плотность",
 		"densityCompact": "Компактная",
 		"densityComfortable": "Удобная",
+		"taskTreeFilterDescendants": "Фильтровать подзадачи в дереве задач",
+		"taskTreeFilterDescendantsDesc": "Включено: при разворачивании задачи показываются только подзадачи, соответствующие фильтру таблицы. Выключено: показываются все как контекст.",
 		"savePreset": "Сохранить",
 		"newPreset": "Новый",
 		"duplicatePreset": "Дублировать",

@@ -3952,6 +3952,8 @@
 		"density": "密度",
 		"densityCompact": "コンパクト",
 		"densityComfortable": "ゆったり",
+		"taskTreeFilterDescendants": "タスクツリーのサブタスクを絞り込む",
+		"taskTreeFilterDescendantsDesc": "オンにすると、タスクを展開したときにテーブルのフィルターにも一致するサブタスクだけを表示します。オフの場合は、すべてのサブタスクがコンテキストとして表示されます。",
 		"savePreset": "保存",
 		"newPreset": "新規",
 		"duplicatePreset": "複製",

@@ -181,7 +181,7 @@ import {
 	type TableRenderItem,
 	type TableRowOrdinal,
 } from './table/table-surface';
-import { projectTableTaskTree, type TableTaskTreeProjection, type TableTaskTreeRenderItem } from './table/table-task-tree';
+import { projectTableTaskTree, resolveTableTaskTreeProjectionOptions, type TableTaskTreeProjection, type TableTaskTreeRenderItem } from './table/table-task-tree';
 import { renderTableTaskTreeCell } from './table/table-task-tree-cell';
 import { TableScrollPerformanceRecorder } from './table/table-scroll-performance';
 import {
@@ -460,6 +460,8 @@ interface EmbeddedTableRenderState {
 	summariesCalculating: boolean;
 	settings: OperonSettings;
 	allTasks: IndexedTask[];
+	/** operonIds that passed the preset's filter set, before search narrowing and group collapse. */
+	scopeFilteredTaskIds: ReadonlySet<string>;
 	additionalFields: readonly TableTaskField[];
 	contextRenderFields: readonly TableTaskField[];
 	filePropertySignature: string;
@@ -1158,6 +1160,7 @@ function renderEmbedTableContents(instance: EmbedTableInstance, deps: EmbedTable
 			result.valueResolver.taskLookup,
 		);
 	const taskOrdinals = buildTableTaskOrdinalMap(ordinalItems);
+	const scopeFilteredTaskIds = new Set(result.scopeFilteredTasks.map(task => task.operonId));
 	const items: TableTaskTreeRenderItem[] = taskColumns.some(column => column.key === TABLE_TASK_TREE_COLUMN_KEY)
 		? projectTableTaskTree(baseItems, allTasks, result.preset.expandedTaskTreeIds, siblings => sortTableTaskTreeSiblings(
 			siblings,
@@ -1165,7 +1168,7 @@ function renderEmbedTableContents(instance: EmbedTableInstance, deps: EmbedTable
 			result.valueResolver,
 			settings.priorities,
 			settings,
-		), taskOrdinals)
+		), taskOrdinals, resolveTableTaskTreeProjectionOptions(result.preset, scopeFilteredTaskIds))
 		: baseItems;
 	const contextFilePropertySnapshot = filePropertySnapshot;
 	const filePropertyRenderProjection = createTableFilePropertyRenderProjection(
@@ -1210,6 +1213,7 @@ function renderEmbedTableContents(instance: EmbedTableInstance, deps: EmbedTable
 		groups: result.groups,
 		items,
 		taskOrdinals,
+		scopeFilteredTaskIds,
 		summaries: result.summaries,
 		groupSummaries: result.groupSummaries,
 		summariesCalculating: shouldDeferSummaries,
@@ -2648,6 +2652,7 @@ function toggleEmbedTableTaskTree(instance: EmbedTableInstance, deps: EmbedTable
 					instance.currentRenderState!.settings,
 				),
 				instance.currentRenderState.taskOrdinals,
+				resolveTableTaskTreeProjectionOptions(nextPreset, instance.currentRenderState.scopeFilteredTaskIds),
 			),
 		};
 	}
@@ -3203,7 +3208,7 @@ function renderEmbedTableGroupRow(
 					instance.currentRenderState!.valueResolver,
 					instance.currentRenderState!.settings.priorities,
 					instance.currentRenderState!.settings,
-				), buildTableTaskOrdinalMap(ordinalItems))
+				), buildTableTaskOrdinalMap(ordinalItems), resolveTableTaskTreeProjectionOptions(nextPreset, instance.currentRenderState.scopeFilteredTaskIds))
 				: baseItems;
 			instance.currentRenderState = {
 				...instance.currentRenderState,

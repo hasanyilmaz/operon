@@ -70,7 +70,7 @@ const COLUMN_FIELDS = [
 ] as const;
 const SORT_RULE_FIELDS = ['key', 'direction', 'empty'] as const;
 const SUMMARY_RULE_FIELDS = ['key', 'function'] as const;
-const DISPLAY_FIELDS = ['showSource', 'density'] as const;
+const DISPLAY_FIELDS = ['showSource', 'density', 'taskTreeFilterDescendants'] as const;
 const SEARCH_FIELDS = ['scope', 'parent'] as const;
 const SEARCH_SCOPE_FIELDS = [
 	'projectMode', 'showOverdue', 'showHappensToday', 'showRecentModified', 'includeInline', 'includeFile',
@@ -569,7 +569,9 @@ function readDisplay(value: unknown, diagnostics: OperonTableFileDiagnostic[], p
 	checkKnownFields(value, DISPLAY_FIELDS, field, diagnostics, path);
 	const showSource = readBoolean(value, 'showSource', diagnostics, path, field);
 	const density = readEnum(value, 'density', DENSITIES, diagnostics, path, field);
-	return showSource !== null && density ? { showSource, density } : null;
+	const taskTreeFilterDescendants = readOptionalBoolean(value, 'taskTreeFilterDescendants', diagnostics, path, field);
+	if (showSource === null || density === null || taskTreeFilterDescendants === null) return null;
+	return { showSource, density, taskTreeFilterDescendants: taskTreeFilterDescendants === true };
 }
 
 function readSearch(value: unknown, diagnostics: OperonTableFileDiagnostic[], path: string | undefined, field: string): TablePresetSearchState | null {

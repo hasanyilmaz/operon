@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "61ef49991ea9aaff5d5c8a4439fffa91c830bd2ba6ed7b29cf7d4291812084ef",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} 件のタスク",
       "taskTreeCollapseAria": "{{task}} のサブタスクを折りたたむ",
       "taskTreeExpandAria": "{{task}} のサブタスクを展開",
+      "taskTreeFilterDescendants": "タスクツリーのサブタスクを絞り込む",
+      "taskTreeFilterDescendantsDesc": "オンにすると、タスクを展開したときにテーブルのフィルターにも一致するサブタスクだけを表示します。オフの場合は、すべてのサブタスクがコンテキストとして表示されます。",
       "title": "Operon Table",
       "unpinColumn": "列の固定を解除",
       "untitledPreset": "無題のテーブル"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "6ed828075aa93a376b039e84696c9d99a95e8350175e6a3bd955b66db03f2c2f"
+  "sourceVersion": "fca9bddc790ad4b7598bd8e41f37ce4e16e821ebdda845041ef7da8627b0d566"
 }
