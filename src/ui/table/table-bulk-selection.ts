@@ -1,3 +1,21 @@
+export function selectedDescendantAncestorIds(
+	tasks: readonly { operonId: string; fieldValues: { parentTask?: string | null } }[],
+	selectedIds: readonly string[],
+): Set<string> {
+	const parents = new Map(tasks.map(task => [task.operonId, (task.fieldValues.parentTask ?? '').trim()]));
+	const ancestors = new Set<string>();
+	for (const id of selectedIds) {
+		const visited = new Set([id]);
+		let parent = parents.get(id);
+		while (parent && !visited.has(parent) && parents.has(parent)) {
+			visited.add(parent);
+			ancestors.add(parent);
+			parent = parents.get(parent);
+		}
+	}
+	return ancestors;
+}
+
 /** Selection is keyed by task identity, not rendered row: a task may have several row occurrences. */
 export class TableBulkSelection {
 	private readonly selected = new Set<string>();

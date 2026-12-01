@@ -12,7 +12,7 @@ const dir = await mkdtemp(path.join(tmpdir(), 'operon-bulk-selection-'));
 try {
 	const outfile = path.join(dir, 'selection.mjs');
 	await build({ entryPoints: [path.join(root, 'src/ui/table/table-bulk-selection.ts')], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
-	const { TableBulkSelection } = await import(pathToFileURL(outfile).href);
+	const { TableBulkSelection, selectedDescendantAncestorIds } = await import(pathToFileURL(outfile).href);
 	const selection = new TableBulkSelection();
 	assert.equal(selection.visibleState([]), 'none');
 	selection.setVisible(['parent', 'child', 'child', ''], true);
@@ -46,6 +46,18 @@ try {
 	selection.setVisible(['one'], true);
 	selection.selectRow(rows, 'e', true, true);
 	assert.deepEqual(selection.ids(), ['three', 'one', 'four']);
+	const tree = [
+		{ operonId: 'root', fieldValues: {} },
+		{ operonId: 'branch', fieldValues: { parentTask: 'root' } },
+		{ operonId: 'leaf', fieldValues: { parentTask: 'branch' } },
+		{ operonId: 'loopA', fieldValues: { parentTask: 'loopB' } },
+		{ operonId: 'loopB', fieldValues: { parentTask: 'loopA' } },
+		{ operonId: 'missing', fieldValues: { parentTask: 'absent' } },
+	];
+	assert.deepEqual([...selectedDescendantAncestorIds(tree, ['leaf'])], ['branch', 'root']);
+	assert.deepEqual([...selectedDescendantAncestorIds(tree, ['root'])], []);
+	assert.deepEqual([...selectedDescendantAncestorIds(tree, ['loopA', 'missing'])], ['loopB']);
+	assert.deepEqual([...selectedDescendantAncestorIds(tree, [])], []);
 	const operationFile = path.join(dir, 'operation.mjs');
 	await build({ entryPoints: [path.join(root, 'src/ui/table/table-bulk-operation.ts')], outfile: operationFile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
 	const { runTableBulkOperation } = await import(pathToFileURL(operationFile).href);
@@ -186,7 +198,7 @@ try {
 	const compileMethod = async name => {
 		const node = cls.members.find(member => member.name?.getText(ast) === name);
 		assert.ok(node, name);
-		const js = ts.transpileModule(`const TABLE_BULK_SELECT_COLUMN = '__bulkSelection'; const applyTableColumnGeometryClass = () => {}; const resolveTableVirtualRowKey = item => item.key; const t = (_category, key) => key; export class Subject { ${node.getText(ast)} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+		const js = ts.transpileModule(`const TABLE_BULK_SELECT_COLUMN = '__bulkSelection'; const applyTableColumnGeometryClass = () => {}; const resolveTableVirtualRowKey = item => item.key; const t = (_category, key) => key; import { selectedDescendantAncestorIds } from '${pathToFileURL(outfile).href}'; export class Subject { ${node.getText(ast)} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 		const file = path.join(dir, `${name}.mjs`);
 		await writeFile(file, js);
 		return (await import(pathToFileURL(file).href)).Subject.prototype[name];
@@ -222,6 +234,27 @@ try {
 	firstBox.checked = true; firstBox.dispatch('click'); firstBox.dispatch('change');
 	lastBox.checked = true; lastBox.dispatch('click', { shiftKey: true }); lastBox.dispatch('change');
 	assert.deepEqual(uiSelection.ids(), ['parent1', 'child01', 'child02']);
+	const syncSelection = await compileMethod('syncBulkSelection');
+	const parentBox = { dataset: { bulkTaskId: 'root' }, closest: () => ({ dataset: { operonRowIndex: '0' } }) };
+	const expandedBox = { dataset: { bulkTaskId: 'branch' }, closest: () => ({ dataset: { operonRowIndex: '1' } }) };
+	const leafBox = { dataset: { bulkTaskId: 'leaf' }, closest: () => ({ dataset: { operonRowIndex: '2' } }) };
+	const states = new TableBulkSelection(); states.set('leaf', true);
+	const syncSubject = {
+		bulkSelection: states, bulkActionBusy: false, indexer: { getAllTasks: () => tree }, bulkVisibleIds: () => [],
+		currentRenderState: { items: [
+			{ kind: 'task', task: { operonId: 'root' }, tree: { hasChildren: true, expanded: false } },
+			{ kind: 'task', task: { operonId: 'branch' }, tree: { hasChildren: true, expanded: true } },
+			{ kind: 'task', task: { operonId: 'leaf' }, tree: { hasChildren: false, expanded: false } },
+		] },
+		contentEl: { querySelectorAll: selector => selector === 'input[data-bulk-task-id]' ? [parentBox, expandedBox, leafBox] : [] },
+	};
+	syncSelection.call(syncSubject);
+	assert.equal(parentBox.checked, false); assert.equal(parentBox.indeterminate, true);
+	assert.equal(expandedBox.indeterminate, false); assert.equal(leafBox.checked, true);
+	states.set('root', true); syncSelection.call(syncSubject);
+	assert.equal(parentBox.checked, true); assert.equal(parentBox.indeterminate, true);
+	states.set('leaf', false); syncSelection.call(syncSubject);
+	assert.equal(parentBox.checked, true); assert.equal(parentBox.indeterminate, false);
 	console.log('Table bulk selection, view, modal, parent and guarded deletion tests passed.');
 } finally {
 	await rm(dir, { recursive: true, force: true });

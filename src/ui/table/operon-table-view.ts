@@ -1,5 +1,5 @@
 import { localWeekNumbering } from '../../core/periodic-note-path';
-import { TableBulkSelection } from './table-bulk-selection';
+import { selectedDescendantAncestorIds, TableBulkSelection } from './table-bulk-selection';
 import { TableBulkActionModal } from './table-bulk-action-modal';
 import { bulkParentCandidates } from './table-bulk-parent';
 import { planTableBulkDelete, snapshotTableBulkDeleteTasks, type TableBulkDeletePlan } from './table-bulk-delete-plan';
@@ -1556,9 +1556,17 @@ export class OperonTableView extends FileView {
 			button.disabled = this.bulkActionBusy || !this.bulkSelection.size;
 			button.setText(t('table', 'bulkActions', { count: String(this.bulkSelection.size) }));
 		});
+		const ancestors = this.bulkSelection.size
+			? selectedDescendantAncestorIds(this.indexer.getAllTasks(), this.bulkSelection.ids())
+			: new Set<string>();
 		this.contentEl.querySelectorAll<HTMLInputElement>('input[data-bulk-task-id]').forEach(input => {
 			input.disabled = this.bulkActionBusy;
-			input.checked = this.bulkSelection.has(input.dataset.bulkTaskId ?? '');
+			const id = input.dataset.bulkTaskId ?? '';
+			input.checked = this.bulkSelection.has(id);
+			const rowIndex = Number(input.closest<HTMLElement>('.operon-table-row')?.dataset.operonRowIndex);
+			const item = this.currentRenderState?.items[rowIndex];
+			input.indeterminate = !!(item?.kind === 'task' && item.task.operonId === id
+				&& item.tree?.hasChildren && !item.tree.expanded && ancestors.has(id));
 		});
 		const state = this.bulkSelection.visibleState(this.bulkVisibleIds());
 		this.contentEl.querySelectorAll<HTMLInputElement>('input[data-bulk-select-all]').forEach(input => {
