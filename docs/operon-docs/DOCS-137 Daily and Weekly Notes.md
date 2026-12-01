@@ -69,7 +69,7 @@ Daily and Weekly settings are independent. Each has:
 - a vault-relative destination folder;
 - a separate **Create as Operon Task** toggle under **File Tasks → Daily and Weekly Notes as File Tasks**.
 
-For example, a Daily format of `YYYY/MM/YYYY-MM-DD` creates a dated folder path, while a Weekly format such as `GGGG-[W]WW` produces an ISO week name such as `2026-W34`. The preview beneath each format setting shows the path that the current pattern produces. An invalid or unsafe path is rejected.
+For example, a Daily format of `YYYY/MM/YYYY-MM-DD` creates a dated folder path, a Daily format of `YYYYMMDD_ddd` produces `20261130_Mon`, and a Weekly format such as `GGGG-[W]WW` produces an ISO week name such as `2026-W34`. In a Weekly format, `YYYY` names the year of the week, the same year the week number belongs to: `YYYY_[W]WW` produces `2026_W34`, and `YYYY-[W]ww` follows the locale week like `gggg-[W]ww`. The preview beneath each format setting shows the path that the current pattern produces. An invalid or unsafe path is rejected.
 
 When a missing note is created, Operon uses the configured template; leave the template empty for a blank note. Template references may include or omit `.md`. The file picker records the resolved Markdown file path. A missing, unreadable, or unsafe template prevents new-note creation instead of silently substituting a blank note.
 

@@ -27,7 +27,8 @@ export interface PeriodicNotePathConfig {
 
 export function localWeekNumbering(format: string | undefined): WeekNumbering | undefined {
 	const tokens = normalizePeriodicNoteFormat('weekly', format).replace(/\[[^\]]*\]/gu, '');
-	if (!tokens.includes('gggg') || !tokens.includes('ww') || tokens.includes('GGGG') || tokens.includes('WW')) return undefined;
+	const hasLocaleWeekYear = tokens.includes('gggg') || tokens.includes('YYYY');
+	if (!hasLocaleWeekYear || !tokens.includes('ww') || tokens.includes('GGGG') || tokens.includes('WW')) return undefined;
 	const locale = moment.localeData();
 	const firstDay = locale.firstDayOfWeek();
 	// Moment defines its first week by dow/doy. Convert doy to the January date inside week one.
@@ -65,11 +66,13 @@ export function isValidPeriodicNoteFormat(kind: PeriodicNoteKind, format: string
 	const hasIsoWeek = tokens.includes('WW');
 	const hasLocaleWeekYear = tokens.includes('gggg');
 	const hasLocaleWeek = tokens.includes('ww');
+	// YYYY names the week's year, the same year the week number is printed with.
+	const hasWeekYear = hasIsoWeekYear || hasLocaleWeekYear || tokens.includes('YYYY');
 	const hasIsoFamily = hasIsoWeekYear || hasIsoWeek;
 	const hasLocaleFamily = hasLocaleWeekYear || hasLocaleWeek;
 	if (hasIsoFamily && hasLocaleFamily) return false;
-	if (hasIsoFamily && (!hasIsoWeekYear || !hasIsoWeek)) return false;
-	if (hasLocaleFamily && (!hasLocaleWeekYear || !hasLocaleWeek)) return false;
+	if (hasIsoFamily && (!hasWeekYear || !hasIsoWeek)) return false;
+	if (hasLocaleFamily && (!hasWeekYear || !hasLocaleWeek)) return false;
 	return true;
 }
 
@@ -100,6 +103,17 @@ export function weeklyRowMonday(dateKey: string, weekStart: WeekStartDay): strin
 	return parsed.format(DEFAULT_DAILY_NOTE_FORMAT);
 }
 
+/** In a weekly format, `YYYY` is the week's year: it prints (and parses) as the year token of the week family it is paired with. */
+export function resolvePeriodicNoteFormatTokens(kind: PeriodicNoteKind, format: string): string {
+	if (kind !== 'weekly' || !format.includes('Y')) return format;
+	const tokens = format.replace(/\[[^\]]*\]/gu, '');
+	const hasIsoWeek = tokens.includes('WW');
+	const hasLocaleWeek = tokens.includes('ww');
+	if (hasIsoWeek === hasLocaleWeek) return format;
+	if (hasIsoWeek ? tokens.includes('GGGG') : tokens.includes('gggg')) return format;
+	return format.replace(/\[[^\]]*\]|Y+/gu, token => token === 'YYYY' ? (hasIsoWeek ? 'GGGG' : 'gggg') : token);
+}
+
 export function formatPeriodicNoteTitleFromDateKey(
 	kind: PeriodicNoteKind,
 	dateKey: string | null | undefined,
@@ -110,7 +124,7 @@ export function formatPeriodicNoteTitleFromDateKey(
 	if (!anchorDateKey) return null;
 	const parsed = parseDateKey(anchorDateKey);
 	if (!parsed) return null;
-	const normalizedFormat = normalizePeriodicNoteFormat(kind, format);
+	const normalizedFormat = resolvePeriodicNoteFormatTokens(kind, normalizePeriodicNoteFormat(kind, format));
 	if (!isValidPeriodicNoteFormat(kind, normalizedFormat)) return null;
 	// Week-number tokens describe the calendar row by its Monday, including at year boundaries.
 	const monday = kind === 'weekly' ? parsed.clone().add(weekMondayOffset(weekStart), 'day') : null;
@@ -153,7 +167,7 @@ export function resolvePeriodicNoteDateKeyFromPath(
 	if (!formattedTitle || !isSafeVaultRelativeMarkdownPath(`${formattedTitle}.md`)) return null;
 
 	const parseMomentDate = moment as unknown as MomentParser;
-	const parsed = parseMomentDate(formattedTitle, normalizePeriodicNoteFormat(kind, config.format), true);
+	const parsed = parseMomentDate(formattedTitle, resolvePeriodicNoteFormatTokens(kind, normalizePeriodicNoteFormat(kind, config.format)), true);
 	if (!parsed.isValid()) return null;
 	const anchorDateKey = resolvePeriodicNoteAnchorDateKey(kind, parsed.format(DEFAULT_DAILY_NOTE_FORMAT), config.weekStart);
 	if (!anchorDateKey) return null;
