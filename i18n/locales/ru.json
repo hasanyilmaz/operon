@@ -3952,6 +3952,8 @@
 		"density": "Плотность",
 		"densityCompact": "Компактная",
 		"densityComfortable": "Удобная",
+		"taskTreeUniqueRows": "Show matching tasks only in their tree",
+		"taskTreeUniqueRowsDesc": "In ungrouped tables with a Task Tree column, hide standalone rows reachable under another matching task. Grouped tables keep their existing behavior.",
 		"savePreset": "Сохранить",
 		"newPreset": "Новый",
 		"duplicatePreset": "Дублировать",

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "33d7704a1742274f6ea2f43f39660050ed2a8a24363629d1ba2d2b6d0df7b15b",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} 件のタスク",
       "taskTreeCollapseAria": "{{task}} のサブタスクを折りたたむ",
       "taskTreeExpandAria": "{{task}} のサブタスクを展開",
+      "taskTreeUniqueRows": "Show matching tasks only in their tree",
+      "taskTreeUniqueRowsDesc": "In ungrouped tables with a Task Tree column, hide standalone rows reachable under another matching task. Grouped tables keep their existing behavior.",
       "title": "Operon Table",
       "unpinColumn": "列の固定を解除",
       "untitledPreset": "無題のテーブル"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "6ed828075aa93a376b039e84696c9d99a95e8350175e6a3bd955b66db03f2c2f"
+  "sourceVersion": "485d46d7bfd86d2a7c9f54b0614af737c854c4d421205b1a01be111dc7e7025d"
 }

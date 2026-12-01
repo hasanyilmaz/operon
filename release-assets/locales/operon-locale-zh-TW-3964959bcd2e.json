@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "33d7704a1742274f6ea2f43f39660050ed2a8a24363629d1ba2d2b6d0df7b15b",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} 個任務",
       "taskTreeCollapseAria": "收合 {{task}} 的子任務",
       "taskTreeExpandAria": "展開 {{task}} 的子任務",
+      "taskTreeUniqueRows": "Show matching tasks only in their tree",
+      "taskTreeUniqueRowsDesc": "In ungrouped tables with a Task Tree column, hide standalone rows reachable under another matching task. Grouped tables keep their existing behavior.",
       "title": "Operon Table",
       "unpinColumn": "取消固定欄",
       "untitledPreset": "未命名表格"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "a820880f71f0a3d597bda6846174a67d5a0e283ff3f1d333b4210c0a604e8c0d"
+  "sourceVersion": "61c6473f355f6538056a899e417a87c3be771e227255851f77333eda9fbd1916"
 }

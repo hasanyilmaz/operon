@@ -3952,6 +3952,8 @@
 		"density": "密度",
 		"densityCompact": "緊湊",
 		"densityComfortable": "舒適",
+		"taskTreeUniqueRows": "Show matching tasks only in their tree",
+		"taskTreeUniqueRowsDesc": "In ungrouped tables with a Task Tree column, hide standalone rows reachable under another matching task. Grouped tables keep their existing behavior.",
 		"savePreset": "儲存",
 		"newPreset": "新增",
 		"duplicatePreset": "複製",

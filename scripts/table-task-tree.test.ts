@@ -114,6 +114,16 @@ async function run(): Promise<void> {
 		['parent', 'child-1', 'child-2', 'grandchild'],
 		'adding Task Tree must preserve every base Table row while branches are collapsed',
 	);
+	const unique = { uniqueRows: true };
+	const uniqueCollapsed = projectTableTaskTree(base, all, [], undefined, baseOrdinals, unique);
+	deepEqual(uniqueCollapsed.filter(item => item.kind === 'task').map(item => item.task.operonId), ['parent'], 'collapsed descendants must not be independent rows');
+	const uniqueParentKey = uniqueCollapsed.find(item => item.kind === 'task')!.ordinalKey;
+	const uniqueExpanded = projectTableTaskTree(base, all, [uniqueParentKey], undefined, baseOrdinals, unique);
+	deepEqual(uniqueExpanded.filter(item => item.kind === 'task').map(item => item.task.operonId), ['parent', 'child-1', 'child-2', 'excluded'], 'expanded children occur only in the tree, including context');
+	const orphanBase = buildTableRenderItems([child1], [], [], false);
+	deepEqual(projectTableTaskTree(orphanBase, all, [], undefined, undefined, unique).filter(item => item.kind === 'task').map(item => item.task.operonId), ['child-1'], 'a matching child stays visible when its parent is filtered out');
+	const gapBase = buildTableRenderItems([parent, grandchild], [], [], false);
+	deepEqual(projectTableTaskTree(gapBase, all, [], undefined, undefined, unique).filter(item => item.kind === 'task').map(item => item.task.operonId), ['parent'], 'context ancestors connect matched descendants');
 	const collapsedTasks = collapsed.filter(item => item.kind === 'task');
 	const parentExpansionKey = collapsedTasks[0].tree!.expansionKey;
 	const parentOnly = projectTableTaskTree(base, all, [parentExpansionKey], undefined, baseOrdinals);
@@ -189,6 +199,7 @@ async function run(): Promise<void> {
 		buildTableTaskOrdinalMap(groupedBase),
 	);
 	deepEqual(groupedProjection.map(item => item.kind), ['group', 'task', 'task', 'task', 'task', 'group', 'task']);
+	deepEqual(projectTableTaskTree(groupedBase, all, [groupedParentKey], undefined, buildTableTaskOrdinalMap(groupedBase), unique), groupedProjection, 'grouped tables preserve their existing occurrences');
 	const groupedTasks = groupedProjection.filter(item => item.kind === 'task');
 	deepEqual(
 		groupedTasks.map(item => [item.task.operonId, item.groupKey, item.tree?.context]),
@@ -212,6 +223,7 @@ async function run(): Promise<void> {
 		undefined,
 		buildTableTaskOrdinalMap(cycleBase),
 	);
+	deepEqual(projectTableTaskTree(cycleBase, [a, b], [], undefined, undefined, unique).filter(item => item.kind === 'task').map(item => item.task.operonId), ['a', 'b'], 'cyclic tasks remain visible as base rows');
 	const cycleTasks = cycle.filter(item => item.kind === 'task');
 	deepEqual(cycleTasks.filter(item => !item.tree?.context).map(item => item.task.operonId), ['a', 'b']);
 	equal(cycleTasks.filter(item => item.tree?.context).length, 2, 'cycle projections must terminate after one lineage-safe child');
@@ -245,12 +257,12 @@ async function run(): Promise<void> {
 		'detailed Task Tree must place the border around the complete icon and number token',
 	);
 	equal(
-		styles.includes('.operon-table-row:hover .operon-table-task-tree-cell.is-detailed :is(.operon-table-task-tree-toggle, .operon-table-task-tree-branch-icon, .operon-table-task-tree-base-leaf-icon)'),
+		styles.includes('.operon-table-row:is(:hover, .is-operon-linked-row-hover, .is-operon-table-refresh-hover) .operon-table-task-tree-cell.is-detailed :is(.operon-table-task-tree-toggle, .operon-table-task-tree-branch-icon, .operon-table-task-tree-base-leaf-icon)'),
 		true,
 		'detailed outer token border must suppress the later row-hover inner icon border',
 	);
 	equal(
-		styles.includes('.operon-table-row:hover .operon-table-task-tree-cell.is-detailed .operon-table-task-tree-content.has-value {'),
+		styles.includes('.operon-table-row:is(:hover, .is-operon-linked-row-hover, .is-operon-table-refresh-hover) .operon-table-task-tree-cell.is-detailed .operon-table-task-tree-content.has-value {'),
 		true,
 		'detailed Task Tree token must enter its accent hover state with the complete Table row',
 	);
@@ -292,10 +304,14 @@ async function run(): Promise<void> {
 
 	const v5Preset = createDefaultTablePreset();
 	v5Preset.expandedTaskTreeIds = [' child ', 'parent', 'parent'];
+	v5Preset.display.taskTreeUniqueRows = true;
 	const v5Source = serializeOperonTableFile(v5Preset);
 	const v5 = parseOperonTableFile(v5Source);
 	equal(v5.status, 'valid');
-	if (v5.status === 'valid') deepEqual(v5.preset.expandedTaskTreeIds, ['child', 'parent']);
+	if (v5.status === 'valid') {
+		deepEqual(v5.preset.expandedTaskTreeIds, ['child', 'parent']);
+		equal(v5.preset.display.taskTreeUniqueRows, true, 'unique row mode must survive file serialization');
+	}
 	const groupedTaskTree = JSON.parse(v5Source) as Record<string, unknown>;
 	groupedTaskTree.groupBy = TABLE_TASK_TREE_COLUMN_KEY;
 	equal(parseOperonTableFile(JSON.stringify(groupedTaskTree)).status, 'invalid');

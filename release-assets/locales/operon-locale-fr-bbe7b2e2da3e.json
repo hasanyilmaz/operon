@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "33d7704a1742274f6ea2f43f39660050ed2a8a24363629d1ba2d2b6d0df7b15b",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} tâches",
       "taskTreeCollapseAria": "Réduire les sous-tâches de {{task}}",
       "taskTreeExpandAria": "Développer les sous-tâches de {{task}}",
+      "taskTreeUniqueRows": "Show matching tasks only in their tree",
+      "taskTreeUniqueRowsDesc": "In ungrouped tables with a Task Tree column, hide standalone rows reachable under another matching task. Grouped tables keep their existing behavior.",
       "title": "Operon Table",
       "unpinColumn": "Désépingler la colonne",
       "untitledPreset": "Tableau sans titre"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "2b7b389e77f69d8dd3f5080988634091bc0a4e1b962ed57d27993bda853cd9a5"
+  "sourceVersion": "ed839a736227cab3d23c94f1d633cb0a243da712cad83c430a9c8ab90352b21f"
 }
