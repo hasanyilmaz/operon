@@ -1,3 +1,5 @@
+import type { WeekStartDay } from '../core/week-start';
+
 export const GANTT_SCALES = ['day', 'week'] as const;
 export type GanttScale = typeof GANTT_SCALES[number];
 
@@ -5,7 +7,7 @@ export const GANTT_UNIT_WIDTH_MULTIPLIERS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75
 export type GanttUnitWidthMultiplier = typeof GANTT_UNIT_WIDTH_MULTIPLIERS[number];
 export const LEGACY_GANTT_SCALE = 'month' as const;
 export const LEGACY_MONTH_GANTT_UNIT_WIDTH_MULTIPLIERS = [0.75, 1, 1.25, 1.5] as const;
-export type GanttWeekStart = 'monday' | 'sunday';
+export type GanttWeekStart = WeekStartDay;
 
 export interface NormalizedGanttScaleAndWidth {
 	scale: GanttScale;

@@ -4,6 +4,7 @@ import { isWideEditorSourceViewport } from './editor-source-layout';
 import { Notice, Platform, setIcon, type App, type TFile } from 'obsidian';
 import { setAccessibleLabelWithoutTooltip } from './accessibility-label';
 import { getOwnerWindow } from '../core/dom-compat';
+import type { WeekStartDay } from '../core/week-start';
 import { t } from '../core/i18n';
 import { PropertyEditorDraft } from '../core/property-editor-draft';
 import { PropertyEditorAdapter } from '../core/property-editor-adapter';
@@ -535,8 +536,8 @@ export class NativePropertyEditor extends EditorPropertyFields {
  protected async refreshDesktopFileProperties(): Promise<void> { this.render(); }
  protected getCompactTextSourcePath(): string { return this.options.file.path; }
  protected getWorkflowActionFocusTarget(key: string): HTMLButtonElement | undefined { return this.workflowActionButtons.get(key) ?? this.add; }
- protected getManualDatePickerOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } { return this.getRepeatDayPickerPopoverOptions(); }
- protected getRepeatDayPickerPopoverOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } { return { weekStart: this.settings.calendarWeekStart, showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers }; }
+ protected getManualDatePickerOptions(): { weekStart: WeekStartDay; showWeekNumbers: boolean } { return this.getRepeatDayPickerPopoverOptions(); }
+ protected getRepeatDayPickerPopoverOptions(): { weekStart: WeekStartDay; showWeekNumbers: boolean } { return { weekStart: this.settings.calendarWeekStart, showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers }; }
  protected autoSizeCompactTextarea(textarea: HTMLTextAreaElement): void {
   const style = this.win.getComputedStyle(textarea);
   textarea.setCssProps({ height: '0px' });

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3944,
+  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} {{taskWord}} finalizadas",
       "focusedWeekNumber": "Número de semana enfocada",
       "focusedWeekNumberDesc": "Cuando se elige un día, colocarlo en la posición de esta semana en la vista de varias semanas.",
+      "friday": "Viernes",
       "hiddenTime": "Tiempo oculto",
       "hiddenTimeDesc": "Elige el intervalo de tiempo que se contraerá en la cuadrícula horaria de este preajuste, en pasos de 30 minutos.",
       "hiddenTimeEnd": "Fin {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "Esta tarea ya tiene campos de calendario. ¿Reemplazar el plan existente con la nueva franja?",
       "rescheduleReplaceTitle": "¿Reemplazar el plan existente?",
       "rollingDays": "Días móviles",
+      "saturday": "Sábado",
       "searchAllTasks": "Buscar todas las tareas",
       "searchFinishedTasks": "Buscar tareas finalizadas",
       "searchOverdueTasks": "Buscar tareas vencidas",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "Modificadas por última vez {{visible}} / {{total}} {{taskWord}} finalizadas para {{date}}",
       "taskPoolSummary": "Modificadas por última vez {{visible}} / {{total}} {{mode}} {{taskWord}}",
       "taskSingular": "Tarea",
+      "thursday": "Jueves",
       "timeGrid": "Cuadrícula de tiempo",
       "timeGridScale": "Escala de la cuadrícula de tiempo",
       "timeGridScaleDesc": "Escala el espaciado vertical de las horas en las vistas de calendario con hora.",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "Tiempo que se debe mantener inmóvil el dedo o el lápiz antes de seleccionar en el calendario o arrastrar una tarea, incluidas las filas del Task Pool.",
       "touchTimeGridTaskMove": "Mover tareas con hora mediante toque",
       "touchTimeGridTaskMoveDesc": "Permitir que los usuarios de teléfono, tableta y lápiz mantengan pulsadas las tareas existentes de la cuadrícula de tiempo y las muevan.",
+      "tuesday": "Martes",
       "unscheduled": "Sin programar",
       "untitledTask": "(tarea sin título)",
       "viewPresets": "Preajustes del calendario",
       "viewPresetsDesc": "Cada preajuste controla el intervalo de días visible, la densidad de la cuadrícula con hora y el diseño general del calendario.",
       "visibleDayCount": "Cantidad de días visibles",
       "visibleDayCountDesc": "Cuántos días consecutivos muestra este preajuste.",
+      "wednesday": "Miércoles",
       "weekCount": "Cantidad de semanas",
       "weekCountDesc": "Elegir cuántas semanas consecutivas muestra este preajuste.",
       "weekStart": "Inicio de la semana",
@@ -3984,5 +3989,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "1ccd40633df3c81748089c2723ab8678b51c712c670f73f1fbb3c462e81dc6dd"
+  "sourceVersion": "2405fcdedcc818641ddf2900721949b6f998d91164bfa53b8100ff1efa92137b"
 }

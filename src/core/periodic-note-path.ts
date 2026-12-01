@@ -1,4 +1,5 @@
 import type { WeekNumbering } from './calendar-row-week';
+import { daysSinceWeekStart, weekMondayOffset, type WeekStartDay } from './week-start';
 import { moment } from 'obsidian';
 import { isSafeVaultRelativeMarkdownPath, isSafeVaultRelativePath } from './vault-path-safety';
 
@@ -16,7 +17,7 @@ export const DEFAULT_PERIODIC_NOTE_FORMATS: Readonly<Record<PeriodicNoteKind, st
 
 const ISO_DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/u;
 
-export type PeriodicWeekStart = 'monday' | 'sunday';
+export type PeriodicWeekStart = WeekStartDay;
 
 export interface PeriodicNotePathConfig {
 	weekStart?: PeriodicWeekStart;
@@ -37,6 +38,7 @@ type MomentDate = {
 	clone: () => MomentDate;
 	add: (days: number, unit: 'day') => MomentDate;
 	format: (format: string) => string;
+	isoWeekday: () => number;
 	isValid: () => boolean;
 	startOf: (unit: 'isoWeek') => MomentDate;
 };
@@ -78,26 +80,24 @@ export function normalizePeriodicNoteFolder(folder: string | null | undefined): 
 	return isSafeVaultRelativePath(normalized) ? normalized : null;
 }
 
-/** ISO Monday remains the default for callers without a UI week-start preference. */
+/** The week's first day (Monday by default) is the anchor; `weekStart` picks which day opens the row. */
 export function resolvePeriodicNoteAnchorDateKey(
 	kind: PeriodicNoteKind,
 	dateKey: string | null | undefined,
-	weekStart: PeriodicWeekStart = 'monday',
+	weekStart: WeekStartDay = 'monday',
 ): string | null {
 	const parsed = parseDateKey((dateKey ?? '').trim());
 	if (!parsed) return null;
-	if (kind === 'weekly' && weekStart === 'sunday') {
-		return parsed.add(1, 'day').startOf('isoWeek').add(-1, 'day').format(DEFAULT_DAILY_NOTE_FORMAT);
-	}
-	const anchor = kind === 'weekly' ? parsed.startOf('isoWeek') : parsed;
-	return anchor.format(DEFAULT_DAILY_NOTE_FORMAT);
+	if (kind === 'weekly') parsed.add(-daysSinceWeekStart(parsed.isoWeekday() % 7, weekStart), 'day');
+	return parsed.format(DEFAULT_DAILY_NOTE_FORMAT);
 }
 
-export function weeklyRowMonday(dateKey: string, weekStart: PeriodicWeekStart): string | null {
+/** Every seven-day week contains exactly one Monday, whichever day starts it. */
+export function weeklyRowMonday(dateKey: string, weekStart: WeekStartDay): string | null {
 	const parsed = parseDateKey(dateKey);
 	if (!parsed) return null;
-	if (weekStart === 'sunday') parsed.add(1, 'day');
-	return parsed.startOf('isoWeek').format(DEFAULT_DAILY_NOTE_FORMAT);
+	parsed.add(weekMondayOffset(weekStart) - daysSinceWeekStart(parsed.isoWeekday() % 7, weekStart), 'day');
+	return parsed.format(DEFAULT_DAILY_NOTE_FORMAT);
 }
 
 export function formatPeriodicNoteTitleFromDateKey(
@@ -113,8 +113,8 @@ export function formatPeriodicNoteTitleFromDateKey(
 	const normalizedFormat = normalizePeriodicNoteFormat(kind, format);
 	if (!isValidPeriodicNoteFormat(kind, normalizedFormat)) return null;
 	// Week-number tokens describe the calendar row by its Monday, including at year boundaries.
-	const monday = kind === 'weekly' && weekStart === 'sunday' ? parsed.clone().add(1, 'day') : null;
-	const titleFormat = monday ? normalizedFormat.replace(/\[[^\]]*\]|\\?(?:G{4,5}|GG|g{4,5}|gg|WW|Wo|W|ww|wo|w)|\\./gu,
+	const monday = kind === 'weekly' ? parsed.clone().add(weekMondayOffset(weekStart), 'day') : null;
+	const titleFormat = monday && weekMondayOffset(weekStart) !== 0 ? normalizedFormat.replace(/\[[^\]]*\]|\\?(?:G{4,5}|GG|g{4,5}|gg|WW|Wo|W|ww|wo|w)|\\./gu,
 		token => token.startsWith('[') || token.startsWith('\\') ? token : '[' + monday.format(token) + ']') : normalizedFormat;
 	const title = parsed.format(titleFormat);
 	if (title.toLowerCase().endsWith('.md')) return null;

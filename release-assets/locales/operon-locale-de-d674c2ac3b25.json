@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3944,
+  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} erledigte {{taskWord}}",
       "focusedWeekNumber": "Fokussierte Wochennummer",
       "focusedWeekNumberDesc": "Wenn du einen Tag wählst, platziere ihn an der Position dieser Woche in der mehrwöchigen Ansicht.",
+      "friday": "Freitag",
       "hiddenTime": "Ausgeblendete Zeit",
       "hiddenTimeDesc": "Wähle den Zeitbereich, der im Zeitraster dieser Voreinstellung eingeklappt werden soll, in 30-Minuten-Schritten.",
       "hiddenTimeEnd": "Ende {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "Diese Aufgabe hat bereits Kalenderfelder. Die bestehende Planung durch das neue Zeitfenster ersetzen?",
       "rescheduleReplaceTitle": "Bestehende Planung ersetzen?",
       "rollingDays": "Gleitende Tage",
+      "saturday": "Samstag",
       "searchAllTasks": "Alle Aufgaben suchen",
       "searchFinishedTasks": "Erledigte Aufgaben suchen",
       "searchOverdueTasks": "Überfällige Aufgaben suchen",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "Zuletzt geändert {{visible}} / {{total}} erledigte {{taskWord}} für {{date}}",
       "taskPoolSummary": "Zuletzt geändert {{visible}} / {{total}} {{mode}} {{taskWord}}",
       "taskSingular": "Aufgabe",
+      "thursday": "Donnerstag",
       "timeGrid": "Zeitraster",
       "timeGridScale": "Skalierung des Zeitrasters",
       "timeGridScaleDesc": "Skaliert den vertikalen Stundenabstand in terminierten Kalenderansichten.",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "Wie lange eine Berührung oder ein Stift stillgehalten werden muss, bevor eine Kalenderauswahl oder das Ziehen einer Aufgabe beginnt, auch im Task Pool.",
       "touchTimeGridTaskMove": "Terminierte Aufgaben per Touch verschieben",
       "touchTimeGridTaskMoveDesc": "Telefon-, Tablet- und Stift-Nutzern erlauben, bestehende Zeitraster-Aufgaben lange zu drücken und zu verschieben.",
+      "tuesday": "Dienstag",
       "unscheduled": "Nicht terminiert",
       "untitledTask": "(unbenannte Aufgabe)",
       "viewPresets": "Kalender-Voreinstellungen",
       "viewPresetsDesc": "Jede Voreinstellung steuert den sichtbaren Tageszeitraum, die Dichte des Zeitrasters und das gesamte Kalenderlayout.",
       "visibleDayCount": "Anzahl sichtbarer Tage",
       "visibleDayCountDesc": "Wie viele aufeinanderfolgende Tage diese Voreinstellung anzeigt.",
+      "wednesday": "Mittwoch",
       "weekCount": "Anzahl Wochen",
       "weekCountDesc": "Wähle, wie viele aufeinanderfolgende Wochen diese Voreinstellung anzeigt.",
       "weekStart": "Wochenbeginn",
@@ -3984,5 +3989,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "5252add461179dcf79bb9930cc41ac96eff875819b1d67dac09cf9585b49db3c"
+  "sourceVersion": "5dd1483807093ccae430c3fe03cab41a986f712ab2be60b140244479470cd207"
 }

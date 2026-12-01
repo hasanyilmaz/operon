@@ -41,7 +41,7 @@ Daily Notes therefore have two supported configuration sources:
 
 Turn on **Manage weekly notes with Operon** to make Weekly Notes available as a routed destination. Weekly Notes use their own format, template, and folder and do not depend on Core Daily Notes.
 
-**Week start** determines which dates share a Weekly Note in Task Creator, Mini Calendar, and the **Create weekly note** command. With **Sunday** selected, November 22–28, 2026 is one week. With the `GGGG-[W]WW` format, both Sunday the 22nd and Monday the 23rd open `2026-W48.md`. The week number comes from the Monday in that row, including at the turn of the year.
+**Week start** determines which dates share a Weekly Note in Task Creator, Mini Calendar, and the **Create weekly note** command; any weekday can be the first day of the week. With **Sunday** selected, November 22–28, 2026 is one week. With **Saturday** selected, that week runs from November 21 to 27. With the `GGGG-[W]WW` format, both Sunday the 22nd and Monday the 23rd open `2026-W48.md`. The week number comes from the Monday in that row, including at the turn of the year.
 
 With a date format such as `YYYY-MM-DD`, the same week opens `2026-11-22.md`. If only the former Monday note (`2026-11-23.md`) exists, Operon reuses it. If both notes exist, Operon opens the Sunday note.
 

@@ -1,9 +1,10 @@
 import { setIcon } from 'obsidian';
 import { localToday } from '../../core/local-time';
+import { calendarWeekNumberFor, daysSinceWeekStart, toCalendarDateKey, weekdayOrder, type WeekStartDay } from '../../core/week-start';
 import { setAccessibleLabelWithoutTooltip } from '../accessibility-label';
 import { createButton } from './common';
 
-export type DayPickerWeekStart = 'monday' | 'sunday';
+export type DayPickerWeekStart = WeekStartDay;
 
 export interface OperonDayPickerOptions {
 	value?: string;
@@ -203,17 +204,12 @@ function createIconButton(owner: HTMLElement, icon: string, label: string): HTML
 }
 
 function getWeekdayOrder(weekStart: DayPickerWeekStart): number[] {
-	return weekStart === 'sunday'
-		? [0, 1, 2, 3, 4, 5, 6]
-		: [1, 2, 3, 4, 5, 6, 0];
+	return weekdayOrder(weekStart);
 }
 
 function getGridStart(focusedDate: Date, weekStart: DayPickerWeekStart): Date {
 	const monthStart = new Date(focusedDate.getFullYear(), focusedDate.getMonth(), 1, 12, 0, 0, 0);
-	const monthStartWeekday = monthStart.getDay();
-	const weekStartOffset = weekStart === 'sunday'
-		? monthStartWeekday
-		: (monthStartWeekday + 6) % 7;
+	const weekStartOffset = daysSinceWeekStart(monthStart.getDay(), weekStart);
 	const gridStart = new Date(monthStart);
 	gridStart.setDate(monthStart.getDate() - weekStartOffset);
 	return gridStart;
@@ -245,19 +241,7 @@ function shiftMonth(date: Date, deltaMonths: number): Date {
 }
 
 function getCalendarWeekNumber(date: Date, weekStart: DayPickerWeekStart): number {
-	if (weekStart === 'monday') {
-		const current = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-		const day = current.getUTCDay() || 7;
-		current.setUTCDate(current.getUTCDate() + 4 - day);
-		const yearStart = new Date(Date.UTC(current.getUTCFullYear(), 0, 1));
-		return Math.ceil((((current.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-	}
-	const current = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0);
-	const yearStart = new Date(current.getFullYear(), 0, 1, 12, 0, 0, 0);
-	const offset = yearStart.getDay();
-	const firstWeekStart = new Date(yearStart);
-	firstWeekStart.setDate(yearStart.getDate() - offset);
-	return Math.floor((current.getTime() - firstWeekStart.getTime()) / (7 * 86400000)) + 1;
+	return calendarWeekNumberFor(toCalendarDateKey(date), weekStart);
 }
 
 export function normalizeOperonDateKey(value: string | null | undefined): string | null {

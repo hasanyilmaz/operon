@@ -6,6 +6,7 @@ import { normalizeBackgroundDimming } from '../core/background-dimming';
 import { TASK_INFO_CHIPS, isTaskInfoChipKey } from '../core/task-info-chips';
 import { cloneInlinePropertyDefinitions, validateInlinePropertyDefinitions } from '../core/inline-property-definitions';
 import { normalizeStoredStatusDockSections, type StatusDockSection } from './status-dock-sections';
+import { normalizeWeekStartDay, type WeekStartDay } from '../core/week-start';
 import { normalizeTaskEditorSections, type TaskEditorSection } from './task-editor-sections';
 import { DEFAULT_TASK_CARD_SETTINGS, normalizeTaskCardSettings, type TaskCardSettings } from './task-card';
 /**
@@ -1995,7 +1996,7 @@ export interface OperonSettings extends TaskCardSettings {
 	// Calendar
 	calendarPresets: CalendarPreset[];
 	calendarDefaultPresetId: string | null;
-	calendarWeekStart: 'monday' | 'sunday';
+	calendarWeekStart: WeekStartDay;
 	externalCalendars: ExternalCalendarSource[];
 	contextualMenuActionAllowlist: ContextualMenuActionId[];
 	contextualMenuActionOrder?: ContextualMenuActionId[];
@@ -4334,9 +4335,7 @@ export function migrateSettings(raw: unknown): OperonSettings {
 	out.mobileGlobalTaskFabHideInCalendar = src.mobileGlobalTaskFabHideInCalendar === true;
 	out.mobileGlobalTaskFabHideInKanban = src.mobileGlobalTaskFabHideInKanban === true;
 	out.mobileGlobalTaskFabPosition = normalizeMobileGlobalTaskFabPosition(src.mobileGlobalTaskFabPosition);
-	if (!['monday', 'sunday'].includes(out.calendarWeekStart)) {
-		out.calendarWeekStart = DEFAULT_SETTINGS.calendarWeekStart;
-	}
+	out.calendarWeekStart = normalizeWeekStartDay(out.calendarWeekStart, DEFAULT_SETTINGS.calendarWeekStart);
 	if (!['above', 'below'].includes(out.newOccurrencePosition)) {
 		out.newOccurrencePosition = DEFAULT_SETTINGS.newOccurrencePosition;
 	}

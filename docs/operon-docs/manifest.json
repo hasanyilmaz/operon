@@ -149,8 +149,8 @@
     },
     {
       "path": "DOCS-029 Calendar presets and time grid.md",
-      "sha256": "f1e60d95d7061f6e3a6ca96ff220db8407efac5f81671413f6e8e67626b119ec",
-      "bytes": 12006
+      "sha256": "baab518d970893ac6f6e854335267a244e4ef094521ad23db5e65d2003291917",
+      "bytes": 12151
     },
     {
       "path": "DOCS-030 Kanban overview.md",
@@ -369,8 +369,8 @@
     },
     {
       "path": "DOCS-073 Filter conditions and operators.md",
-      "sha256": "fca2a7d6b354e34dcf13768a3a0bdef6f9c86c60686f8d353e7497655311459a",
-      "bytes": 16481
+      "sha256": "4883db672f926cefa015a0eac48d2691856173a5caf161c52a0745707cb1d7f5",
+      "bytes": 16516
     },
     {
       "path": "DOCS-074 Kanban swimlanes.md",
@@ -689,8 +689,8 @@
     },
     {
       "path": "DOCS-137 Daily and Weekly Notes.md",
-      "sha256": "c71b45c2e0da250a299c8c45acc4e8d0d66b8dd09323815071c4cb2d0b6c542f",
-      "bytes": 14779
+      "sha256": "304455a35f565c93b77c5c4adef219d99c60c0f2c21f8e05eec147ee5b823aba",
+      "bytes": 14892
     },
     {
       "path": "DOCS-138 Task images and galleries.md",
@@ -779,8 +779,8 @@
     },
     {
       "path": "DOCS-155 Mini Calendar.md",
-      "sha256": "bff85d95f4dc86bb23bf507aa3081d4b5a1e8f8245035f4030212d6eef2a8e22",
-      "bytes": 4516
+      "sha256": "19f8c74efbc4969373be5b7c94a794098a67f12a4a45b8bbad851e3f6dc94d19",
+      "bytes": 4503
     },
     {
       "path": "DOCS-156 Automations.md",
@@ -793,5 +793,5 @@
       "bytes": 4059
     }
   ],
-  "generatedAt": "2026-11-26T12:49:06.772Z"
+  "generatedAt": "2026-12-01T13:41:01.833Z"
 }

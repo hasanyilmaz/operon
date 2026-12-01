@@ -4,6 +4,7 @@ import { IndexedTask, ParsedTask } from '../types/fields';
 import { OperonSettings } from '../types/settings';
 import { isInternalCanonicalKey } from '../types/keys';
 import { buildForwardMapping } from '../core/yaml-fields';
+import type { WeekStartDay } from '../core/week-start';
 import { t } from '../core/i18n';
 import { showStatusPicker } from './field-pickers/status-picker';
 import { showPriorityPicker } from './field-pickers/priority-picker';
@@ -195,7 +196,7 @@ function getManualDatePickerOptions(key: string, settings: OperonSettings): Manu
 	};
 }
 
-function getRepeatDayPickerPopoverOptions(settings: OperonSettings): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } {
+function getRepeatDayPickerPopoverOptions(settings: OperonSettings): { weekStart: WeekStartDay; showWeekNumbers: boolean } {
 	return {
 		weekStart: settings.calendarWeekStart,
 		showWeekNumbers: settings.calendarSidebarShowWeekNumbers,

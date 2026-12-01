@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3944,
+  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} 個已完成{{taskWord}}",
       "focusedWeekNumber": "聚焦周編號",
       "focusedWeekNumberDesc": "當你選擇某一天時，將其放在多周檢視中此周的位置。",
+      "friday": "週五",
       "hiddenTime": "隱藏時間",
       "hiddenTimeDesc": "以 30 分鐘為間隔，選擇要在此預設的時間網格中摺疊的時間範圍。",
       "hiddenTimeEnd": "結束 {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "此任務已有日曆欄位。是否用新時段替換現有計劃？",
       "rescheduleReplaceTitle": "替換現有計劃？",
       "rollingDays": "滾動天數",
+      "saturday": "週六",
       "searchAllTasks": "搜尋所有任務",
       "searchFinishedTasks": "搜尋已完成任務",
       "searchOverdueTasks": "搜尋逾期任務",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "{{date}} 最近修改 {{visible}} / {{total}} 個已完成{{taskWord}}",
       "taskPoolSummary": "最近修改 {{visible}} / {{total}} 個{{mode}}{{taskWord}}",
       "taskSingular": "任務",
+      "thursday": "週四",
       "timeGrid": "時間網格",
       "timeGridScale": "時間網格比例",
       "timeGridScaleDesc": "縮放定時日曆檢視中縱向的小時間距。",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "在日曆中開始選取或拖曳任務之前，手指或筆需要保持不動的時間，也適用於 Task Pool 中的任務列。",
       "touchTimeGridTaskMove": "透過觸控移動定時任務",
       "touchTimeGridTaskMoveDesc": "允許手機、平板和觸控筆使用者長按現有的時間網格任務並移動它們。",
+      "tuesday": "週二",
       "unscheduled": "未計劃",
       "untitledTask": "（無標題任務）",
       "viewPresets": "日曆預設",
       "viewPresetsDesc": "每個預設控制可見的天數跨度、定時網格密度和整體日曆佈局。",
       "visibleDayCount": "可見天數",
       "visibleDayCountDesc": "此預設顯示多少個連續的天。",
+      "wednesday": "週三",
       "weekCount": "週數",
       "weekCountDesc": "選擇此預設顯示多少個連續的周。",
       "weekStart": "每週起始",
@@ -3984,5 +3989,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "a820880f71f0a3d597bda6846174a67d5a0e283ff3f1d333b4210c0a604e8c0d"
+  "sourceVersion": "ccb5f0fa5dbd40bdb999759d48e967cc72d66e8ed7528162f7ccba7e903cb7e4"
 }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3944,
+  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} {{taskWord}} completate",
       "focusedWeekNumber": "Numero settimana centrale",
       "focusedWeekNumberDesc": "Quando scegli un giorno, posizionalo nella posizione di questa settimana nella vista multi-settimana.",
+      "friday": "Venerdì",
       "hiddenTime": "Tempo nascosto",
       "hiddenTimeDesc": "Scegli l'intervallo di tempo da comprimere nella griglia oraria di questa preimpostazione, con incrementi di 30 minuti.",
       "hiddenTimeEnd": "Fine {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "Questa attività ha già campi di calendario. Sostituire il piano esistente con la nuova fascia?",
       "rescheduleReplaceTitle": "Sostituire il piano esistente?",
       "rollingDays": "Giorni mobili",
+      "saturday": "Sabato",
       "searchAllTasks": "Cerca tutte le attività",
       "searchFinishedTasks": "Cerca attività completate",
       "searchOverdueTasks": "Cerca attività scadute",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "Ultima modifica {{visible}} / {{total}} {{taskWord}} completate per {{date}}",
       "taskPoolSummary": "Ultima modifica {{visible}} / {{total}} {{mode}} {{taskWord}}",
       "taskSingular": "Attività",
+      "thursday": "Giovedì",
       "timeGrid": "Griglia oraria",
       "timeGridScale": "Scala della griglia oraria",
       "timeGridScaleDesc": "Scala la spaziatura verticale delle ore nelle viste calendario programmate.",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "Tempo per cui il dito o la penna devono restare fermi prima di una selezione nel calendario o del trascinamento di un’attività, incluse le righe del Task Pool.",
       "touchTimeGridTaskMove": "Sposta attività programmate con il tocco",
       "touchTimeGridTaskMoveDesc": "Consenti agli utenti di telefono, tablet e penna di tenere premuto sulle attività esistenti della griglia oraria e spostarle.",
+      "tuesday": "Martedì",
       "unscheduled": "Non pianificate",
       "untitledTask": "(attività senza titolo)",
       "viewPresets": "Preimpostazioni del calendario",
       "viewPresetsDesc": "Ogni preimpostazione controlla l'intervallo di giorni visibile, la densità della griglia programmata e la disposizione generale del calendario.",
       "visibleDayCount": "Numero di giorni visibili",
       "visibleDayCountDesc": "Quanti giorni consecutivi mostra questa preimpostazione.",
+      "wednesday": "Mercoledì",
       "weekCount": "Numero di settimane",
       "weekCountDesc": "Scegli quante settimane consecutive mostra questa preimpostazione.",
       "weekStart": "Inizio settimana",
@@ -3984,5 +3989,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "ba624c48fbb331f75c8b5c2262a75f34ae23c5b9d4b284dd0b96555a6d54e95c"
+  "sourceVersion": "fd1d77b53baf2ca61bc308dcb577dd9b7ae7d6e2af1879ab376c51fe0e017db3"
 }

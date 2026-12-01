@@ -1,4 +1,5 @@
 import { deriveDatetimeEnd, extractDatePart, parseEstimateSeconds } from '../core/scheduling-rules';
+import { daysSinceWeekStart } from '../core/week-start';
 import type { IndexedTask } from '../types/fields';
 import {
 	GANTT_UNIT_WIDTH_MULTIPLIERS,
@@ -275,6 +276,6 @@ function getHeaderGroupKey(dateKey: string, scale: GanttScale, weekStart: BuildG
 	if (ordinal === null) return dateKey;
 	const date = new Date(ordinal * MILLISECONDS_PER_DAY);
 	const weekday = date.getUTCDay();
-	const offset = weekStart === 'sunday' ? weekday : (weekday + 6) % 7;
+	const offset = daysSinceWeekStart(weekday, weekStart);
 	return ganttOrdinalToDateKey(ordinal - offset);
 }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3944,
+  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} 个已完成{{taskWord}}",
       "focusedWeekNumber": "聚焦周编号",
       "focusedWeekNumberDesc": "当你选择某一天时，将其放在多周视图中此周的位置。",
+      "friday": "周五",
       "hiddenTime": "隐藏时间",
       "hiddenTimeDesc": "以 30 分钟为步长，选择要在此预设的时间网格中折叠的时间范围。",
       "hiddenTimeEnd": "结束 {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "此任务已有日历字段。是否用新时段替换现有计划？",
       "rescheduleReplaceTitle": "替换现有计划？",
       "rollingDays": "滚动天数",
+      "saturday": "周六",
       "searchAllTasks": "搜索所有任务",
       "searchFinishedTasks": "搜索已完成任务",
       "searchOverdueTasks": "搜索逾期任务",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "{{date}} 最近修改 {{visible}} / {{total}} 个已完成{{taskWord}}",
       "taskPoolSummary": "最近修改 {{visible}} / {{total}} 个{{mode}}{{taskWord}}",
       "taskSingular": "任务",
+      "thursday": "周四",
       "timeGrid": "时间网格",
       "timeGridScale": "时间网格比例",
       "timeGridScaleDesc": "缩放定时日历视图中纵向的小时间距。",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "在日历中开始选择或拖动任务之前，手指或笔需要保持不动的时间，也适用于 Task Pool 中的任务行。",
       "touchTimeGridTaskMove": "通过触控移动定时任务",
       "touchTimeGridTaskMoveDesc": "允许手机、平板和触控笔用户长按现有的时间网格任务并移动它们。",
+      "tuesday": "周二",
       "unscheduled": "未计划",
       "untitledTask": "（无标题任务）",
       "viewPresets": "日历预设",
       "viewPresetsDesc": "每个预设控制可见的天数跨度、定时网格密度和整体日历布局。",
       "visibleDayCount": "可见天数",
       "visibleDayCountDesc": "此预设显示多少个连续的天。",
+      "wednesday": "周三",
       "weekCount": "周数",
       "weekCountDesc": "选择此预设显示多少个连续的周。",
       "weekStart": "每周起始",
@@ -3984,5 +3989,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "46a9fdf2258f128de08bb30dc9e28b92f5074dfa860ecf1b1326e56975539058"
+  "sourceVersion": "88f3098bcc16bcc20bd5a2bce1f6cf13eb562a2558897899b8979cf20ed6d847"
 }

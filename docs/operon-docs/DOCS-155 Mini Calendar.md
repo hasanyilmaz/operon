@@ -26,7 +26,7 @@ Open **Settings → Operon → Views → Calendar → Mini Calendar** and choose
 
 In either mode, select the **year** to open the year and month picker. Select the **date** beside it to return to today. In Continuous weeks, this centers today's week in the panel. Date navigation stays in the calendar until you select a day or a week number to open its note.
 
-Choose **Monday** or **Sunday** under **Settings → Operon → Core → General → Language & Formats → Week start**. This sets the first day of each row. To show or hide the week-number column, use **Calendar sidebar week numbers** under **Settings → Operon → Views → Calendar → Calendar Sidebar Settings**.
+Choose any weekday under **Settings → Operon → Core → General → Language & Formats → Week start**. This sets the first day of each row. To show or hide the week-number column, use **Calendar sidebar week numbers** under **Settings → Operon → Views → Calendar → Calendar Sidebar Settings**.
 
 Use the sidebar’s week number in a date filter. For example, **Due → week is → 12** finds tasks due in W12 of any year. See [[DOCS-073 Filter conditions and operators#Filter by week|Filter by week]] for examples of combining or excluding weeks.
 

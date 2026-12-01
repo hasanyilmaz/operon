@@ -77,7 +77,7 @@ An embedded filter can require an exact date for a supported field in just that 
 
 #### Filter by week
 
-Choose **Sunday** or **Monday** in **Settings → Operon → Core → General → Language & Formats → Week start**. `this week` covers the seven days starting on that weekday, and `last week` and `next week` select the adjacent seven-day periods. For example, on a Sunday, `this week` starts that day if you chose Sunday, or six days earlier if you chose Monday.
+Choose any weekday in **Settings → Operon → Core → General → Language & Formats → Week start**. `this week` covers the seven days starting on that weekday, and `last week` and `next week` select the adjacent seven-day periods. For example, on a Sunday, `this week` starts that day if you chose Sunday, six days earlier if you chose Monday, or on the previous Saturday if you chose Saturday.
 
 Use `week is` or `week is not` with the week number shown in the **Mini Calendar** sidebar. Enter one whole number from **1 to 53** per condition. The number applies across years, and a Date & time value uses its local calendar day.
 

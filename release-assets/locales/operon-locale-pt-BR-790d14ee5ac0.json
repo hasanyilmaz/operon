@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3944,
+  "keyFingerprint": "6fde32630072fedfe5a539cb9aa72973f4085bb72a2f352539b930bca7dbbffc",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} Concluído {{taskWord}}",
       "focusedWeekNumber": "Número da semana focada",
       "focusedWeekNumberDesc": "Ao escolher um dia, ele será colocado na posição desta semana na visualização de múltiplas semanas.",
+      "friday": "Sexta-feira",
       "hiddenTime": "Tempo Oculto",
       "hiddenTimeDesc": "Escolha o intervalo de tempo a ser recolhido na grade de horários desta predefinição, em incrementos de 30 minutos.",
       "hiddenTimeEnd": "Fim {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "Esta tarefa já possui campos de calendário. Substituir o plano existente pelo novo horário?",
       "rescheduleReplaceTitle": "Substituir plano existente?",
       "rollingDays": "Dias móveis",
+      "saturday": "Sábado",
       "searchAllTasks": "Buscar todas as tarefas",
       "searchFinishedTasks": "Buscar tarefas concluídas",
       "searchOverdueTasks": "Buscar tarefas atrasadas",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "Conclusão em {{date}}: {{visible}} de {{total}} {{taskWord}}",
       "taskPoolSummary": "Modificadas recentemente: {{visible}} de {{total}} {{taskWord}} · {{mode}}",
       "taskSingular": "tarefa",
+      "thursday": "Quinta-feira",
       "timeGrid": "Grade de Tempo",
       "timeGridScale": "Escala da grade horária",
       "timeGridScaleDesc": "Escala o espaçamento vertical das horas em visualizações de calendário com tempo.",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "Tempo em que o toque ou a caneta deve permanecer parado antes de iniciar uma seleção no calendário ou arrastar uma tarefa, incluindo linhas do Task Pool.",
       "touchTimeGridTaskMove": "Mover tarefas agendadas por toque",
       "touchTimeGridTaskMoveDesc": "Permite que usuários de telefone, tablet e caneta pressionem e segurem tarefas existentes na grade horária para movê-las.",
+      "tuesday": "Terça-feira",
       "unscheduled": "Sem agendamento",
       "untitledTask": "(tarefa sem título)",
       "viewPresets": "Predefinições de calendário",
       "viewPresetsDesc": "Cada predefinição controla o intervalo de dias visível, a densidade da grade horária e o layout geral do calendário.",
       "visibleDayCount": "Contagem de dias visíveis",
       "visibleDayCountDesc": "Quantos dias consecutivos esta predefinição exibirá.",
+      "wednesday": "Quarta-feira",
       "weekCount": "Contagem de semanas",
       "weekCountDesc": "Escolha quantas semanas consecutivas esta predefinição exibirá.",
       "weekStart": "Início da semana",
@@ -3984,5 +3989,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "cd0bbb52ece69a85c3b892ec416d8108847038d556877b7664fc7a833c836ffd"
+  "sourceVersion": "09767990fb42bf530d30de559dfd4683c47c91867cee234ed7ed0d2a435d0ce7"
 }

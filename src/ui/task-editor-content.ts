@@ -1,4 +1,5 @@
 import { editorPropertyCandidateNames } from '../core/property-editor-fields';
+import type { WeekStartDay } from '../core/week-start';
 import { editorMappedProperties, type EditorMappedProperty } from '../core/file-task-property-draft';
 import { isWideEditorSourceViewport } from './editor-source-layout';
 import type { FileTaskRenameSuggestion } from '../core/filename-rule';
@@ -3671,7 +3672,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		refresh(expanded);
 	}
 
-	protected getManualDatePickerOptions(key: string): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } | undefined {
+	protected getManualDatePickerOptions(key: string): { weekStart: WeekStartDay; showWeekNumbers: boolean } | undefined {
 		if (!TASK_EDITOR_DAY_PICKER_DATE_KEYS.has(key)) return undefined;
 		return {
 			weekStart: this.settings.calendarWeekStart,
@@ -3679,7 +3680,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		};
 	}
 
-	protected getRepeatDayPickerPopoverOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } {
+	protected getRepeatDayPickerPopoverOptions(): { weekStart: WeekStartDay; showWeekNumbers: boolean } {
 		return {
 			weekStart: this.settings.calendarWeekStart,
 			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
