@@ -111,6 +111,7 @@ export function buildTablePresetDirtyPatch(
 		patch.display = {
 			showSource: sourcePreset?.display.showSource ?? preset.display.showSource,
 			density: preset.display.density,
+			taskTreeUniqueRows: preset.display.taskTreeUniqueRows === true,
 		};
 	}
 	if (dirtyFields.has('gantt')) {
@@ -728,6 +729,15 @@ export class TablePresetQuickSettingsModal extends Modal {
 					this.markDirty('display');
 				});
 			});
+		new Setting(card)
+			.setName(t('table', 'taskTreeUniqueRows'))
+			.setDesc(t('table', 'taskTreeUniqueRowsDesc'))
+			.addToggle(toggle => toggle
+				.setValue(preset.display.taskTreeUniqueRows === true)
+				.onChange(value => {
+					preset.display.taskTreeUniqueRows = value;
+					this.markDirty('display');
+				}));
 	}
 
 	private renderGanttSection(container: HTMLElement, preset: TablePreset): void {

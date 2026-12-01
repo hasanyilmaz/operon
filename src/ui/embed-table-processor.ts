@@ -1165,7 +1165,7 @@ function renderEmbedTableContents(instance: EmbedTableInstance, deps: EmbedTable
 			result.valueResolver,
 			settings.priorities,
 			settings,
-		), taskOrdinals)
+		), taskOrdinals, { uniqueRows: result.preset.display.taskTreeUniqueRows })
 		: baseItems;
 	const contextFilePropertySnapshot = filePropertySnapshot;
 	const filePropertyRenderProjection = createTableFilePropertyRenderProjection(
@@ -2648,6 +2648,7 @@ function toggleEmbedTableTaskTree(instance: EmbedTableInstance, deps: EmbedTable
 					instance.currentRenderState!.settings,
 				),
 				instance.currentRenderState.taskOrdinals,
+				{ uniqueRows: nextPreset.display.taskTreeUniqueRows },
 			),
 		};
 	}
@@ -3203,7 +3204,7 @@ function renderEmbedTableGroupRow(
 					instance.currentRenderState!.valueResolver,
 					instance.currentRenderState!.settings.priorities,
 					instance.currentRenderState!.settings,
-				), buildTableTaskOrdinalMap(ordinalItems))
+				), buildTableTaskOrdinalMap(ordinalItems), { uniqueRows: nextPreset.display.taskTreeUniqueRows })
 				: baseItems;
 			instance.currentRenderState = {
 				...instance.currentRenderState,

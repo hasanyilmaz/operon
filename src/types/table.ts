@@ -122,6 +122,8 @@ export interface TableSummaryRule {
 export interface TableDisplayOptions {
 	showSource: boolean;
 	density: TableDensity;
+	/** Hide matching standalone rows when they are reachable under a matching ancestor. */
+	taskTreeUniqueRows?: boolean;
 }
 
 export interface TablePresetSearchScope {
@@ -746,6 +748,7 @@ function normalizeTableDisplayOptions(value: unknown): TableDisplayOptions {
 	return {
 		showSource: typeof src.showSource === 'boolean' ? src.showSource : true,
 		density: src.density === 'comfortable' ? 'comfortable' : 'compact',
+		...(src.taskTreeUniqueRows === true ? { taskTreeUniqueRows: true } : {}),
 	};
 }
 

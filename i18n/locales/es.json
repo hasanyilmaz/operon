@@ -3952,6 +3952,8 @@
 		"density": "Densidad",
 		"densityCompact": "Compacta",
 		"densityComfortable": "Cómoda",
+		"taskTreeUniqueRows": "Mostrar tareas coincidentes solo en su árbol",
+		"taskTreeUniqueRowsDesc": "En tablas sin agrupar con una columna Task Tree, oculta las filas independientes que se pueden mostrar bajo otra tarea coincidente. Las tablas agrupadas mantienen su comportamiento actual.",
 		"savePreset": "Guardar",
 		"newPreset": "Nuevo",
 		"duplicatePreset": "Duplicar",

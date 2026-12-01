@@ -1148,7 +1148,7 @@ export class OperonTableView extends FileView {
 				result.valueResolver,
 				settings.priorities,
 				settings,
-			), taskOrdinals)
+			), taskOrdinals, { uniqueRows: result.preset.display.taskTreeUniqueRows })
 			: baseItems;
 		const contextFilePropertySnapshot = filePropertySnapshot;
 		const filePropertyRenderProjection = createTableFilePropertyRenderProjection(
@@ -5094,7 +5094,7 @@ export class OperonTableView extends FileView {
 					this.currentRenderState!.valueResolver,
 					this.currentRenderState!.settings.priorities,
 					this.currentRenderState!.settings,
-				), buildTableTaskOrdinalMap(ordinalItems))
+				), buildTableTaskOrdinalMap(ordinalItems), { uniqueRows: nextPreset.display.taskTreeUniqueRows })
 				: baseItems;
 			this.currentRenderState = {
 				...this.currentRenderState,
@@ -5149,6 +5149,7 @@ export class OperonTableView extends FileView {
 						this.currentRenderState!.settings,
 					),
 					this.currentRenderState.taskOrdinals,
+					{ uniqueRows: nextPreset.display.taskTreeUniqueRows },
 				),
 			};
 		}

@@ -23,9 +23,8 @@ function getParentId(task: IndexedTask): string | null {
 }
 
 /**
- * Adds expandable context projections without moving or hiding any row from
- * the already-materialized Table result. Projected descendants therefore never
- * enter Table counts, summaries, grouping or export.
+ * Adds expandable context projections to the materialized Table result.
+ * Counts, summaries, grouping and export continue to use the original rows.
  */
 export function projectTableTaskTree(
 	items: readonly TableRenderItem[],
@@ -33,6 +32,7 @@ export function projectTableTaskTree(
 	expandedOccurrenceKeys: readonly string[],
 	sortSiblings?: (tasks: readonly IndexedTask[]) => IndexedTask[],
 	taskOrdinals?: ReadonlyMap<string, number>,
+	options?: { uniqueRows?: boolean },
 ): TableTaskTreeRenderItem[] {
 	const expanded = new Set(expandedOccurrenceKeys);
 	const matched = new Map(items.flatMap(item => item.kind === 'task' ? [[item.task.operonId, item.task] as const] : []));
@@ -56,12 +56,30 @@ export function projectTableTaskTree(
 			: children.sort((left, right) => (sourceRank.get(left.operonId) ?? 0) - (sourceRank.get(right.operonId) ?? 0)));
 	}
 
+	// Keep grouped tables unchanged: moving a task across group boundaries could
+	// otherwise remove it from its group. Cyclic ancestry is kept as base rows.
+	const hiddenRootIds = new Set<string>();
+	if (options?.uniqueRows && !items.some(item => item.kind === 'group')) {
+		for (const task of matched.values()) {
+			const seen = new Set([task.operonId]);
+			let parentId = getParentId(task);
+			let hasMatchedAncestor = false;
+			while (parentId && taskById.has(parentId) && !seen.has(parentId)) {
+				seen.add(parentId);
+				if (matched.has(parentId)) hasMatchedAncestor = true;
+				parentId = getParentId(taskById.get(parentId)!);
+			}
+			if (hasMatchedAncestor && (!parentId || !seen.has(parentId))) hiddenRootIds.add(task.operonId);
+		}
+	}
+
 	const result: TableTaskTreeRenderItem[] = [];
 	for (const item of items) {
 		if (item.kind !== 'task') {
 			result.push(item);
 			continue;
 		}
+		if (hiddenRootIds.has(item.task.operonId)) continue;
 		const childrenInScope = (parent: IndexedTask): IndexedTask[] => {
 			const children = (childrenByParent.get(parent.operonId) ?? []).map(child => matched.get(child.operonId) ?? inheritTaskTimeScope(parent, child));
 			return sortSiblings ? sortSiblings(children) : children;

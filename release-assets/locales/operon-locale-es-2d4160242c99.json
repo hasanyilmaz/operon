@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3941,
+  "keyFingerprint": "33d7704a1742274f6ea2f43f39660050ed2a8a24363629d1ba2d2b6d0df7b15b",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -3429,6 +3429,8 @@
       "taskCount": "{{count}} tareas",
       "taskTreeCollapseAria": "Contraer las subtareas de {{task}}",
       "taskTreeExpandAria": "Expandir las subtareas de {{task}}",
+      "taskTreeUniqueRows": "Mostrar tareas coincidentes solo en su árbol",
+      "taskTreeUniqueRowsDesc": "En tablas sin agrupar con una columna Task Tree, oculta las filas independientes que se pueden mostrar bajo otra tarea coincidente. Las tablas agrupadas mantienen su comportamiento actual.",
       "title": "Operon Table",
       "unpinColumn": "Dejar de fijar columna",
       "untitledPreset": "Tabla sin título"
@@ -3984,5 +3986,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "1ccd40633df3c81748089c2723ab8678b51c712c670f73f1fbb3c462e81dc6dd"
+  "sourceVersion": "e7ec8cc58177585b33f5cd47dbd70aa2dbeb6534128e52b4aadcf28396ba12af"
 }
