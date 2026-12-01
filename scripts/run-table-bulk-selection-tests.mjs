@@ -13,6 +13,9 @@ try {
 	const outfile = path.join(dir, 'selection.mjs');
 	await build({ entryPoints: [path.join(root, 'src/ui/table/table-bulk-selection.ts')], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
 	const { TableBulkSelection, selectedDescendantAncestorIds } = await import(pathToFileURL(outfile).href);
+	const styles = await readFile(path.join(root, 'styles.css'), 'utf8');
+	assert.match(styles, /\.operon-table-bulk-select-cell input\[type="checkbox"\]:indeterminate\s*\{[^}]*background-color:/);
+	assert.match(styles, /\.operon-table-bulk-select-cell input\[type="checkbox"\]:indeterminate::after\s*\{[^}]*height:\s*2px;[^}]*mask-image:\s*none;/);
 	const selection = new TableBulkSelection();
 	assert.equal(selection.visibleState([]), 'none');
 	selection.setVisible(['parent', 'child', 'child', ''], true);
