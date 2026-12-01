@@ -1,5 +1,6 @@
 import { getNativePropertyIndex } from '../indexer/native-property-index';
 import { editorPropertyControl, resolvePropertyEditorField } from '../core/property-editor-fields';
+import type { WeekStartDay } from '../core/week-start';
 import { getAvailableReminderRuleAnchors } from './field-pickers/reminder-picker-model';
 import { App, getIcon, Notice, setIcon, Setting, stringifyYaml } from 'obsidian';
 import { getActiveWindow } from '../core/dom-compat';
@@ -177,7 +178,7 @@ export abstract class EditorPropertyFields {
 	protected abstract fieldValues: Record<string, string>;
 	protected abstract fileBodyContext: TaskEditorFileBodyContext | null;
 	protected abstract getCompactTextSourcePath(): string;
-	protected abstract getManualDatePickerOptions(key: string): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } | undefined;
+	protected abstract getManualDatePickerOptions(key: string): { weekStart: WeekStartDay; showWeekNumbers: boolean } | undefined;
 	protected abstract getWorkflowActionFocusTarget(key: string): HTMLButtonElement | null | undefined;
 	protected abstract getWorkflowSubtaskIds(parentId?: string | null): string[];
 	protected descriptionCompactHostEl: HTMLElement | null = null;
@@ -1969,7 +1970,7 @@ export abstract class EditorPropertyFields {
 	protected abstract taskOperonId: string | null;
 	protected abstract getRepeatSkipDates: ((repeatSeriesId: string) => string[]) | null;
 	protected abstract onUpdateRepeatSkips: ((request: TaskEditorRepeatSkipUpdateRequest) => Promise<TaskEditorRepeatSkipUpdateResult> | TaskEditorRepeatSkipUpdateResult) | null;
-	protected abstract getRepeatDayPickerPopoverOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean };
+	protected abstract getRepeatDayPickerPopoverOptions(): { weekStart: WeekStartDay; showWeekNumbers: boolean };
 	protected applyDraftFieldRules(
 		patch: Record<string, string>,
 		changedKeys: string[],

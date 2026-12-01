@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "완료 {{taskWord}} {{total}}개 중 {{visible}}개",
       "focusedWeekNumber": "초점 주 번호",
       "focusedWeekNumberDesc": "날짜를 선택하면 여러 주 보기의 이 주 위치에 배치합니다.",
+      "friday": "금요일",
       "hiddenTime": "숨긴 시간",
       "hiddenTimeDesc": "이 프리셋 시간 격자에서 접을 시간 범위를 30분 단위로 선택합니다.",
       "hiddenTimeEnd": "종료 {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "이 작업에 이미 캘린더 필드가 있습니다. 새 시간 칸으로 기존 계획을 교체할까요?",
       "rescheduleReplaceTitle": "기존 계획을 교체할까요?",
       "rollingDays": "이동식 일수",
+      "saturday": "토요일",
       "searchAllTasks": "모든 작업 검색",
       "searchFinishedTasks": "완료된 작업 검색",
       "searchOverdueTasks": "기한이 지난 작업 검색",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "{{date}}에 완료된 {{taskWord}} {{total}}개 중 최근 수정된 {{visible}}개",
       "taskPoolSummary": "{{taskWord}} {{total}}개 중 최근 수정된 {{visible}}개 · {{mode}}",
       "taskSingular": "작업",
+      "thursday": "목요일",
       "timeGrid": "시간 격자",
       "timeGridScale": "시간 격자 배율",
       "timeGridScaleDesc": "시간 지정 캘린더 보기의 세로 시간 간격을 조절합니다.",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "작업 풀 행을 포함하여 캘린더 선택 또는 작업 끌기가 시작되기까지 터치나 펜을 유지할 시간입니다.",
       "touchTimeGridTaskMove": "터치로 시간 지정 작업 이동",
       "touchTimeGridTaskMoveDesc": "휴대폰, 태블릿 및 펜 사용자가 기존 시간 격자 작업을 길게 눌러 이동할 수 있도록 합니다.",
+      "tuesday": "화요일",
       "unscheduled": "미예정",
       "untitledTask": "(제목 없는 작업)",
       "viewPresets": "캘린더 프리셋",
       "viewPresetsDesc": "각 프리셋은 표시 일수, 시간 격자 밀도 및 전체 캘린더 레이아웃을 제어합니다.",
       "visibleDayCount": "표시할 일수",
       "visibleDayCountDesc": "이 프리셋에 표시할 연속된 일수입니다.",
+      "wednesday": "수요일",
       "weekCount": "주 수",
       "weekCountDesc": "이 프리셋에 표시할 연속된 주 수를 선택합니다.",
       "weekStart": "한 주의 시작",
@@ -1458,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "활성화하면 Operon이 만든 일일 노트를 최소 Operon 파일 작업 필드로 초기화합니다.",
       "createWeeklyNotesAsOperonTask": "주간 노트를 Operon 작업으로 생성",
       "createWeeklyNotesAsOperonTaskDesc": "활성화하면 Operon이 만든 주간 노트를 최소 Operon 파일 작업 필드로 초기화합니다.",
+      "customDateDisplayFormat": "사용자 지정 날짜 형식",
+      "customDateDisplayFormatDesc": "날짜 형식이 사용자 지정일 때 사용되는 Moment.js 토큰입니다. 예: YYYYMMDD_ddd는 20260903_Thu로 표시합니다.",
+      "customDatetimeDisplayFormat": "사용자 지정 날짜 및 시간 형식",
+      "customDatetimeDisplayFormatDesc": "날짜 및 시간 값에 사용되는 Moment.js 토큰입니다(날짜 형식이 사용자 지정일 때). 예: YYYYMMDD_HHmm은 20260903_1430으로 표시합니다. 비워 두면 사용자 지정 날짜 뒤에 시간 형식을 이어서 표시합니다.",
       "customKeysDesc": "사용자 정의 표준 필드, 화면별 표시 여부, 사용, 순서 및 삭제 동작을 만들고 관리합니다.",
       "dailyNoteFolder": "일일 노트 폴더",
       "dailyNoteFolderDesc": "Operon이 일일 노트를 만들 폴더입니다. 비워 두면 보관함 루트를 사용합니다.",
@@ -1469,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Operon이 일일 노트를 만들 때 사용할 마크다운 템플릿입니다. 비워 두면 빈 노트를 만듭니다.",
       "dailyNoteTemplatePlaceholder": "예: 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "날짜 형식",
+      "dateDisplayFormatCustom": "사용자 지정",
       "dateDisplayFormatDesc": "Operon 전체에서 작업 날짜를 표시할 형식을 선택합니다.",
       "default": "기본값",
       "defaultFileTaskTemplateNone": "기본 템플릿 없음",
@@ -3984,5 +3994,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "d8c4b9df865bb6e2aa9db542597c4f94ffd27ab718bfcafaad4b59ecae80e36e"
+  "sourceVersion": "d4423b5a983e7adb3b7ab0c6625cc258deb43e86a77d48211cc9e252e66a76e9"
 }

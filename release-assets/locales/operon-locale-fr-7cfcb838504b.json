@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} {{taskWord}} terminées",
       "focusedWeekNumber": "Numéro de la semaine ciblée",
       "focusedWeekNumberDesc": "Lorsque vous choisissez un jour, placez-le à la position de cette semaine dans la vue multi-semaines.",
+      "friday": "Vendredi",
       "hiddenTime": "Temps masqué",
       "hiddenTimeDesc": "Choisissez la plage horaire à réduire dans la grille horaire de ce préréglage, par pas de 30 minutes.",
       "hiddenTimeEnd": "Fin {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "Cette tâche possède déjà des champs de calendrier. Remplacer le plan existant par le nouveau créneau ?",
       "rescheduleReplaceTitle": "Remplacer le plan existant ?",
       "rollingDays": "Jours glissants",
+      "saturday": "Samedi",
       "searchAllTasks": "Rechercher toutes les tâches",
       "searchFinishedTasks": "Rechercher les tâches terminées",
       "searchOverdueTasks": "Rechercher les tâches en retard",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "Dernière modification {{visible}} / {{total}} {{taskWord}} terminées pour {{date}}",
       "taskPoolSummary": "Dernière modification {{visible}} / {{total}} {{mode}} {{taskWord}}",
       "taskSingular": "Tâche",
+      "thursday": "Jeudi",
       "timeGrid": "Grille horaire",
       "timeGridScale": "Échelle de la grille horaire",
       "timeGridScaleDesc": "Met à l'échelle l'espacement vertical des heures dans les vues calendrier programmées.",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "Durée pendant laquelle le doigt ou le stylet doit rester immobile avant une sélection dans le calendrier ou le déplacement d’une tâche, y compris dans le Task Pool.",
       "touchTimeGridTaskMove": "Déplacer les tâches programmées au toucher",
       "touchTimeGridTaskMoveDesc": "Permettre aux utilisateurs sur téléphone ou tablette, ainsi qu'avec un stylet, d'appuyer longuement sur les tâches existantes de la grille horaire et de les déplacer.",
+      "tuesday": "Mardi",
       "unscheduled": "Non planifiées",
       "untitledTask": "(tâche sans titre)",
       "viewPresets": "Préréglages de calendrier",
       "viewPresetsDesc": "Chaque préréglage contrôle la plage de jours visible, la densité de la grille programmée et la disposition générale du calendrier.",
       "visibleDayCount": "Nombre de jours visibles",
       "visibleDayCountDesc": "Combien de jours consécutifs ce préréglage affiche.",
+      "wednesday": "Mercredi",
       "weekCount": "Nombre de semaines",
       "weekCountDesc": "Choisissez combien de semaines consécutives ce préréglage affiche.",
       "weekStart": "Début de semaine",
@@ -1458,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Lorsque cette option est activée, les notes quotidiennes créées par Operon sont initialisées avec les champs minimaux d'une tâche fichier Operon.",
       "createWeeklyNotesAsOperonTask": "Créer les notes hebdomadaires comme tâche Operon",
       "createWeeklyNotesAsOperonTaskDesc": "Les notes hebdomadaires créées par Operon reçoivent les champs minimaux d’une tâche-fichier.",
+      "customDateDisplayFormat": "Format de date personnalisé",
+      "customDateDisplayFormatDesc": "Jetons Moment.js, utilisés quand le format de date est Personnalisé. Par exemple YYYYMMDD_ddd affiche 20260903_Thu.",
+      "customDatetimeDisplayFormat": "Format de date et d heure personnalisé",
+      "customDatetimeDisplayFormatDesc": "Jetons Moment.js pour les valeurs Date et heure, utilisés quand le format de date est Personnalisé. Par exemple YYYYMMDD_HHmm affiche 20260903_1430. Laissez vide pour afficher la date personnalisée suivie du format d heure.",
       "customKeysDesc": "Créez et gérez les champs canoniques personnalisés, la visibilité des surfaces, l'utilisation, l'ordre et le comportement de suppression.",
       "dailyNoteFolder": "Dossier des notes quotidiennes",
       "dailyNoteFolderDesc": "Dossier des notes quotidiennes. Laisser vide pour la racine du coffre.",
@@ -1469,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Modèle Markdown utilisé lors de la création. Laisser vide pour une note vierge.",
       "dailyNoteTemplatePlaceholder": "ex. 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "Format de date",
+      "dateDisplayFormatCustom": "Personnalisé",
       "dateDisplayFormatDesc": "Choisissez comment les dates des tâches sont affichées dans Operon.",
       "default": "Par défaut",
       "defaultFileTaskTemplateNone": "Aucun modèle par défaut",
@@ -3984,5 +3994,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "2b7b389e77f69d8dd3f5080988634091bc0a4e1b962ed57d27993bda853cd9a5"
+  "sourceVersion": "256b1d9c0231b4c9635519631c1cafc86eed310d29003a8af0bc426da60a37ff"
 }

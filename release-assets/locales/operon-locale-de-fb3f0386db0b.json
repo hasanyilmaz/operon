@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} erledigte {{taskWord}}",
       "focusedWeekNumber": "Fokussierte Wochennummer",
       "focusedWeekNumberDesc": "Wenn du einen Tag wählst, platziere ihn an der Position dieser Woche in der mehrwöchigen Ansicht.",
+      "friday": "Freitag",
       "hiddenTime": "Ausgeblendete Zeit",
       "hiddenTimeDesc": "Wähle den Zeitbereich, der im Zeitraster dieser Voreinstellung eingeklappt werden soll, in 30-Minuten-Schritten.",
       "hiddenTimeEnd": "Ende {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "Diese Aufgabe hat bereits Kalenderfelder. Die bestehende Planung durch das neue Zeitfenster ersetzen?",
       "rescheduleReplaceTitle": "Bestehende Planung ersetzen?",
       "rollingDays": "Gleitende Tage",
+      "saturday": "Samstag",
       "searchAllTasks": "Alle Aufgaben suchen",
       "searchFinishedTasks": "Erledigte Aufgaben suchen",
       "searchOverdueTasks": "Überfällige Aufgaben suchen",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "Zuletzt geändert {{visible}} / {{total}} erledigte {{taskWord}} für {{date}}",
       "taskPoolSummary": "Zuletzt geändert {{visible}} / {{total}} {{mode}} {{taskWord}}",
       "taskSingular": "Aufgabe",
+      "thursday": "Donnerstag",
       "timeGrid": "Zeitraster",
       "timeGridScale": "Skalierung des Zeitrasters",
       "timeGridScaleDesc": "Skaliert den vertikalen Stundenabstand in terminierten Kalenderansichten.",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "Wie lange eine Berührung oder ein Stift stillgehalten werden muss, bevor eine Kalenderauswahl oder das Ziehen einer Aufgabe beginnt, auch im Task Pool.",
       "touchTimeGridTaskMove": "Terminierte Aufgaben per Touch verschieben",
       "touchTimeGridTaskMoveDesc": "Telefon-, Tablet- und Stift-Nutzern erlauben, bestehende Zeitraster-Aufgaben lange zu drücken und zu verschieben.",
+      "tuesday": "Dienstag",
       "unscheduled": "Nicht terminiert",
       "untitledTask": "(unbenannte Aufgabe)",
       "viewPresets": "Kalender-Voreinstellungen",
       "viewPresetsDesc": "Jede Voreinstellung steuert den sichtbaren Tageszeitraum, die Dichte des Zeitrasters und das gesamte Kalenderlayout.",
       "visibleDayCount": "Anzahl sichtbarer Tage",
       "visibleDayCountDesc": "Wie viele aufeinanderfolgende Tage diese Voreinstellung anzeigt.",
+      "wednesday": "Mittwoch",
       "weekCount": "Anzahl Wochen",
       "weekCountDesc": "Wähle, wie viele aufeinanderfolgende Wochen diese Voreinstellung anzeigt.",
       "weekStart": "Wochenbeginn",
@@ -1458,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Wenn aktiviert, werden von Operon erstellte Tagesnotizen mit den minimalen Operon-Datei-Aufgabenfeldern initialisiert.",
       "createWeeklyNotesAsOperonTask": "Wochennotizen als Operon-Aufgabe erstellen",
       "createWeeklyNotesAsOperonTaskDesc": "Wenn aktiviert, werden von Operon erstellte Wochennotizen mit den minimalen Operon-Datei-Aufgabenfeldern initialisiert.",
+      "customDateDisplayFormat": "Benutzerdefiniertes Datumsformat",
+      "customDateDisplayFormatDesc": "Moment.js-Tokens; werden verwendet, wenn das Datumsformat Benutzerdefiniert ist. YYYYMMDD_ddd zeigt z. B. 20260903_Thu.",
+      "customDatetimeDisplayFormat": "Benutzerdefiniertes Datums- und Zeitformat",
+      "customDatetimeDisplayFormatDesc": "Moment.js-Tokens für Datum-und-Zeit-Werte; werden verwendet, wenn das Datumsformat Benutzerdefiniert ist. YYYYMMDD_HHmm zeigt z. B. 20260903_1430. Leer lassen, um das benutzerdefinierte Datumsformat gefolgt vom Zeitformat zu zeigen.",
       "customKeysDesc": "Erstelle und verwalte benutzerdefinierte kanonische Felder, Oberflächen-Sichtbarkeit, Nutzung, Reihenfolge und Löschverhalten.",
       "dailyNoteFolder": "Ordner für Tagesnotizen",
       "dailyNoteFolderDesc": "Ordner für Tagesnotizen. Für den Vault-Stamm leer lassen.",
@@ -1469,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Markdown-Vorlage für neue Tagesnotizen. Für eine leere Notiz leer lassen.",
       "dailyNoteTemplatePlaceholder": "z. B. 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "Datumsformat",
+      "dateDisplayFormatCustom": "Benutzerdefiniert",
       "dateDisplayFormatDesc": "Wähle, wie Aufgabendaten in Operon angezeigt werden.",
       "default": "Standard",
       "defaultFileTaskTemplateNone": "Keine Standardvorlage",
@@ -3984,5 +3994,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "5252add461179dcf79bb9930cc41ac96eff875819b1d67dac09cf9585b49db3c"
+  "sourceVersion": "708aa6d08f2dc229141142d463837ec3736cf4348357b5146b465d49af9d2a9d"
 }

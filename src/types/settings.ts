@@ -6,6 +6,7 @@ import { normalizeBackgroundDimming } from '../core/background-dimming';
 import { TASK_INFO_CHIPS, isTaskInfoChipKey } from '../core/task-info-chips';
 import { cloneInlinePropertyDefinitions, validateInlinePropertyDefinitions } from '../core/inline-property-definitions';
 import { normalizeStoredStatusDockSections, type StatusDockSection } from './status-dock-sections';
+import { normalizeWeekStartDay, type WeekStartDay } from '../core/week-start';
 import { normalizeTaskEditorSections, type TaskEditorSection } from './task-editor-sections';
 import { DEFAULT_TASK_CARD_SETTINGS, normalizeTaskCardSettings, type TaskCardSettings } from './task-card';
 /**
@@ -136,12 +137,19 @@ export const SUPPORTED_LANGUAGE_OPTIONS = ['en', 'tr', 'de', 'fr', 'es', 'zh-CN'
 export type OperonLanguage = typeof SUPPORTED_LANGUAGE_OPTIONS[number];
 export const NON_ENGLISH_LANGUAGE_OPTIONS = ['tr', 'de', 'fr', 'es', 'zh-CN', 'zh-TW', 'ja', 'ru', 'it', 'pt-BR', 'ko'] as const;
 export type NonEnglishOperonLanguage = typeof NON_ENGLISH_LANGUAGE_OPTIONS[number];
-export const DATE_DISPLAY_FORMATS = ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY'] as const;
+export const DATE_DISPLAY_FORMATS = ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY', 'custom'] as const;
 export type DateDisplayFormat = typeof DATE_DISPLAY_FORMATS[number];
 export const DEFAULT_DATE_DISPLAY_FORMAT: DateDisplayFormat = 'YYYY-MM-DD';
 
 export function isDateDisplayFormat(value: unknown): value is DateDisplayFormat {
 	return typeof value === 'string' && (DATE_DISPLAY_FORMATS as readonly string[]).includes(value);
+}
+
+export const CUSTOM_DATE_DISPLAY_FORMAT_MAX_LENGTH = 80;
+
+/** Moment-style display pattern; blank means "fall back to the default display". */
+export function normalizeCustomDateDisplayFormat(value: unknown): string {
+	return typeof value === 'string' ? value.trim().slice(0, CUSTOM_DATE_DISPLAY_FORMAT_MAX_LENGTH) : '';
 }
 
 export function normalizeDateDisplayFormat(value: unknown): DateDisplayFormat {
@@ -1732,6 +1740,8 @@ export interface OperonSettings extends TaskCardSettings {
 	languagePackSubscriptions: NonEnglishOperonLanguage[];
 	timeFormat: '24h' | '12h';
 	dateDisplayFormat: DateDisplayFormat;
+	customDateDisplayFormat: string;
+	customDatetimeDisplayFormat: string;
 	demoWorkspacePromptDismissed: boolean;
 	releaseNotesShowOnUpdate: boolean;
 	releaseNotesLastShownVersion: string;
@@ -1995,7 +2005,7 @@ export interface OperonSettings extends TaskCardSettings {
 	// Calendar
 	calendarPresets: CalendarPreset[];
 	calendarDefaultPresetId: string | null;
-	calendarWeekStart: 'monday' | 'sunday';
+	calendarWeekStart: WeekStartDay;
 	externalCalendars: ExternalCalendarSource[];
 	contextualMenuActionAllowlist: ContextualMenuActionId[];
 	contextualMenuActionOrder?: ContextualMenuActionId[];
@@ -2377,6 +2387,8 @@ export const DEFAULT_SETTINGS: OperonSettings = {
 	languagePackSubscriptions: [],
 	timeFormat: '24h',
 	dateDisplayFormat: DEFAULT_DATE_DISPLAY_FORMAT,
+	customDateDisplayFormat: '',
+	customDatetimeDisplayFormat: '',
 	demoWorkspacePromptDismissed: false,
 	releaseNotesShowOnUpdate: true,
 	releaseNotesLastShownVersion: '',
@@ -4259,6 +4271,8 @@ export function migrateSettings(raw: unknown): OperonSettings {
 		out.timeFormat = DEFAULT_SETTINGS.timeFormat;
 	}
 	out.dateDisplayFormat = normalizeDateDisplayFormat(out.dateDisplayFormat);
+	out.customDateDisplayFormat = normalizeCustomDateDisplayFormat(out.customDateDisplayFormat);
+	out.customDatetimeDisplayFormat = normalizeCustomDateDisplayFormat(out.customDatetimeDisplayFormat);
 	out.releaseNotesLastShownVersion = out.releaseNotesLastShownVersion.trim();
 	out.lastNotifiedReleaseVersion = out.lastNotifiedReleaseVersion.trim();
 	out.operonDocsFolder = normalizeSettingsFolderPath(out.operonDocsFolder) || DEFAULT_SETTINGS.operonDocsFolder;
@@ -4334,9 +4348,7 @@ export function migrateSettings(raw: unknown): OperonSettings {
 	out.mobileGlobalTaskFabHideInCalendar = src.mobileGlobalTaskFabHideInCalendar === true;
 	out.mobileGlobalTaskFabHideInKanban = src.mobileGlobalTaskFabHideInKanban === true;
 	out.mobileGlobalTaskFabPosition = normalizeMobileGlobalTaskFabPosition(src.mobileGlobalTaskFabPosition);
-	if (!['monday', 'sunday'].includes(out.calendarWeekStart)) {
-		out.calendarWeekStart = DEFAULT_SETTINGS.calendarWeekStart;
-	}
+	out.calendarWeekStart = normalizeWeekStartDay(out.calendarWeekStart, DEFAULT_SETTINGS.calendarWeekStart);
 	if (!['above', 'below'].includes(out.newOccurrencePosition)) {
 		out.newOccurrencePosition = DEFAULT_SETTINGS.newOccurrencePosition;
 	}

@@ -5,6 +5,7 @@ import { kanbanAxisSummary } from './kanban/kanban-axis-labels';
 import { cloneKanbanAxesPayload } from '../core/kanban-axis-model';
 import { prepareCustomKeyTypeReuse } from './custom-key-type-reuse';
 import { normalizeFilenameRule } from '../core/filename-rule';
+import { normalizeWeekStartDay } from '../core/week-start';
 import { hasFileTaskDisplayTitleMapping } from '../core/raw-yaml-property';
 import { saveDesktopBackdropDimming } from './modal-backdrop';
 import { BACKGROUND_DIMMING_OPTIONS, normalizeBackgroundDimming } from '../core/background-dimming';
@@ -3652,7 +3653,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 				: this.settings.calendarDefaultPresetId ?? this.settings.calendarPresets[0]?.id ?? null;
 		}
 		if (key === 'calendarWeekStart') {
-			return text === 'sunday' ? 'sunday' : 'monday';
+			return normalizeWeekStartDay(text);
 		}
 		if (key === 'calendarInitialScrollMode') {
 			return text === 'fixedHour' ? 'fixedHour' : 'autoNow';
@@ -4205,6 +4206,11 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 		if (key === 'calendarWeekStart') {
 			return {
 				monday: t('calendar', 'monday'),
+				tuesday: t('calendar', 'tuesday'),
+				wednesday: t('calendar', 'wednesday'),
+				thursday: t('calendar', 'thursday'),
+				friday: t('calendar', 'friday'),
+				saturday: t('calendar', 'saturday'),
 				sunday: t('calendar', 'sunday'),
 			};
 		}

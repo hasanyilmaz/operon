@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} {{taskWord}} finalizadas",
       "focusedWeekNumber": "Número de semana enfocada",
       "focusedWeekNumberDesc": "Cuando se elige un día, colocarlo en la posición de esta semana en la vista de varias semanas.",
+      "friday": "Viernes",
       "hiddenTime": "Tiempo oculto",
       "hiddenTimeDesc": "Elige el intervalo de tiempo que se contraerá en la cuadrícula horaria de este preajuste, en pasos de 30 minutos.",
       "hiddenTimeEnd": "Fin {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "Esta tarea ya tiene campos de calendario. ¿Reemplazar el plan existente con la nueva franja?",
       "rescheduleReplaceTitle": "¿Reemplazar el plan existente?",
       "rollingDays": "Días móviles",
+      "saturday": "Sábado",
       "searchAllTasks": "Buscar todas las tareas",
       "searchFinishedTasks": "Buscar tareas finalizadas",
       "searchOverdueTasks": "Buscar tareas vencidas",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "Modificadas por última vez {{visible}} / {{total}} {{taskWord}} finalizadas para {{date}}",
       "taskPoolSummary": "Modificadas por última vez {{visible}} / {{total}} {{mode}} {{taskWord}}",
       "taskSingular": "Tarea",
+      "thursday": "Jueves",
       "timeGrid": "Cuadrícula de tiempo",
       "timeGridScale": "Escala de la cuadrícula de tiempo",
       "timeGridScaleDesc": "Escala el espaciado vertical de las horas en las vistas de calendario con hora.",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "Tiempo que se debe mantener inmóvil el dedo o el lápiz antes de seleccionar en el calendario o arrastrar una tarea, incluidas las filas del Task Pool.",
       "touchTimeGridTaskMove": "Mover tareas con hora mediante toque",
       "touchTimeGridTaskMoveDesc": "Permitir que los usuarios de teléfono, tableta y lápiz mantengan pulsadas las tareas existentes de la cuadrícula de tiempo y las muevan.",
+      "tuesday": "Martes",
       "unscheduled": "Sin programar",
       "untitledTask": "(tarea sin título)",
       "viewPresets": "Preajustes del calendario",
       "viewPresetsDesc": "Cada preajuste controla el intervalo de días visible, la densidad de la cuadrícula con hora y el diseño general del calendario.",
       "visibleDayCount": "Cantidad de días visibles",
       "visibleDayCountDesc": "Cuántos días consecutivos muestra este preajuste.",
+      "wednesday": "Miércoles",
       "weekCount": "Cantidad de semanas",
       "weekCountDesc": "Elegir cuántas semanas consecutivas muestra este preajuste.",
       "weekStart": "Inicio de la semana",
@@ -1458,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Cuando está activado, las notas diarias creadas por Operon se inicializan con los campos mínimos de una tarea de archivo de Operon.",
       "createWeeklyNotesAsOperonTask": "Crear notas semanales como tarea de Operon",
       "createWeeklyNotesAsOperonTaskDesc": "Las notas semanales creadas por Operon reciben los campos mínimos de una tarea de archivo.",
+      "customDateDisplayFormat": "Formato de fecha personalizado",
+      "customDateDisplayFormatDesc": "Tokens de Moment.js, se usan cuando Formato de fecha es Personalizado. Por ejemplo YYYYMMDD_ddd muestra 20260903_Thu.",
+      "customDatetimeDisplayFormat": "Formato de fecha y hora personalizado",
+      "customDatetimeDisplayFormatDesc": "Tokens de Moment.js para los valores de Fecha y hora, se usan cuando Formato de fecha es Personalizado. Por ejemplo YYYYMMDD_HHmm muestra 20260903_1430. Déjalo vacío para mostrar la fecha personalizada seguida del Formato de hora.",
       "customKeysDesc": "Crear y gestionar campos canónicos personalizados, visibilidad de superficies, uso, orden y comportamiento de eliminación.",
       "dailyNoteFolder": "Carpeta de notas diarias",
       "dailyNoteFolderDesc": "Carpeta de notas diarias. Déjala vacía para la raíz de la bóveda.",
@@ -1469,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Plantilla Markdown para notas nuevas. Déjala vacía para una nota en blanco.",
       "dailyNoteTemplatePlaceholder": "p. ej. 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "Formato de fecha",
+      "dateDisplayFormatCustom": "Personalizado",
       "dateDisplayFormatDesc": "Elige cómo se muestran las fechas de las tareas en Operon.",
       "default": "Predeterminado",
       "defaultFileTaskTemplateNone": "Sin plantilla predeterminada",
@@ -3984,5 +3994,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "1ccd40633df3c81748089c2723ab8678b51c712c670f73f1fbb3c462e81dc6dd"
+  "sourceVersion": "088c7f1398ae4f2b82a4b109a878c562f205fb68b5f4c0e0a5aede3c02fd0ada"
 }

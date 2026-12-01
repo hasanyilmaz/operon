@@ -1,5 +1,6 @@
 import { setIcon } from 'obsidian';
 import { t } from '../../core/i18n';
+import { calendarWeekNumberFor, daysSinceWeekStart, toCalendarDateKey, weekMondayOffset, weekdayOrder, type WeekStartDay } from '../../core/week-start';
 import type { DateDisplayFormat } from '../../types/settings';
 import { bindOperonHoverTooltip } from '../operon-hover-tooltip';
 import { setAccessibleLabelWithoutTooltip } from '../accessibility-label';
@@ -18,7 +19,7 @@ export interface MiniCalendarOptions extends Omit<CalendarDateNavigationOptions,
 	today: string;
 	selectedDate?: string;
 	boundedDates?: boolean;
-	weekStart: 'monday' | 'sunday';
+	weekStart: WeekStartDay;
 	showWeekNumbers: boolean;
 	onShiftMonth: (delta: number) => void;
 	onSelectDate: (dateKey: string) => void;
@@ -84,9 +85,7 @@ export function renderMiniCalendar(container: HTMLElement, options: MiniCalendar
 	const monthStart = new Date(anchorDateObject.getFullYear(), anchorDateObject.getMonth(), 1, 12, 0, 0, 0);
 	if (options.boundedDates) monthStart.setFullYear(anchorDateObject.getFullYear(), anchorDateObject.getMonth(), 1);
 	const monthStartWeekday = monthStart.getDay();
-	const weekStartOffset = options.weekStart === 'sunday'
-		? monthStartWeekday
-		: (monthStartWeekday + 6) % 7;
+	const weekStartOffset = daysSinceWeekStart(monthStartWeekday, options.weekStart);
 	const gridStart = new Date(monthStart);
 	gridStart.setDate(gridStart.getDate() - weekStartOffset);
 
@@ -112,10 +111,8 @@ export function renderMiniCalendarHeader(container: HTMLElement, options: MiniCa
 		});
 	}
 	const weekdayFormatter = new Intl.DateTimeFormat(options.locale, { weekday: 'short' });
-	const weekdayOrder = options.weekStart === 'sunday'
-		? [0, 1, 2, 3, 4, 5, 6]
-		: [1, 2, 3, 4, 5, 6, 0];
-	for (const weekdayIndex of weekdayOrder) {
+	const orderedWeekdays = weekdayOrder(options.weekStart);
+	for (const weekdayIndex of orderedWeekdays) {
 		const weekdayDate = new Date(2026, 2, 1 + weekdayIndex);
 		const weekdayLabel = weekdayFormatter.format(weekdayDate).replace('.', '');
 		const normalizedWeekdayLabel = weekdayLabel
@@ -141,7 +138,7 @@ export function renderMiniCalendarWeek(container: HTMLElement, weekStartDate: Da
 	if (options.showWeekNumbers) {
 		if (options.weekNote) {
 			const monday = new Date(weekStartDate);
-			if (options.weekStart === 'sunday') monday.setDate(monday.getDate() + 1);
+			monday.setDate(monday.getDate() + weekMondayOffset(options.weekStart));
 			const dateKey = (continuous || options.boundedDates) ? formatDateKey(monday).padStart(10, '0') : formatDateKey(monday);
 			const note = options.weekNote.describe(dateKey);
 			const button = container.createEl('button', { text: note.label, cls: 'operon-calendar-sidebar-month-weeknum',
@@ -177,20 +174,8 @@ export function renderMiniCalendarWeek(container: HTMLElement, weekStartDate: Da
 	}
 }
 
-export function calendarWeekNumber(date: Date, weekStart: 'monday' | 'sunday'): number {
-	if (weekStart === 'monday') {
-		const current = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-		const day = current.getUTCDay() || 7;
-		current.setUTCDate(current.getUTCDate() + 4 - day);
-		const yearStart = new Date(Date.UTC(current.getUTCFullYear(), 0, 1));
-		return Math.ceil((((current.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-	}
-	const current = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0);
-	const yearStart = new Date(current.getFullYear(), 0, 1, 12, 0, 0, 0);
-	const offset = yearStart.getDay();
-	const firstWeekStart = new Date(yearStart);
-	firstWeekStart.setDate(yearStart.getDate() - offset);
-	return Math.floor((current.getTime() - firstWeekStart.getTime()) / (7 * 86400000)) + 1;
+export function calendarWeekNumber(date: Date, weekStart: WeekStartDay): number {
+	return calendarWeekNumberFor(toCalendarDateKey(date), weekStart);
 }
 
 function parseDateKey(dateKey: string): Date | null {

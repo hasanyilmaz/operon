@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -122,6 +122,7 @@
       "finishedTasksSummary": "{{visible}} / {{total}} tamamlanan {{taskWord}}",
       "focusedWeekNumber": "Odak hafta numarası",
       "focusedWeekNumberDesc": "Bir gün seçtiğinde o günü çok haftalı görünümde bu haftanın pozisyonuna yerleştirir.",
+      "friday": "Cuma",
       "hiddenTime": "Gizli Zaman",
       "hiddenTimeDesc": "Bu ön ayarın saatli görünümünde daraltılacak zaman aralığını 30 dakikalık adımlarla seç.",
       "hiddenTimeEnd": "Bitiş {{time}}",
@@ -229,6 +230,7 @@
       "rescheduleReplaceMessage": "Bu görev zaten takvim alanlarına sahip. Mevcut plan yeni zaman aralığıyla değiştirilsin mi?",
       "rescheduleReplaceTitle": "Mevcut plan değiştirilsin mi?",
       "rollingDays": "Hareketli günler",
+      "saturday": "Cumartesi",
       "searchAllTasks": "Tüm görevlerde ara",
       "searchFinishedTasks": "Tamamlanan görevlerde ara",
       "searchOverdueTasks": "Gecikmiş görevlerde ara",
@@ -269,6 +271,7 @@
       "taskPoolFinishedSummary": "Son güncellenen {{visible}} / {{total}} {{date}} tamamlanan {{taskWord}}",
       "taskPoolSummary": "Son güncellenen {{visible}} / {{total}} {{mode}} {{taskWord}}",
       "taskSingular": "görev",
+      "thursday": "Perşembe",
       "timeGrid": "Saatlik Görünüm",
       "timeGridScale": "Saatlik Görünüm ölçeği",
       "timeGridScaleDesc": "Saatlik takvim görünümlerinde dikey saat aralığını ölçekler.",
@@ -289,12 +292,14 @@
       "touchDragLongPressDesc": "Takvimde seçim veya görev sürükleme başlamadan önce dokunmanın ya da kalemin sabit tutulma süresi. Task Pool satırları da dahildir.",
       "touchTimeGridTaskMove": "Zamanlı görevleri dokunarak taşı",
       "touchTimeGridTaskMoveDesc": "Telefon, tablet ve kalem kullanıcılarının saatlik görünümdeki mevcut görevleri uzun basarak taşımasına izin ver.",
+      "tuesday": "Salı",
       "unscheduled": "Planlanmamış",
       "untitledTask": "(adsız görev)",
       "viewPresets": "Takvim ön ayarları",
       "viewPresetsDesc": "Her ön ayar görünür gün aralığını, saatlik görünüm yoğunluğunu ve genel takvim görünümünü kontrol eder.",
       "visibleDayCount": "Görünür gün sayısı",
       "visibleDayCountDesc": "Bu ön ayarın kaç ardışık gün göstereceği.",
+      "wednesday": "Çarşamba",
       "weekCount": "Hafta sayısı",
       "weekCountDesc": "Bu ön ayarın kaç ardışık hafta göstereceğini seç.",
       "weekStart": "Hafta başlangıcı",
@@ -1458,6 +1463,10 @@
       "createDailyNotesAsOperonTaskDesc": "Açık olduğunda Operon tarafından oluşturulan günlük notlar minimal Operon Dosya Görevi alanlarıyla başlatılır.",
       "createWeeklyNotesAsOperonTask": "Haftalık notları Operon görevi olarak oluştur",
       "createWeeklyNotesAsOperonTaskDesc": "Açık olduğunda Operon tarafından oluşturulan haftalık notlar minimal Operon Dosya Görevi alanlarıyla başlatılır.",
+      "customDateDisplayFormat": "Özel tarih biçimi",
+      "customDateDisplayFormatDesc": "Tarih biçimi Özel olduğunda kullanılan Moment.js belirteçleri. Örneğin YYYYMMDD_ddd, 20260903_Thu gösterir.",
+      "customDatetimeDisplayFormat": "Özel tarih ve saat biçimi",
+      "customDatetimeDisplayFormatDesc": "Tarih ve saat değerleri için Moment.js belirteçleri; tarih biçimi Özel olduğunda kullanılır. Örneğin YYYYMMDD_HHmm, 20260903_1430 gösterir. Özel tarihin ardından saat biçimini göstermek için boş bırakın.",
       "customKeysDesc": "Özel eş kurallı alanları, yüzey görünürlüğünü, kullanım bilgisini, sıralamayı ve silme davranışını oluşturup yönet.",
       "dailyNoteFolder": "Günlük not klasörü",
       "dailyNoteFolderDesc": "Operon'un günlük notları oluşturacağı klasör. Kasa kökü için boş bırakın.",
@@ -1469,6 +1478,7 @@
       "dailyNoteTemplateDesc": "Operon günlük not oluştururken kullanılan Markdown şablonu. Boş not için boş bırakın.",
       "dailyNoteTemplatePlaceholder": "örn. 10 Horizon/Templates/Daily.md",
       "dateDisplayFormat": "Tarih formatı",
+      "dateDisplayFormatCustom": "Özel",
       "dateDisplayFormatDesc": "Operon genelinde görev tarihlerinin nasıl gösterileceğini seç.",
       "default": "Varsayılan",
       "defaultFileTaskTemplateNone": "Varsayılan şablon yok",
@@ -3984,5 +3994,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "6ecdeed86dd3d5c3250996d68c649b60c040bf6f7361d45bc94238109d398761"
+  "sourceVersion": "632dcb0b1061cacf29e8347b29746a5fbb633f2b2db31fe3cddf37c0bb4f913c"
 }

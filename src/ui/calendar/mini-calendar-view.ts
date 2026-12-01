@@ -6,6 +6,7 @@ import { t } from '../../core/i18n';
 import { toLocalDate } from '../../core/local-time';
 import { getAppLocale } from '../../core/obsidian-app';
 import type { OperonSettings } from '../../types/settings';
+import type { WeekStartDay } from '../../core/week-start';
 import { cleanupOperonHoverTooltips, closeBoundOperonHoverTooltips } from '../operon-hover-tooltip';
 import { closeFloatingPanelsForRoot } from '../field-pickers/common';
 import { showCalendarMonthPicker } from './calendar-month-picker';
@@ -57,7 +58,7 @@ export class MiniCalendarView extends ItemView {
 		private readonly clock: () => Date = () => new Date(),
 		openNote: (request: MiniCalendarNoteRequest) => Promise<void> = async () => {},
 		onNoteError: (error: unknown) => void = error => { console.error('Operon: Mini Calendar opening failed', error); },
-		private readonly resolveWeekStart?: (monday: string) => 'monday' | 'sunday') {
+		private readonly resolveWeekStart?: (monday: string) => WeekStartDay) {
 		super(leaf);
 		this.noteOpener = new MiniCalendarNoteOpener(openNote, onNoteError);
 	}

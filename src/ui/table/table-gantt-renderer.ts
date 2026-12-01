@@ -1,4 +1,5 @@
 import { enginePerfLog, enginePerfNow, isOperonEnginePerfDebugEnabled } from '../../core/engine-perf';
+import { calendarWeekNumberFor, daysSinceWeekStart, type WeekStartDay } from '../../core/week-start';
 import { setIcon } from 'obsidian';
 
 import { t } from '../../core/i18n';
@@ -112,7 +113,7 @@ export interface BuildTableGanttTimelineLayoutOptions {
 	performanceTraceId?: number;
 	items: readonly TableTaskTreeRenderItem[];
 	gantt: TableGanttSettings;
-	calendarWeekStart: 'monday' | 'sunday';
+	calendarWeekStart: WeekStartDay;
 	viewportWidth: number;
 	today?: string;
 	anchorDate?: string | null;
@@ -252,25 +253,23 @@ function resolveDateTask(item: GanttRenderableTaskItem): IndexedTask {
 function alignAxisStart(
 	ordinal: number,
 	scale: GanttScale,
-	weekStart: 'monday' | 'sunday',
+	weekStart: WeekStartDay,
 ): number {
 	if (scale === 'day') return ordinal;
 	const date = ganttOrdinalToDateKey(ordinal);
 	const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
-	const weekStartIndex = weekStart === 'sunday' ? 0 : 1;
-	return ordinal - ((weekday - weekStartIndex + 7) % 7);
+	return ordinal - daysSinceWeekStart(weekday, weekStart);
 }
 
 function alignAxisEnd(
 	ordinal: number,
 	scale: GanttScale,
-	weekStart: 'monday' | 'sunday',
+	weekStart: WeekStartDay,
 ): number {
 	if (scale === 'day') return ordinal;
 	const date = ganttOrdinalToDateKey(ordinal);
 	const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
-	const weekEnd = ((weekStart === 'sunday' ? 0 : 1) + 6) % 7;
-	return ordinal + ((weekEnd - weekday + 7) % 7);
+	return ordinal + (6 - daysSinceWeekStart(weekday, weekStart));
 }
 
 export function getTableGanttBaseDayWidthPx(scale: GanttScale): number {
@@ -833,7 +832,7 @@ function resolveTableGanttWeek(axis: GanttDateAxis, dateKey: string): TableGantt
 	if (ordinal === null) return { startDate: dateKey, endDate: dateKey, number: 0 };
 	const date = new Date(ordinal * 86400000);
 	const weekday = date.getUTCDay();
-	const offset = axis.weekStart === 'sunday' ? weekday : (weekday + 6) % 7;
+	const offset = daysSinceWeekStart(weekday, axis.weekStart);
 	const startOrdinal = ordinal - offset;
 	const startDate = ganttOrdinalToDateKey(startOrdinal);
 	return {
@@ -844,18 +843,7 @@ function resolveTableGanttWeek(axis: GanttDateAxis, dateKey: string): TableGantt
 }
 
 function getTableGanttCalendarWeekNumber(dateKey: string, weekStart: GanttDateAxis['weekStart']): number {
-	const date = toUtcDate(dateKey);
-	if (weekStart === 'monday') {
-		const current = new Date(date.getTime());
-		const day = current.getUTCDay() || 7;
-		current.setUTCDate(current.getUTCDate() + 4 - day);
-		const yearStart = new Date(Date.UTC(current.getUTCFullYear(), 0, 1));
-		return Math.ceil((((current.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-	}
-	const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-	const firstWeekStart = new Date(yearStart.getTime());
-	firstWeekStart.setUTCDate(yearStart.getUTCDate() - yearStart.getUTCDay());
-	return Math.floor((date.getTime() - firstWeekStart.getTime()) / (7 * 86400000)) + 1;
+	return calendarWeekNumberFor(dateKey, weekStart);
 }
 
 function formatTableGanttWeekDaySpan(startDate: string, endDate: string, locale: string): string {
@@ -924,7 +912,7 @@ export function resolveTableGanttWeekNumberGeometry(
 	weekStart: GanttDateAxis['weekStart'],
 ): TableGanttWeekNumberGeometry {
 	const inset = 8;
-	const fridayDayIndex = weekStart === 'sunday' ? 5 : 4;
+	const fridayDayIndex = daysSinceWeekStart(5, weekStart);
 	const fridayStop = Math.min(
 		Math.max(inset, groupWidth - inset),
 		(fridayDayIndex * Math.max(1, dayWidthPx)) + inset,

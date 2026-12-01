@@ -1,4 +1,5 @@
 import { localWeekNumbering } from '../../core/periodic-note-path';
+import { daysSinceWeekStart, weekStartDayIndex, type WeekStartDay } from '../../core/week-start';
 import { renderMiniCalendar, renderCalendarDateNavigation, shiftCalendarMonth, calendarWeekNumber, createToolbarIconButton } from './mini-calendar';
 import { taskDescriptionOpening } from '../task-text-link-opening';
 import { showCalendarMonthPicker } from './calendar-month-picker';
@@ -7712,8 +7713,8 @@ export class CalendarView extends ItemView {
 		});
 	}
 
-	private isCalendarWeekStartDate(date: Date, weekStart: 'monday' | 'sunday'): boolean {
-		return weekStart === 'sunday' ? date.getDay() === 0 : date.getDay() === 1;
+	private isCalendarWeekStartDate(date: Date, weekStart: WeekStartDay): boolean {
+		return date.getDay() === weekStartDayIndex(weekStart);
 	}
 
 	private createCalendarDragGhost(sourceEl: HTMLElement, extraClass: string): HTMLElement {
@@ -12284,13 +12285,10 @@ export class CalendarView extends ItemView {
 		return Math.max(1, Math.min(safeWeekCount, focused)) as 1 | 2 | 3 | 4 | 5 | 6;
 	}
 
-	private alignCalendarDateToWeekStart(dateKey: string, weekStart: 'monday' | 'sunday'): string {
+	private alignCalendarDateToWeekStart(dateKey: string, weekStart: WeekStartDay): string {
 		const parsed = this.parseDateKey(dateKey);
 		if (!parsed) return dateKey;
-		const currentDay = parsed.getDay();
-		const offset = weekStart === 'sunday'
-			? currentDay
-			: (currentDay + 6) % 7;
+		const offset = daysSinceWeekStart(parsed.getDay(), weekStart);
 		const aligned = new Date(parsed);
 		aligned.setDate(aligned.getDate() - offset);
 		return this.formatDateKey(aligned);
@@ -12299,7 +12297,7 @@ export class CalendarView extends ItemView {
 	private resolveMultiWeekRangeStart(
 		anchorDate: string,
 		preset: CalendarRenderPreset,
-		weekStart: 'monday' | 'sunday',
+		weekStart: WeekStartDay,
 	): string {
 		const focusedWeekStart = this.alignCalendarDateToWeekStart(anchorDate, weekStart);
 		const weeksBefore = this.getMultiWeekFocusedWeekNumber(preset) - 1;

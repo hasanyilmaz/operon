@@ -1,9 +1,10 @@
 import { calendarRowWeekNumber } from '../../core/calendar-row-week';
+import type { WeekStartDay } from '../../core/week-start';
 import { moment } from 'obsidian';
 import { t } from '../../core/i18n';
 import { localWeekNumbering, formatPeriodicNoteTitleFromDateKey, normalizePeriodicNoteFormat, type PeriodicNoteKind } from '../../core/periodic-note-path';
 
-export function miniCalendarWeek(monday: string, format: string, weekStart: 'monday' | 'sunday' = 'monday', resolveWeekStart?: (monday: string) => 'monday' | 'sunday'): { label: string; description: string } {
+export function miniCalendarWeek(monday: string, format: string, weekStart: WeekStartDay = 'monday', resolveWeekStart?: (monday: string) => WeekStartDay): { label: string; description: string } {
 	const normalized = normalizePeriodicNoteFormat('weekly', format);
 	const local = localWeekNumbering(normalized);
 	const parse = moment as unknown as (value: string, format: string, strict: boolean) => { format: (pattern: string) => string };
@@ -11,9 +12,9 @@ export function miniCalendarWeek(monday: string, format: string, weekStart: 'mon
 	const label = moment.localeData().postformat(String(calendarRowWeekNumber(monday, 'monday', local)));
 	const mondayTitle = formatPeriodicNoteTitleFromDateKey('weekly', monday, normalized) ?? monday;
 	let title = mondayTitle;
-	if (weekStart === 'sunday') {
-		const sundayTitle = formatPeriodicNoteTitleFromDateKey('weekly', monday, normalized, 'sunday') ?? monday;
-		if (sundayTitle !== mondayTitle && resolveWeekStart?.(monday) !== 'monday') title = sundayTitle;
+	if (weekStart !== 'monday') {
+		const rowTitle = formatPeriodicNoteTitleFromDateKey('weekly', monday, normalized, weekStart) ?? monday;
+		if (rowTitle !== mondayTitle && resolveWeekStart?.(monday) !== 'monday') title = rowTitle;
 	}
 	return { label, description: t('calendar', 'miniCalendarOpenWeek', { week: date.format(local ? 'gggg-[W]ww' : 'GGGG-[W]WW'), title }) };
 }

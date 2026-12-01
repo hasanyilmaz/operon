@@ -1,4 +1,5 @@
 import type { WeekNumbering } from './calendar-row-week';
+import { daysSinceWeekStart, weekMondayOffset, type WeekStartDay } from './week-start';
 import { moment } from 'obsidian';
 import { isSafeVaultRelativeMarkdownPath, isSafeVaultRelativePath } from './vault-path-safety';
 
@@ -16,7 +17,7 @@ export const DEFAULT_PERIODIC_NOTE_FORMATS: Readonly<Record<PeriodicNoteKind, st
 
 const ISO_DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/u;
 
-export type PeriodicWeekStart = 'monday' | 'sunday';
+export type PeriodicWeekStart = WeekStartDay;
 
 export interface PeriodicNotePathConfig {
 	weekStart?: PeriodicWeekStart;
@@ -26,7 +27,8 @@ export interface PeriodicNotePathConfig {
 
 export function localWeekNumbering(format: string | undefined): WeekNumbering | undefined {
 	const tokens = normalizePeriodicNoteFormat('weekly', format).replace(/\[[^\]]*\]/gu, '');
-	if (!tokens.includes('gggg') || !tokens.includes('ww') || tokens.includes('GGGG') || tokens.includes('WW')) return undefined;
+	const hasLocaleWeekYear = tokens.includes('gggg') || tokens.includes('YYYY');
+	if (!hasLocaleWeekYear || !tokens.includes('ww') || tokens.includes('GGGG') || tokens.includes('WW')) return undefined;
 	const locale = moment.localeData();
 	const firstDay = locale.firstDayOfWeek();
 	// Moment defines its first week by dow/doy. Convert doy to the January date inside week one.
@@ -37,6 +39,7 @@ type MomentDate = {
 	clone: () => MomentDate;
 	add: (days: number, unit: 'day') => MomentDate;
 	format: (format: string) => string;
+	isoWeekday: () => number;
 	isValid: () => boolean;
 	startOf: (unit: 'isoWeek') => MomentDate;
 };
@@ -63,11 +66,13 @@ export function isValidPeriodicNoteFormat(kind: PeriodicNoteKind, format: string
 	const hasIsoWeek = tokens.includes('WW');
 	const hasLocaleWeekYear = tokens.includes('gggg');
 	const hasLocaleWeek = tokens.includes('ww');
+	// YYYY names the week's year, the same year the week number is printed with.
+	const hasWeekYear = hasIsoWeekYear || hasLocaleWeekYear || tokens.includes('YYYY');
 	const hasIsoFamily = hasIsoWeekYear || hasIsoWeek;
 	const hasLocaleFamily = hasLocaleWeekYear || hasLocaleWeek;
 	if (hasIsoFamily && hasLocaleFamily) return false;
-	if (hasIsoFamily && (!hasIsoWeekYear || !hasIsoWeek)) return false;
-	if (hasLocaleFamily && (!hasLocaleWeekYear || !hasLocaleWeek)) return false;
+	if (hasIsoFamily && (!hasWeekYear || !hasIsoWeek)) return false;
+	if (hasLocaleFamily && (!hasWeekYear || !hasLocaleWeek)) return false;
 	return true;
 }
 
@@ -78,26 +83,35 @@ export function normalizePeriodicNoteFolder(folder: string | null | undefined): 
 	return isSafeVaultRelativePath(normalized) ? normalized : null;
 }
 
-/** ISO Monday remains the default for callers without a UI week-start preference. */
+/** The week's first day (Monday by default) is the anchor; `weekStart` picks which day opens the row. */
 export function resolvePeriodicNoteAnchorDateKey(
 	kind: PeriodicNoteKind,
 	dateKey: string | null | undefined,
-	weekStart: PeriodicWeekStart = 'monday',
+	weekStart: WeekStartDay = 'monday',
 ): string | null {
 	const parsed = parseDateKey((dateKey ?? '').trim());
 	if (!parsed) return null;
-	if (kind === 'weekly' && weekStart === 'sunday') {
-		return parsed.add(1, 'day').startOf('isoWeek').add(-1, 'day').format(DEFAULT_DAILY_NOTE_FORMAT);
-	}
-	const anchor = kind === 'weekly' ? parsed.startOf('isoWeek') : parsed;
-	return anchor.format(DEFAULT_DAILY_NOTE_FORMAT);
+	if (kind === 'weekly') parsed.add(-daysSinceWeekStart(parsed.isoWeekday() % 7, weekStart), 'day');
+	return parsed.format(DEFAULT_DAILY_NOTE_FORMAT);
 }
 
-export function weeklyRowMonday(dateKey: string, weekStart: PeriodicWeekStart): string | null {
+/** Every seven-day week contains exactly one Monday, whichever day starts it. */
+export function weeklyRowMonday(dateKey: string, weekStart: WeekStartDay): string | null {
 	const parsed = parseDateKey(dateKey);
 	if (!parsed) return null;
-	if (weekStart === 'sunday') parsed.add(1, 'day');
-	return parsed.startOf('isoWeek').format(DEFAULT_DAILY_NOTE_FORMAT);
+	parsed.add(weekMondayOffset(weekStart) - daysSinceWeekStart(parsed.isoWeekday() % 7, weekStart), 'day');
+	return parsed.format(DEFAULT_DAILY_NOTE_FORMAT);
+}
+
+/** In a weekly format, `YYYY` is the week's year: it prints (and parses) as the year token of the week family it is paired with. */
+export function resolvePeriodicNoteFormatTokens(kind: PeriodicNoteKind, format: string): string {
+	if (kind !== 'weekly' || !format.includes('Y')) return format;
+	const tokens = format.replace(/\[[^\]]*\]/gu, '');
+	const hasIsoWeek = tokens.includes('WW');
+	const hasLocaleWeek = tokens.includes('ww');
+	if (hasIsoWeek === hasLocaleWeek) return format;
+	if (hasIsoWeek ? tokens.includes('GGGG') : tokens.includes('gggg')) return format;
+	return format.replace(/\[[^\]]*\]|Y+/gu, token => token === 'YYYY' ? (hasIsoWeek ? 'GGGG' : 'gggg') : token);
 }
 
 export function formatPeriodicNoteTitleFromDateKey(
@@ -110,11 +124,11 @@ export function formatPeriodicNoteTitleFromDateKey(
 	if (!anchorDateKey) return null;
 	const parsed = parseDateKey(anchorDateKey);
 	if (!parsed) return null;
-	const normalizedFormat = normalizePeriodicNoteFormat(kind, format);
+	const normalizedFormat = resolvePeriodicNoteFormatTokens(kind, normalizePeriodicNoteFormat(kind, format));
 	if (!isValidPeriodicNoteFormat(kind, normalizedFormat)) return null;
 	// Week-number tokens describe the calendar row by its Monday, including at year boundaries.
-	const monday = kind === 'weekly' && weekStart === 'sunday' ? parsed.clone().add(1, 'day') : null;
-	const titleFormat = monday ? normalizedFormat.replace(/\[[^\]]*\]|\\?(?:G{4,5}|GG|g{4,5}|gg|WW|Wo|W|ww|wo|w)|\\./gu,
+	const monday = kind === 'weekly' ? parsed.clone().add(weekMondayOffset(weekStart), 'day') : null;
+	const titleFormat = monday && weekMondayOffset(weekStart) !== 0 ? normalizedFormat.replace(/\[[^\]]*\]|\\?(?:G{4,5}|GG|g{4,5}|gg|WW|Wo|W|ww|wo|w)|\\./gu,
 		token => token.startsWith('[') || token.startsWith('\\') ? token : '[' + monday.format(token) + ']') : normalizedFormat;
 	const title = parsed.format(titleFormat);
 	if (title.toLowerCase().endsWith('.md')) return null;
@@ -153,7 +167,7 @@ export function resolvePeriodicNoteDateKeyFromPath(
 	if (!formattedTitle || !isSafeVaultRelativeMarkdownPath(`${formattedTitle}.md`)) return null;
 
 	const parseMomentDate = moment as unknown as MomentParser;
-	const parsed = parseMomentDate(formattedTitle, normalizePeriodicNoteFormat(kind, config.format), true);
+	const parsed = parseMomentDate(formattedTitle, resolvePeriodicNoteFormatTokens(kind, normalizePeriodicNoteFormat(kind, config.format)), true);
 	if (!parsed.isValid()) return null;
 	const anchorDateKey = resolvePeriodicNoteAnchorDateKey(kind, parsed.format(DEFAULT_DAILY_NOTE_FORMAT), config.weekStart);
 	if (!anchorDateKey) return null;

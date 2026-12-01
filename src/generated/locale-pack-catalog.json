@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceVersion": "4.9.0",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3949,
+  "keyFingerprint": "2c67c91b0c4d339d8e3f346f95ef65e6bf47609266ad5ad288e0e33333be0044",
   "languageOrder": [
     "tr",
     "de",
@@ -18,81 +18,81 @@
   ],
   "locales": {
     "tr": {
-      "assetName": "operon-locale-tr-f8fea3f76ac8.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-tr-f8fea3f76ac8.json",
-      "sourceVersion": "6ecdeed86dd3d5c3250996d68c649b60c040bf6f7361d45bc94238109d398761",
-      "sha256": "f8fea3f76ac8ea5e57600f5acb81ad403e710e50a84c84992317f2498e5e53fb",
-      "sizeBytes": 302796
+      "assetName": "operon-locale-tr-b02a28496714.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-tr-b02a28496714.json",
+      "sourceVersion": "632dcb0b1061cacf29e8347b29746a5fbb633f2b2db31fe3cddf37c0bb4f913c",
+      "sha256": "b02a284967144085d125d1d2b0079b83b209f1fbf29756d5a434d27ecf4d682e",
+      "sizeBytes": 303530
     },
     "de": {
-      "assetName": "operon-locale-de-e67ad79cd5d2.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-de-e67ad79cd5d2.json",
-      "sourceVersion": "5252add461179dcf79bb9930cc41ac96eff875819b1d67dac09cf9585b49db3c",
-      "sha256": "e67ad79cd5d22d580409392f2ba5bedb3b8b2b4e37d7fd25c6ce8b2f3fb22927",
-      "sizeBytes": 315520
+      "assetName": "operon-locale-de-fb3f0386db0b.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-de-fb3f0386db0b.json",
+      "sourceVersion": "708aa6d08f2dc229141142d463837ec3736cf4348357b5146b465d49af9d2a9d",
+      "sha256": "fb3f0386db0bfff8524a3c9bc0a3ab383e25588c0fc77fef197b0b0d796b098c",
+      "sizeBytes": 316312
     },
     "fr": {
-      "assetName": "operon-locale-fr-b1631510fd21.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-fr-b1631510fd21.json",
-      "sourceVersion": "2b7b389e77f69d8dd3f5080988634091bc0a4e1b962ed57d27993bda853cd9a5",
-      "sha256": "b1631510fd212088bc7ac30e1c297fac06bfd1c2a1879f53898d0f9c64b214d0",
-      "sizeBytes": 323421
+      "assetName": "operon-locale-fr-7cfcb838504b.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-fr-7cfcb838504b.json",
+      "sourceVersion": "256b1d9c0231b4c9635519631c1cafc86eed310d29003a8af0bc426da60a37ff",
+      "sha256": "7cfcb838504b856977f33ba03548aaedadc484f5a3821146e2b442e0690a6da9",
+      "sizeBytes": 324185
     },
     "es": {
-      "assetName": "operon-locale-es-30d5bb5934de.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-es-30d5bb5934de.json",
-      "sourceVersion": "1ccd40633df3c81748089c2723ab8678b51c712c670f73f1fbb3c462e81dc6dd",
-      "sha256": "30d5bb5934de53e64322619377c09c6d8517fa2cee519817edfde34ed099a4ae",
-      "sizeBytes": 313585
+      "assetName": "operon-locale-es-1a7dfa73c694.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-es-1a7dfa73c694.json",
+      "sourceVersion": "088c7f1398ae4f2b82a4b109a878c562f205fb68b5f4c0e0a5aede3c02fd0ada",
+      "sha256": "1a7dfa73c694fa4585b2111d9abb3e6169f5a212837663282f07c63bae569ab7",
+      "sizeBytes": 314359
     },
     "zh-CN": {
-      "assetName": "operon-locale-zh-CN-e44704463309.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-zh-CN-e44704463309.json",
-      "sourceVersion": "46a9fdf2258f128de08bb30dc9e28b92f5074dfa860ecf1b1326e56975539058",
-      "sha256": "e447044633094129a7f853447ef8344c8f0ce63b18f45d628d41a5adb410e1ff",
-      "sizeBytes": 274044
+      "assetName": "operon-locale-zh-CN-23737aa0f403.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-zh-CN-23737aa0f403.json",
+      "sourceVersion": "dbf7f3e51db186266637ac89c6b659368a923bebfefa7f95b525cac18d950036",
+      "sha256": "23737aa0f4030f5774add74a478e05f3ce450e3c51edd7ce7c05c2f9d02e01a9",
+      "sizeBytes": 274742
     },
     "zh-TW": {
-      "assetName": "operon-locale-zh-TW-089b23cbe4c0.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-zh-TW-089b23cbe4c0.json",
-      "sourceVersion": "a820880f71f0a3d597bda6846174a67d5a0e283ff3f1d333b4210c0a604e8c0d",
-      "sha256": "089b23cbe4c095ae58d47f3ac89600b9d152ec840bea8196d524cbfa834bee67",
-      "sizeBytes": 275206
+      "assetName": "operon-locale-zh-TW-a35e9c365fe1.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-zh-TW-a35e9c365fe1.json",
+      "sourceVersion": "d2b3b9e2c1a71fbd5273c49e0192e66580ed5ebc775f3b805287263b58ab9434",
+      "sha256": "a35e9c365fe107dab53405b18dbdc3e069cf998b5d34ba77f6cdc66d3a26b477",
+      "sizeBytes": 275892
     },
     "ja": {
-      "assetName": "operon-locale-ja-90682fa3e96a.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-ja-90682fa3e96a.json",
-      "sourceVersion": "6ed828075aa93a376b039e84696c9d99a95e8350175e6a3bd955b66db03f2c2f",
-      "sha256": "90682fa3e96a4bcbaa584d05fa18e575f027689bc57443bf4c27a7ac464494ff",
-      "sizeBytes": 348485
+      "assetName": "operon-locale-ja-9c5ae02de913.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-ja-9c5ae02de913.json",
+      "sourceVersion": "cb0b21d6d5efcefb04bb22732f3b2d9c25e262b7e1466112ece50199efc68704",
+      "sha256": "9c5ae02de9136626b25b2a19dad74f1a3a0e702f3fc70ddabe0ca05223cd5400",
+      "sizeBytes": 349310
     },
     "ru": {
-      "assetName": "operon-locale-ru-d8b3112fa705.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-ru-d8b3112fa705.json",
-      "sourceVersion": "9b83c7781e75c0a5dfe4b54a3b90aa6662855fe1e9c5be4ebaf9090f17f1afa8",
-      "sha256": "d8b3112fa705bbbac64c54003cf592a4c9a7aa94b3ea7ea7807d358d9998e946",
-      "sizeBytes": 427965
+      "assetName": "operon-locale-ru-64c8919b1930.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-ru-64c8919b1930.json",
+      "sourceVersion": "18245546faaa45e95f4a5b6706ee0f43339976990650dce881d1e99e81590029",
+      "sha256": "64c8919b1930aaf48cbbbf51fdba1885951cf9b0a2e67f25798af60f31355448",
+      "sizeBytes": 429025
     },
     "it": {
-      "assetName": "operon-locale-it-f3b9b4e209f6.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-it-f3b9b4e209f6.json",
-      "sourceVersion": "ba624c48fbb331f75c8b5c2262a75f34ae23c5b9d4b284dd0b96555a6d54e95c",
-      "sha256": "f3b9b4e209f63ef5010bb258806fd025f1338a7ab63e4382e5e2a1d90433263a",
-      "sizeBytes": 315510
+      "assetName": "operon-locale-it-397e30604ff3.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-it-397e30604ff3.json",
+      "sourceVersion": "2dcd21f4e8e9844d9051537c6b016c060afd43cc17b2a20cd5276ecfcdbf15fa",
+      "sha256": "397e30604ff3c810765abe9eef373982831154ae77a35beb305688acc7a707d5",
+      "sizeBytes": 316251
     },
     "pt-BR": {
-      "assetName": "operon-locale-pt-BR-477c81af4a01.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-pt-BR-477c81af4a01.json",
-      "sourceVersion": "cd0bbb52ece69a85c3b892ec416d8108847038d556877b7664fc7a833c836ffd",
-      "sha256": "477c81af4a0174df124db075add3c11ce33048f3e273ffeafbbaeb74340bfe5e",
-      "sizeBytes": 312937
+      "assetName": "operon-locale-pt-BR-d8906f13f76c.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-pt-BR-d8906f13f76c.json",
+      "sourceVersion": "8c15a8e0bea9c9a234c1fd1ab7cbfa0278cf93849f5b0437b3771e01490fd455",
+      "sha256": "d8906f13f76c03562704100f35f7e42dafc3bd92ccae0f15ae87430a3c6c5d24",
+      "sizeBytes": 313720
     },
     "ko": {
-      "assetName": "operon-locale-ko-9b5d9677705c.json",
-      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-ko-9b5d9677705c.json",
-      "sourceVersion": "d8c4b9df865bb6e2aa9db542597c4f94ffd27ab718bfcafaad4b59ecae80e36e",
-      "sha256": "9b5d9677705cd3c08d6b3e444bef72cfa87eba33ff5b36bceb79323ee31ca052",
-      "sizeBytes": 313087
+      "assetName": "operon-locale-ko-e0396ed7b0c4.json",
+      "url": "https://raw.githubusercontent.com/hasanyilmaz/operon/4.9.0/release-assets/locales/operon-locale-ko-e0396ed7b0c4.json",
+      "sourceVersion": "d4423b5a983e7adb3b7ab0c6625cc258deb43e86a77d48211cc9e252e66a76e9",
+      "sha256": "e0396ed7b0c47c41c5243ce6a9a088533a133694a4210b6083d748151c70e194",
+      "sizeBytes": 313916
     }
   }
 }
