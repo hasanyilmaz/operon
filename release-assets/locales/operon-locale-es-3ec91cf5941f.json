@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3966,
+  "keyFingerprint": "b089c89be910d1a2b2d39ac77ffa3b77571e0d5ac1e641aa1831e32ecd0fd8e6",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -3192,6 +3192,33 @@
       "alignColumnLeft": "Alinear a la izquierda",
       "alignColumnRight": "Alinear a la derecha",
       "allTasksScope": "Todas las tareas",
+      "bulkActions": "{{count}} seleccionadas",
+      "bulkApply": "Aplicar a la selección",
+      "bulkCancel": "Cancelar",
+      "bulkChanged": "Las tareas o sus fuentes han cambiado. Revisa la selección y vuelve a intentarlo.",
+      "bulkClear": "Borrar valor",
+      "bulkCollateral": "Otras tareas contenidas en archivos que se borrarán",
+      "bulkDelete": "Borrar tareas seleccionadas…",
+      "bulkDeleteConfirm": "Borrar las tareas indicadas",
+      "bulkDeleteStopped": "Borrado detenido. Confirmadas: {{success}}; pendientes o resultado incierto: {{remaining}}. Revisa la tabla antes de volver a intentarlo.",
+      "bulkDeleteWarning": "El borrado se realiza tarea por tarea y no es una transacción única. Las tareas adicionales de los archivos indicados también desaparecerán. Las subtareas supervivientes quedarán sin tarea principal. Antes de empezar se guardará una copia de los archivos originales en .obsidian/plugins/operon/bulk-delete-backups. Si hay un error, la operación se detendrá y los cambios anteriores no se desharán automáticamente.",
+      "bulkDeleted": "Tareas borradas: {{count}}.",
+      "bulkDependencies": "Tareas supervivientes cuyas dependencias se limpiarán",
+      "bulkDue": "Fecha de vencimiento",
+      "bulkField": "Campo",
+      "bulkFiles": "Archivos que se enviarán a la papelera",
+      "bulkNoParent": "Sin tarea principal",
+      "bulkOrphans": "Subtareas supervivientes que quedarán sin tarea principal",
+      "bulkParent": "Tarea principal",
+      "bulkPriority": "Prioridad",
+      "bulkResult": "Actualizadas: {{success}}; fallidas: {{failed}}.",
+      "bulkScheduled": "Fecha programada",
+      "bulkSelectTask": "Seleccionar tarea",
+      "bulkSelectVisible": "Seleccionar tareas visibles",
+      "bulkSelected": "Tareas seleccionadas",
+      "bulkSelectionToggle": "Mostrar u ocultar selección de tareas",
+      "bulkStatus": "Estado",
+      "bulkValue": "Valor",
       "clearAllSummaries": "Borrar todos los resúmenes",
       "clearSearch": "Borrar búsqueda",
       "collapseGroup": "Contraer grupo",
@@ -3984,5 +4011,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "1ccd40633df3c81748089c2723ab8678b51c712c670f73f1fbb3c462e81dc6dd"
+  "sourceVersion": "d3ba714c5b49f189e6c6d345290c51939e0b17c071ded1a4826c71a816e2b39e"
 }

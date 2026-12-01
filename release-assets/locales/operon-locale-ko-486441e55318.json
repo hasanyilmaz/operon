@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3966,
+  "keyFingerprint": "b089c89be910d1a2b2d39ac77ffa3b77571e0d5ac1e641aa1831e32ecd0fd8e6",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -3192,6 +3192,33 @@
       "alignColumnLeft": "왼쪽 정렬",
       "alignColumnRight": "오른쪽 정렬",
       "allTasksScope": "모든 작업",
+      "bulkActions": "{{count}} selected",
+      "bulkApply": "Apply to selection",
+      "bulkCancel": "Cancel",
+      "bulkChanged": "Tasks or sources changed. Review the selection and try again.",
+      "bulkClear": "Clear value",
+      "bulkCollateral": "Other tasks in files that will be deleted",
+      "bulkDelete": "Delete selected tasks…",
+      "bulkDeleteConfirm": "Delete listed tasks",
+      "bulkDeleteStopped": "Deletion stopped. Confirmed: {{success}}; pending or uncertain: {{remaining}}. Review the table before retrying.",
+      "bulkDeleteWarning": "Deletion runs task by task and is not one transaction. Other tasks in the listed files will also be deleted. Surviving subtasks will become roots. Original files are backed up under .obsidian/plugins/operon/bulk-delete-backups before starting. If an error occurs, deletion stops and earlier changes are not automatically undone.",
+      "bulkDeleted": "Tasks deleted: {{count}}.",
+      "bulkDependencies": "Surviving tasks whose dependencies will be cleared",
+      "bulkDue": "Due date",
+      "bulkField": "Field",
+      "bulkFiles": "Files to be moved to trash",
+      "bulkNoParent": "No parent",
+      "bulkOrphans": "Surviving subtasks that will become roots",
+      "bulkParent": "Parent task",
+      "bulkPriority": "Priority",
+      "bulkResult": "Updated: {{success}}; failed: {{failed}}.",
+      "bulkScheduled": "Scheduled date",
+      "bulkSelectTask": "Select task",
+      "bulkSelectVisible": "Select visible tasks",
+      "bulkSelected": "Selected tasks",
+      "bulkSelectionToggle": "Show or hide task selection",
+      "bulkStatus": "Status",
+      "bulkValue": "Value",
       "clearAllSummaries": "모든 요약 지우기",
       "clearSearch": "검색 지우기",
       "collapseGroup": "그룹 접기",
@@ -3984,5 +4011,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "d8c4b9df865bb6e2aa9db542597c4f94ffd27ab718bfcafaad4b59ecae80e36e"
+  "sourceVersion": "06d1b336dd678c139f15db041c1a119b7a515ef9d5eafa1239977f2da75f8932"
 }

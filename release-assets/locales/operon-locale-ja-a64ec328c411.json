@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3966,
+  "keyFingerprint": "b089c89be910d1a2b2d39ac77ffa3b77571e0d5ac1e641aa1831e32ecd0fd8e6",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -3192,6 +3192,33 @@
       "alignColumnLeft": "左揃え",
       "alignColumnRight": "右揃え",
       "allTasksScope": "すべてのタスク",
+      "bulkActions": "{{count}} selected",
+      "bulkApply": "Apply to selection",
+      "bulkCancel": "Cancel",
+      "bulkChanged": "Tasks or sources changed. Review the selection and try again.",
+      "bulkClear": "Clear value",
+      "bulkCollateral": "Other tasks in files that will be deleted",
+      "bulkDelete": "Delete selected tasks…",
+      "bulkDeleteConfirm": "Delete listed tasks",
+      "bulkDeleteStopped": "Deletion stopped. Confirmed: {{success}}; pending or uncertain: {{remaining}}. Review the table before retrying.",
+      "bulkDeleteWarning": "Deletion runs task by task and is not one transaction. Other tasks in the listed files will also be deleted. Surviving subtasks will become roots. Original files are backed up under .obsidian/plugins/operon/bulk-delete-backups before starting. If an error occurs, deletion stops and earlier changes are not automatically undone.",
+      "bulkDeleted": "Tasks deleted: {{count}}.",
+      "bulkDependencies": "Surviving tasks whose dependencies will be cleared",
+      "bulkDue": "Due date",
+      "bulkField": "Field",
+      "bulkFiles": "Files to be moved to trash",
+      "bulkNoParent": "No parent",
+      "bulkOrphans": "Surviving subtasks that will become roots",
+      "bulkParent": "Parent task",
+      "bulkPriority": "Priority",
+      "bulkResult": "Updated: {{success}}; failed: {{failed}}.",
+      "bulkScheduled": "Scheduled date",
+      "bulkSelectTask": "Select task",
+      "bulkSelectVisible": "Select visible tasks",
+      "bulkSelected": "Selected tasks",
+      "bulkSelectionToggle": "Show or hide task selection",
+      "bulkStatus": "Status",
+      "bulkValue": "Value",
       "clearAllSummaries": "すべてのサマリーをクリア",
       "clearSearch": "検索をクリア",
       "collapseGroup": "グループを折りたたむ",
@@ -3984,5 +4011,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "6ed828075aa93a376b039e84696c9d99a95e8350175e6a3bd955b66db03f2c2f"
+  "sourceVersion": "993eb2f61c23882d79b50b83feba26507e6d23426c2759c2c0587f47603d5b76"
 }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3966,
+  "keyFingerprint": "b089c89be910d1a2b2d39ac77ffa3b77571e0d5ac1e641aa1831e32ecd0fd8e6",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -3192,6 +3192,33 @@
       "alignColumnLeft": "Allinea a sinistra",
       "alignColumnRight": "Allinea a destra",
       "allTasksScope": "Tutte le attività",
+      "bulkActions": "{{count}} selected",
+      "bulkApply": "Apply to selection",
+      "bulkCancel": "Cancel",
+      "bulkChanged": "Tasks or sources changed. Review the selection and try again.",
+      "bulkClear": "Clear value",
+      "bulkCollateral": "Other tasks in files that will be deleted",
+      "bulkDelete": "Delete selected tasks…",
+      "bulkDeleteConfirm": "Delete listed tasks",
+      "bulkDeleteStopped": "Deletion stopped. Confirmed: {{success}}; pending or uncertain: {{remaining}}. Review the table before retrying.",
+      "bulkDeleteWarning": "Deletion runs task by task and is not one transaction. Other tasks in the listed files will also be deleted. Surviving subtasks will become roots. Original files are backed up under .obsidian/plugins/operon/bulk-delete-backups before starting. If an error occurs, deletion stops and earlier changes are not automatically undone.",
+      "bulkDeleted": "Tasks deleted: {{count}}.",
+      "bulkDependencies": "Surviving tasks whose dependencies will be cleared",
+      "bulkDue": "Due date",
+      "bulkField": "Field",
+      "bulkFiles": "Files to be moved to trash",
+      "bulkNoParent": "No parent",
+      "bulkOrphans": "Surviving subtasks that will become roots",
+      "bulkParent": "Parent task",
+      "bulkPriority": "Priority",
+      "bulkResult": "Updated: {{success}}; failed: {{failed}}.",
+      "bulkScheduled": "Scheduled date",
+      "bulkSelectTask": "Select task",
+      "bulkSelectVisible": "Select visible tasks",
+      "bulkSelected": "Selected tasks",
+      "bulkSelectionToggle": "Show or hide task selection",
+      "bulkStatus": "Status",
+      "bulkValue": "Value",
       "clearAllSummaries": "Cancella tutti i riepiloghi",
       "clearSearch": "Cancella ricerca",
       "collapseGroup": "Comprimi gruppo",
@@ -3984,5 +4011,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "ba624c48fbb331f75c8b5c2262a75f34ae23c5b9d4b284dd0b96555a6d54e95c"
+  "sourceVersion": "9f3832f2fcb31ed73de6cdf27eb4484d740129acb75a93d53fc09f4fbd1b2050"
 }

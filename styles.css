@@ -33193,6 +33193,48 @@ button.operon-table-group-toggle:focus-visible {
 	color: var(--text-faint);
 }
 
+.operon-table-bulk-select-cell {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.operon-table-bulk-select-cell input {
+	margin: 0;
+}
+
+.operon-table-bulk-select-cell input[type="checkbox"]:indeterminate {
+	background-color: color-mix(in srgb, var(--checkbox-color, var(--interactive-accent)) 65%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--checkbox-color, var(--interactive-accent)) 65%, var(--background-primary));
+}
+
+.operon-table-bulk-select-cell input[type="checkbox"]:indeterminate::after {
+	content: "";
+	position: absolute;
+	display: block;
+	left: 50%;
+	right: auto;
+	top: 50%;
+	bottom: auto;
+	width: 8px;
+	height: 2px;
+	transform: translate(-50%, -50%);
+	background-color: var(--checkbox-marker-color, var(--text-on-accent));
+	mask-image: none;
+	-webkit-mask-image: none;
+}
+
+.operon-table-bulk-modal .modal-content > label {
+	display: grid;
+	gap: 6px;
+	margin-block: 12px;
+}
+
+.operon-table-bulk-modal select,
+.operon-table-bulk-modal input[type="date"] {
+	width: 100%;
+}
+
 .operon-table-line-number-cell {
 	font-variant-numeric: tabular-nums;
 }
