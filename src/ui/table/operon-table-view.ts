@@ -1565,7 +1565,7 @@ export class OperonTableView extends FileView {
 			input.checked = this.bulkSelection.has(id);
 			const rowIndex = Number(input.closest<HTMLElement>('.operon-table-row')?.dataset.operonRowIndex);
 			const item = this.currentRenderState?.items[rowIndex];
-			input.indeterminate = !!(item?.kind === 'task' && item.task.operonId === id
+			input.indeterminate = !!(!input.checked && item?.kind === 'task' && item.task.operonId === id
 				&& item.tree && ancestors.has(id));
 		});
 		const state = this.bulkSelection.visibleState(this.bulkVisibleIds());

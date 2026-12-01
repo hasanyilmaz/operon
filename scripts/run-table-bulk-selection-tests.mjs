@@ -259,9 +259,11 @@ try {
 	syncSubject.currentRenderState.items[0].tree.hasChildren = false;
 	syncSelection.call(syncSubject); assert.equal(parentBox.indeterminate, true);
 	states.set('root', true); syncSelection.call(syncSubject);
-	assert.equal(parentBox.checked, true); assert.equal(parentBox.indeterminate, true);
-	states.set('leaf', false); syncSelection.call(syncSubject);
 	assert.equal(parentBox.checked, true); assert.equal(parentBox.indeterminate, false);
+	states.set('root', false); syncSelection.call(syncSubject);
+	assert.equal(parentBox.checked, false); assert.equal(parentBox.indeterminate, true);
+	states.set('leaf', false); syncSelection.call(syncSubject);
+	assert.equal(parentBox.checked, false); assert.equal(parentBox.indeterminate, false);
 	console.log('Table bulk selection, view, modal, parent and guarded deletion tests passed.');
 } finally {
 	await rm(dir, { recursive: true, force: true });
