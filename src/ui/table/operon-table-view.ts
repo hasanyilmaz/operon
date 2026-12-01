@@ -3216,10 +3216,24 @@ export class OperonTableView extends FileView {
 			cell.addClass('operon-table-admin-cell', 'operon-table-bulk-select-cell');
 			const input = cell.createEl('input', { type: 'checkbox', attr: { 'aria-label': t('table', 'bulkSelectTask'), 'data-bulk-task-id': task.operonId } });
 			input.checked = this.bulkSelection.has(task.operonId);
-			input.addEventListener('click', event => event.stopPropagation());
+			let rangeRequested = false;
+			input.addEventListener('click', event => {
+				event.stopPropagation();
+				rangeRequested = event.shiftKey;
+			});
 			input.addEventListener('dblclick', event => event.stopPropagation());
 			input.addEventListener('change', () => {
-				this.bulkSelection.set(task.operonId, input.checked);
+				const items = this.currentRenderState?.items ?? [];
+				const index = Number(row.dataset.operonRowIndex);
+				const item = items[index];
+				if (item && (item.kind === 'task' || item.kind === 'parentContext') && item.task.operonId === task.operonId) {
+					const rows = items.flatMap(candidate => candidate.kind === 'task' || candidate.kind === 'parentContext'
+						? [{ key: resolveTableVirtualRowKey(candidate), id: candidate.task.operonId }] : []);
+					this.bulkSelection.selectRow(rows, resolveTableVirtualRowKey(item), input.checked, rangeRequested);
+				} else {
+					this.bulkSelection.set(task.operonId, input.checked);
+				}
+				rangeRequested = false;
 				this.syncBulkSelection();
 			});
 			return;

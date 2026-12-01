@@ -28,6 +28,24 @@ try {
 	assert.deepEqual(selection.ids(), ['hidden']);
 	selection.clear();
 	assert.equal(selection.size, 0);
+	const rows = [{ key: 'a', id: 'one' }, { key: 'b', id: 'two' }, { key: 'c', id: 'three' }, { key: 'd', id: 'two' }, { key: 'e', id: 'four' }];
+	selection.selectRow(rows, 'b', true, false);
+	selection.selectRow(rows, 'e', true, true);
+	assert.deepEqual(selection.ids(), ['two', 'three', 'four']);
+	selection.selectRow(rows, 'a', true, true);
+	assert.equal(selection.has('one'), true);
+	selection.selectRow(rows, 'c', false, false);
+	selection.selectRow(rows, 'e', false, true);
+	assert.deepEqual(selection.ids(), ['one']);
+	selection.selectRow(rows, 'b', true, false);
+	selection.selectRow(rows.filter(row => row.key !== 'b'), 'e', true, true);
+	assert.deepEqual(selection.ids(), ['one', 'two', 'four']);
+	selection.clear();
+	selection.selectRow(rows, 'c', true, true);
+	assert.deepEqual(selection.ids(), ['three']);
+	selection.setVisible(['one'], true);
+	selection.selectRow(rows, 'e', true, true);
+	assert.deepEqual(selection.ids(), ['three', 'one', 'four']);
 	const operationFile = path.join(dir, 'operation.mjs');
 	await build({ entryPoints: [path.join(root, 'src/ui/table/table-bulk-operation.ts')], outfile: operationFile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
 	const { runTableBulkOperation } = await import(pathToFileURL(operationFile).href);
@@ -141,7 +159,7 @@ try {
 		setText(text) { this.text = text; }
 		empty() { this.children = []; }
 		addEventListener(name, callback) { this.events[name] = callback; }
-		dispatch(name) { this.events[name]?.({}); }
+		dispatch(name, options = {}) { this.events[name]?.({ stopPropagation() {}, ...options }); }
 	}
 	const settings = { pipelines: [{ name: 'GTD', statuses: [{ label: 'Hecho' }] }], priorities: [{ label: 'Alta' }] };
 	let applied = null, deleteRequested = false;
@@ -168,7 +186,7 @@ try {
 	const compileMethod = async name => {
 		const node = cls.members.find(member => member.name?.getText(ast) === name);
 		assert.ok(node, name);
-		const js = ts.transpileModule(`const TABLE_BULK_SELECT_COLUMN = '__bulkSelection'; const applyTableColumnGeometryClass = () => {}; const t = (_category, key) => key; export class Subject { ${node.getText(ast)} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+		const js = ts.transpileModule(`const TABLE_BULK_SELECT_COLUMN = '__bulkSelection'; const applyTableColumnGeometryClass = () => {}; const resolveTableVirtualRowKey = item => item.key; const t = (_category, key) => key; export class Subject { ${node.getText(ast)} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 		const file = path.join(dir, `${name}.mjs`);
 		await writeFile(file, js);
 		return (await import(pathToFileURL(file).href)).Subject.prototype[name];
@@ -189,6 +207,21 @@ try {
 	rowBox.checked = false; rowBox.dispatch('change');
 	assert.deepEqual(uiSelection.ids(), ['parent1']);
 	assert.equal(subject.syncs, 2);
+	uiSelection.clear();
+	subject.currentRenderState.items = [
+		{ kind: 'task', key: 'first', task: { operonId: 'parent1' } },
+		{ kind: 'group', key: 'group' },
+		{ kind: 'task', key: 'middle', task: { operonId: 'child01' } },
+		{ kind: 'parentContext', key: 'last', task: { operonId: 'child02' } },
+	];
+	const firstRow = new Element(); firstRow.dataset.operonRowIndex = '0';
+	const lastRow = new Element(); lastRow.dataset.operonRowIndex = '3';
+	renderCell.call(subject, firstRow, { operonId: 'parent1' }, { key: '__bulkSelection', kind: 'admin' }, subject.currentRenderState, 0, null, false);
+	renderCell.call(subject, lastRow, { operonId: 'child02' }, { key: '__bulkSelection', kind: 'admin' }, subject.currentRenderState, 0, null, true);
+	const firstBox = firstRow.children[0].children[0], lastBox = lastRow.children[0].children[0];
+	firstBox.checked = true; firstBox.dispatch('click'); firstBox.dispatch('change');
+	lastBox.checked = true; lastBox.dispatch('click', { shiftKey: true }); lastBox.dispatch('change');
+	assert.deepEqual(uiSelection.ids(), ['parent1', 'child01', 'child02']);
 	console.log('Table bulk selection, view, modal, parent and guarded deletion tests passed.');
 } finally {
 	await rm(dir, { recursive: true, force: true });

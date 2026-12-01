@@ -1,6 +1,7 @@
 /** Selection is keyed by task identity, not rendered row: a task may have several row occurrences. */
 export class TableBulkSelection {
 	private readonly selected = new Set<string>();
+	private anchorKey: string | null = null;
 
 	has(id: string): boolean {
 		return this.selected.has(id);
@@ -21,7 +22,20 @@ export class TableBulkSelection {
 	}
 
 	setVisible(ids: Iterable<string>, selected: boolean): void {
+		this.anchorKey = null;
 		for (const id of ids) this.set(id, selected);
+	}
+
+	selectRow(rows: readonly { key: string; id: string }[], key: string, selected: boolean, range: boolean): void {
+		const end = rows.findIndex(row => row.key === key);
+		if (end < 0) return;
+		const start = range && this.anchorKey !== null ? rows.findIndex(row => row.key === this.anchorKey) : -1;
+		if (start < 0) {
+			this.set(rows[end].id, selected);
+			this.anchorKey = key;
+			return;
+		}
+		for (const row of rows.slice(Math.min(start, end), Math.max(start, end) + 1)) this.set(row.id, selected);
 	}
 
 	visibleState(ids: Iterable<string>): 'none' | 'some' | 'all' {
@@ -35,5 +49,6 @@ export class TableBulkSelection {
 
 	clear(): void {
 		this.selected.clear();
+		this.anchorKey = null;
 	}
 }
