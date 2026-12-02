@@ -18958,7 +18958,7 @@ body .operon-calendar-month-picker button.operon-calendar-toolbar-button[aria-pr
 	color: var(--text-faint);
 }
 
-.operon-mini-calendar-view.is-continuous .operon-mini-calendar-week:not(.is-centered-week) .operon-calendar-sidebar-month-day.is-muted-month {
+.operon-mini-calendar-view.is-continuous .operon-mini-calendar-week:not(.is-highlighted-week) .operon-calendar-sidebar-month-day:where(:not(.is-today)) {
 	color: color-mix(in srgb, var(--text-faint) 75%, var(--operon-calendar-weekend-day-color, var(--text-normal)));
 }
 

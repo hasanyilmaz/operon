@@ -146,10 +146,6 @@ export function renderMiniCalendarHeader(container: HTMLElement, options: MiniCa
 	return navigation;
 }
 
-export function isMutedMiniCalendarMonth(dateKey: string, today: string): boolean {
-	return dateKey.slice(0, 7) !== today.slice(0, 7);
-}
-
 export function renderMiniCalendarWeek(container: HTMLElement, weekStartDate: Date, options: MiniCalendarOptions, continuous = false): void {
 	const fullDate = continuous ? new Intl.DateTimeFormat(options.locale, { dateStyle: 'full' }) : null;
 	const monthLabel = continuous ? new Intl.DateTimeFormat(options.locale, { month: 'short' }) : null;
@@ -186,7 +182,6 @@ export function renderMiniCalendarWeek(container: HTMLElement, weekStartDate: Da
 		if (continuous || options.boundedDates) button.disabled = current.getFullYear() < 1 || current.getFullYear() > 9999;
 		button.classList.toggle('is-weekend', current.getDay() === 0 || current.getDay() === 6);
 		button.classList.toggle('is-outside-month', !continuous && current.getMonth() !== parseDateKey(options.dateKey)?.getMonth());
-		button.classList.toggle('is-muted-month', continuous && isMutedMiniCalendarMonth(dateKey, options.today));
 		button.classList.toggle('is-anchor', dateKey === (options.selectedDate ?? options.dateKey));
 		button.classList.toggle('is-today', dateKey === options.today);
 		if (!button.disabled) options.decorateTaskCell?.(button);

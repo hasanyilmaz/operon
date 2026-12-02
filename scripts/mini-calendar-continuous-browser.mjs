@@ -125,7 +125,7 @@ try {
   }
 
   if (width === 320 && height === 480) {
-   // Today's month and the week at the viewport center use normal day colors.
+   // Only today's actual week, or the hovered week, uses normal day colors.
    const assertTone = (date, expectedColor) => page.locator(`[data-date-key="${date}"]`).evaluate((button, expected) => {
     const actual = getComputedStyle(button.firstElementChild).color;
     const week = getComputedStyle(document.querySelector('[data-week-date]')).color;
@@ -143,13 +143,28 @@ try {
    const muted = color => `color-mix(in srgb, ${faint} 75%, ${color})`;
    const weekend = `color-mix(in srgb, ${normal} 82%, ${accent})`;
    await assertTone('2026-12-30', muted(normal));
-   await assertTone('2027-01-04', normal);
-   await assertTone('2027-01-09', weekend);
+   await page.locator('#outside').hover();
+   await assertTone('2027-01-04', muted(normal));
+   await assertTone('2027-01-09', muted(weekend));
+   await assertTone('2027-01-12', normal);
+   await assertTone('2027-01-16', weekend);
+   if (!touch) {
+    await page.locator('[data-week-date="2026-12-28"]').hover();
+    await assertTone('2026-12-30', normal);
+    await assertTone('2027-01-02', weekend);
+    await assertTone('2027-01-12', muted(normal));
+    await page.locator('[data-date-key="2027-01-04"]').hover();
+    await assertTone('2026-12-30', muted(normal));
+    await assertTone('2027-01-09', weekend);
+    await page.locator('#outside').hover();
+    await assertTone('2027-01-12', normal);
+    await assertTone('2027-01-09', muted(weekend));
+   }
    await assertTone('2027-02-01', accent);
 
    await page.evaluate(() => view.navigate('2027-07-13')); await settle(page);
-   await assertTone('2027-07-13', normal);
-   await assertTone('2027-07-17', weekend);
+   await assertTone('2027-07-13', muted(normal));
+   await assertTone('2027-07-17', muted(weekend));
    await assertTone('2027-07-20', muted(normal));
    await assertTone('2027-07-24', muted(weekend));
    await assertTone('2027-07-01', accent);
@@ -188,7 +203,7 @@ try {
     await header.hover();
     assert.equal(await header.textContent(), original);
     await assertDisplayedDay('2027-07-13');
-    await assertTone('2027-07-13', normal);
+    await assertTone('2027-07-13', muted(normal));
     await assertTone('2027-07-20', muted(normal));
    }
    const weekHeight = (await state(page)).pitch;
@@ -201,23 +216,24 @@ try {
    assert.equal(scrolled.selected, '2027-07-13');
    await assertTone('2027-07-13', muted(normal));
    await assertTone('2027-07-17', muted(weekend));
-   await assertTone('2027-07-20', normal);
-   await assertTone('2027-07-24', weekend);
+   await assertTone('2027-07-20', muted(normal));
+   await assertTone('2027-07-24', muted(weekend));
 
    await page.evaluate(() => view.navigate('2027-08-01')); await settle(page);
-   await assertTone('2027-07-27', normal);
+   await assertTone('2027-07-27', muted(normal));
    await assertTone('2027-08-01', accent);
    await assertTone('2027-08-02', muted(normal));
 
    await page.evaluate(() => view.navigate('2028-01-12')); await settle(page);
    await assertTone('2028-01-04', muted(normal));
-   await assertTone('2028-01-12', normal);
+   await assertTone('2028-01-12', muted(normal));
 
    await page.evaluate(() => { view.navigate('2027-02-02'); view.selectDate('2027-01-13'); }); await settle(page);
    await assertTone('2027-02-09', muted(normal));
    const before = await state(page);
    await page.evaluate(() => { window.toneCell = document.querySelector('[data-date-key="2027-02-09"]'); now = new Date(2027, 1, 1, 12); view.render(); }); await settle(page);
-   await assertTone('2027-02-09', normal);
+   await assertTone('2027-02-09', muted(normal));
+   await assertTone('2027-02-02', normal);
    assert.equal(await page.evaluate(() => toneCell === document.querySelector('[data-date-key="2027-02-09"]')), true);
    assert.equal((await state(page)).top, before.top);
    assert.equal((await state(page)).selected, '2027-01-13');

@@ -1,5 +1,5 @@
 import { cleanupOperonHoverTooltips } from '../operon-hover-tooltip';
-import { isMutedMiniCalendarMonth, renderMiniCalendarWeek, type MiniCalendarOptions } from './mini-calendar';
+import { renderMiniCalendarWeek, type MiniCalendarOptions } from './mini-calendar';
 
 const DAY = 86400000;
 const WINDOW_WEEKS = 1024;
@@ -38,6 +38,7 @@ export class MiniCalendarScroller {
 	private pitch = 42;
 	private height = 0;
 	private drawnRange = '';
+	private highlightedWeek: HTMLElement | null = null;
 	private highlightedDay: HTMLButtonElement | null = null;
 	private referenceDate = '';
 	private hoverDate = '';
@@ -97,9 +98,9 @@ export class MiniCalendarScroller {
 			for (const button of Array.from(row.querySelectorAll<HTMLButtonElement>('[data-date-key]'))) {
 				button.classList.toggle('is-anchor', button.dataset.dateKey === (options.selectedDate ?? options.dateKey));
 				button.classList.toggle('is-today', button.dataset.dateKey === options.today);
-				button.classList.toggle('is-muted-month', isMutedMiniCalendarMonth(button.dataset.dateKey!, options.today));
 			}
 		}
+		this.updateHighlightedWeek();
 		this.updateReference();
 	}
 
@@ -173,20 +174,23 @@ export class MiniCalendarScroller {
 		this.onReference(this.referenceDate, date);
 	}
 
+	private updateHighlightedWeek(): void {
+		const todayIndex = Math.floor((miniCalendarDay(this.options.today) - this.firstWeek) / 7);
+		const row = this.hoverRow ?? this.rows.get(todayIndex) ?? null;
+		if (row === this.highlightedWeek) return;
+		this.highlightedWeek?.classList.remove('is-highlighted-week');
+		row?.classList.add('is-highlighted-week');
+		this.highlightedWeek = row;
+	}
+
 	private setHover(button: HTMLButtonElement | null): void {
 		const row = button?.closest<HTMLElement>('.operon-mini-calendar-week') ?? null;
 		const weekStart = row?.dataset.weekStart;
 		const date = button?.dataset.dateKey ?? (weekStart ? this.focusedDateInWeek(miniCalendarDay(weekStart)) : '');
 		if (this.hoverDate === date) return;
-		const center = this.rows.get(this.index());
-		const previous = this.hoverRow ?? center;
 		this.hoverDate = date;
 		this.hoverRow = row;
-		const next = this.hoverRow ?? center;
-		if (previous !== next) {
-			previous?.classList.remove('is-centered-week');
-			next?.classList.add('is-centered-week');
-		}
+		this.updateHighlightedWeek();
 		this.updateDisplayedDay();
 	}
 
@@ -249,7 +253,6 @@ export class MiniCalendarScroller {
 				this.rows.set(index, row);
 				this.resizeObserver?.observe(row);
 			}
-			row.classList.toggle('is-centered-week', this.hoverRow ? row === this.hoverRow : index === center);
 			// The canvas midpoint includes the viewport inset, so resizing moves retained rows through layout alone.
 			const offset = (index - this.windowStart - this.windowCount / 2) * this.pitch;
 			const position = `calc(50% ${offset < 0 ? '-' : '+'} ${Math.abs(offset)}px)`;
@@ -263,6 +266,7 @@ export class MiniCalendarScroller {
 			if (row !== before) this.canvas.insertBefore(row, before);
 			before = row.nextElementSibling;
 		}
+		this.updateHighlightedWeek();
 	}
 
 	dispose(): void {

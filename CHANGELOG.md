@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
-- **Mini Calendar** week numbers are 15% smaller and no longer underlined. In **Continuous weeks**, hover over a week number to highlight all seven days in its row.
+- **Mini Calendar** week numbers are 15% smaller and no longer underlined. In **Continuous weeks**, the current week is highlighted. Hover over a day or week number to highlight its week, even across month boundaries. Moving the pointer away restores the current week’s highlight without scrolling.
 
 ### Validation
 
