@@ -331,6 +331,11 @@ test('File Task empty removal uses the real compound writer and preserves commen
  assert.equal(result, source.replace('Up: # retain', '# retain'));
  const nativeSource = source.replace('Up: # retain', 'Blank: # retain');
  assert.equal(render.call(host, nativeSource, 'abc123', {}, { changes: [{ propertyName: 'Blank', expected: {present:true,value:null}, value:null, remove:true, preserveSource:true }] }, 'merge'), nativeSource.replace('Blank: # retain', '# retain'));
+ const autoSource = nativeSource.replace('Blank: # retain', 'AutoAmount: 2 # retain\nUnsafe: 9007199254740993');
+ const edit = { propertyName: 'AutoAmount', expected: { present: true, value: 2 }, value: 3, nativeType: 'number', preserveSource: true };
+ assert.equal(render.call(host, autoSource, 'abc123', {}, { changes: [edit] }, 'merge'), autoSource.replace('AutoAmount: 2', 'AutoAmount: 3'));
+ assert.equal(render.call(host, autoSource.replace('AutoAmount: 2', 'AutoAmount: 4'), 'abc123', {}, { changes: [edit] }, 'merge'), null);
+
 
  assert.equal(render.call(host, source.replace('Up: # retain', 'Up: external # retain'), 'abc123', {}, { changes: [change] }, 'merge'), null);
  const aliasSource = source.replace('Up: # retain', 'contexts: "[[week]]" # retain');

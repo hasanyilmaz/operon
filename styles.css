@@ -37188,16 +37188,9 @@ body .operon-task-editor:not(.operon-task-editor-mobile) button.operon-editor-tr
  display: none;
 }
 
-/* Automatic native properties stay protected; explain the missing type assignment. */
-body .operon-task-editor:not(.operon-task-editor-mobile) .is-automatic-property .operon-editor-desktop-property-icon,
-body .operon-task-editor:not(.operon-task-editor-mobile) button.operon-task-editor-workflow-action-button.is-automatic-property,
 body .operon-table-root .operon-table-header-icon.is-automatic-property {
  color: var(--text-error);
  opacity: 1;
-}
-body .operon-task-editor:not(.operon-task-editor-mobile) .is-automatic-property .operon-editor-desktop-property-name,
-body .operon-task-editor:not(.operon-task-editor-mobile) .is-automatic-property .operon-inline-compact-chip-label {
- color: var(--text-muted);
 }
 
 body .operon-task-editor:not(.operon-task-editor-mobile) button.operon-editor-desktop-property-label[aria-disabled="true"] {

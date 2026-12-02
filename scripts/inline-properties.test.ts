@@ -886,6 +886,36 @@ test('Automatic warnings distinguish explicit type and alias conflicts from unsu
  assert.equal(nativePropertyReadOnlyReason('client','text',declarations,[mapped],{}),'type-conflict');
  assert.equal(nativePropertyReadOnlyReason('Value','text',{},[mapped,{...mapped,canonicalKey:'other'}],{}),'type-conflict');
 });
+test('Task Editor resolves Auto properties in both task formats while Table retains explicit declarations', async () => {
+ const f = nativeTableFixture();
+ for (const name of Object.keys(f.declarations)) delete f.declarations[name];
+ f.contents.set('F.md', f.contents.get('F.md')!.replace('Extra: keep', 'Extra: keep\nEmpty: []\nUnsafe: 9007199254740993'));
+ f.contents.set('H.md', f.contents.get('H.md')!.replace('{{Client:: inline}}', '{{Client:: inline}} {{Conflicting:: value}} {{Amount:: 0}} {{Done:: false}} {{Day:: 2026-12-01}} {{Meeting:: 2026-12-01T09:30}}'));
+ const index = getNativePropertyIndex(f.app);
+ index.configure(f.settings);
+ await index.ensure(f.tasks);
+ const samples = { Values: 'list', Conflicting: 'type-conflict' };
+ const yaml = index.getTask(f.tasks[0], samples);
+ const inline = index.getTask(f.tasks[1], samples);
+ assert.equal(yaml.available, true);
+ assert.equal(inline.available, true);
+ for (const [name, type, value] of [
+  ['client', 'text', 'inline'], ['values', 'list', [3, '3', 'Ali', 'Ali']], ['amount', 'number', 0],
+  ['done', 'checkbox', false], ['day', 'date', '2026-12-01'], ['meeting', 'datetime', '2026-12-01T09:30'],
+ ] as const) {
+  const field = inline.properties.get(name);
+  assert.ok(field);
+  assert.equal(field.type, type);
+  assert.deepEqual(field.value, value);
+  assert.equal(field.reason, undefined);
+ }
+ assert.equal(yaml.properties.get('empty')?.type, 'list');
+ assert.equal(yaml.properties.get('empty')?.reason, undefined);
+ assert.equal(yaml.properties.get('unsafe')?.reason, 'unsupported');
+ assert.equal(inline.properties.get('conflicting')?.reason, 'type-conflict');
+ assert.equal(index.getTask(f.tasks[1]).properties.get('values')?.reason, 'automatic');
+ assert.equal(f.writes(), 0);
+});
 test('Automatic table warnings cover empty and populated file and inline cells, preserving source isolation',async()=>{
  const f=nativeTableFixture();delete f.declarations.Client;delete f.declarations.Values;delete f.declarations.Amount;delete f.declarations.Done;
  const base={...f.base,fields:['Client','Values','Amount','Done'].map(name=>({key:encodeTableFilePropertyColumnKey(name)!,propertyName:name,label:name,group:'fileProperty' as const,type:'text' as const,sourceType:'text' as const,icon:'text',readonly:false,aliases:[],sourceFileCount:1}))};

@@ -3,7 +3,7 @@ import type { IndexedTask, ParsedTask } from '../types/fields';
 import type { OperonSettings } from '../types/settings';
 import { readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches } from '../core/file-task-property-draft';
 import { readParsedInlinePropertyProjection, createInlinePropertyReadPlan, type InlinePropertyReadPlan, type InlinePropertySnapshot } from '../core/inline-property-source';
-import { nativeEditorPropertyTypes, nativePropertyReadOnlyReason, nativePropertyValueReadOnlyReason, type NativePropertyReadOnlyReason } from '../core/task-editor-native-properties';
+import { nativeEditorPropertyTypes, resolveEditorNativeProperty, nativePropertyReadOnlyReason, nativePropertyValueReadOnlyReason, type NativePropertyReadOnlyReason } from '../core/task-editor-native-properties';
 import { isWritableRawYamlPropertyName } from '../core/raw-yaml-property';
 import { resolveInlinePropertyDefinition, type InlinePropertyType } from '../core/inline-property-definitions';
 import { decodeVaultPropertyValue, getVaultPropertyDateError } from '../core/vault-property-codec';
@@ -422,14 +422,14 @@ export class NativePropertyIndex {
   if (property.state === 'missing') return [];
   return property.state === 'valid' && Array.isArray(property.value) ? property.value : null;
  }
- getTask(task: IndexedTask): NativeTaskProperties {
+ getTask(task: IndexedTask, editorSamples?: Readonly<Record<string, string>>): NativeTaskProperties {
   const source = this.sources.get(task.primary.filePath);
   const available = !!source?.raw && !source.error && this.registryState === 'ready'
    && (!this.known || this.matchesKnown(task)) && !this.duplicateIds.has(task.operonId)
    && source.stamp === this.stamp(task.primary.filePath) && !this.pending.has(task.primary.filePath)
    && (!this.indexedStamps.has(task.primary.filePath) || this.indexedStamps.get(task.primary.filePath) === source.stamp);
   const key = `${task.primary.format}:${task.operonId}:${available}`;
-  const cached = source?.rows.get(key);
+  const cached = editorSamples ? undefined : source?.rows.get(key);
   if (cached) return cached;
   const properties = new Map<string, NativePropertyRecord>();
   const raw = source?.raw;
@@ -439,8 +439,16 @@ export class NativePropertyIndex {
    if (parsed) {
     identity = true;
     const types: Record<string, InlinePropertyType> = {};
-    for (const field of parsed.fields) if (this.includes(field.sourceKey)) types[field.sourceKey] = this.typeFor(field.sourceKey) ?? 'text';
+    const editorReasons = new Map<string, NativePropertyReadOnlyReason | undefined>();
+    for (const field of parsed.fields) if (this.includes(field.sourceKey)) {
+     const name = field.sourceKey;
+     const resolved = editorSamples && resolveEditorNativeProperty(name, field.rawValue.trim(), this.declarations,
+      this.settings.keyMappings, this.types, this.settings.inlinePropertyDefinitions, editorSamples, true);
+     types[name] = resolved ? resolved.type : this.typeFor(name) ?? 'text';
+     if (resolved) editorReasons.set(name, resolved.reason);
+    }
     const projection = readParsedInlinePropertyProjection(parsed, types, this.settings.keyMappings, this.settings.inlinePropertyDefinitions, (name, type) => {
+     if (editorSamples) return createInlinePropertyReadPlan(name, type, this.settings.keyMappings, this.settings.inlinePropertyDefinitions);
      let plan = this.readPlans.get(name);
      if (!plan) { plan = createInlinePropertyReadPlan(name, type, this.settings.keyMappings, this.settings.inlinePropertyDefinitions); this.readPlans.set(name, plan); }
      return plan;
@@ -448,8 +456,8 @@ export class NativePropertyIndex {
     for (const property of projection.properties) {
      const value = property.state === 'valid' ? property.value : property.rawValue;
      properties.set(property.sourceName.toLowerCase(), { sourceName: property.sourceName, present: property.present, value,
-      type: this.typeFor(property.sourceName), inline: property,
-      reason: property.state === 'valid' ? this.reason(property.sourceName, value) : 'type-conflict' });
+      type: editorSamples ? property.type : this.typeFor(property.sourceName), inline: property,
+      reason: property.state === 'valid' ? editorSamples ? editorReasons.get(property.sourceName) : this.reason(property.sourceName, value) : 'type-conflict' });
     }
    }
   } else if (raw?.frontmatter && fileTaskPropertyIdentityMatches(raw.frontmatter, task.operonId, this.settings.keyMappings)) {
@@ -459,12 +467,16 @@ export class NativePropertyIndex {
    for (const name of raw.order) if (this.includes(name)) {
     const value = raw.frontmatter[name];
     const duplicate = this.aliasesFor(name).reduce((count, alias) => count + (names.get(alias) ?? 0), 0) > 1;
-    properties.set(name.toLowerCase(), { sourceName: name, present: true, value, type: this.typeFor(name), reason: duplicate ? 'type-conflict' : this.reason(name, value) });
+    const resolved = editorSamples ? resolveEditorNativeProperty(name, value, this.declarations,
+     this.settings.keyMappings, this.types, this.settings.inlinePropertyDefinitions, editorSamples)
+     : { type: this.typeFor(name), reason: this.reason(name, value) };
+    properties.set(name.toLowerCase(), { sourceName: name, present: true, value, ...resolved,
+     reason: duplicate ? 'type-conflict' : resolved.reason });
    }
   }
   this.counters.projections++;
   const result = { properties, available: available && identity, revision: `${source?.revision ?? this.revision}:${this.interpretationRevision}` };
-  source?.rows.set(key, result);
+  if (!editorSamples) source?.rows.set(key, result);
   return result;
  }
  typeFor(name: string): InlinePropertyType | undefined {

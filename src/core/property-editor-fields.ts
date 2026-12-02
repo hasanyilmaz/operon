@@ -1,10 +1,10 @@
 import type { App } from 'obsidian';
-import { inferObsidianPropertyType } from './property-type-registry';
 import { CANONICAL_KEYS, TASK_STATS_CANONICAL_KEYS } from '../types/keys';
 import { isRetiredKeyMapping, type KeyMapping } from '../types/settings';
 import { getManagedYamlAliases } from './yaml-fields';
 import { splitTaskListValue } from './task-field-patch';
-import { nativeEditorPropertyType as propertyType, nativeEditorPropertyTypes, nativePropertyReadOnlyReason, nativePropertyValueReadOnlyReason, type NativePropertyReadOnlyReason } from './task-editor-native-properties';
+import { hasUnsafePropertyNumber } from './raw-yaml-property';
+import { nativeEditorPropertyType as propertyType, nativeEditorPropertyTypes, inferEditorPropertyType, resolveEditorNativeProperty, nativePropertyReadOnlyReason, nativePropertyValueReadOnlyReason, type NativePropertyReadOnlyReason } from './task-editor-native-properties';
 import { resolveInlinePropertyDefinition, type InlinePropertyDefinitions, type InlinePropertyType } from './inline-property-definitions';
 import type { PropertyEditorDocument } from './property-editor-document';
 
@@ -43,8 +43,7 @@ export function resolvePropertyEditorField(
  const aliases = new Set([lower, ...(mapping ? getManagedYamlAliases(mapping.canonicalKey, [mapping]).map(alias => alias.toLowerCase()) : [])]);
  const declared = Object.entries(types).filter(([key]) => aliases.has(key.toLowerCase()));
  const declaredType = declared.length ? propertyType(declared[0][1]) : undefined;
- const ownType = inferObsidianPropertyType([document.frontmatter[name]]);
- const inferred = ownType === 'unknown' ? inferredTypes[name] ?? 'text' : ownType;
+ const inferred = inferEditorPropertyType(document.frontmatter[name]) ?? inferredTypes[name] ?? 'text';
  const type = mapping?.type ?? (builtinListNames.has(lower) ? 'list' : declaredType ?? (!declared.length ? propertyType(inferred) : undefined));
  let control: 'workflow' | 'native';
  try { control = editorPropertyControl(mapping, definitions); }
@@ -57,6 +56,7 @@ export function resolvePropertyEditorField(
  }
  if (matching.length > 1 || document.order.some(key => key !== name && aliases.has(key.toLowerCase()))
   || declared.some(([alias, raw], index) => propertyType(raw) !== type || declared.some(([other], otherIndex) => otherIndex !== index && alias.toLowerCase() === other.toLowerCase()))) return { ...field, reason: 'type-conflict' };
+ if (control === 'native' && !builtinListNames.has(lower)) return { ...field, ...resolveEditorNativeProperty(name, document.frontmatter[name], types, mappings, nativeEditorPropertyTypes(types, mappings, definitions), definitions, inferredTypes) };
  if (control === 'native') return { ...field, reason: nativePropertyReadOnlyReason(name, document.frontmatter[name], types, mappings, nativeEditorPropertyTypes(types, mappings, definitions)) };
  if (!type) return { ...field, reason: declared.length ? 'unsupported' : 'automatic' };
  const value = propertyEditorPickerValue(field, document.frontmatter[name]);
@@ -68,18 +68,21 @@ export function resolvePropertyEditorField(
  return { ...field, reason };
 }
 
-/** Reuse the table/native property inference for fields not yet present in this note. */
+/** Collect native type evidence for editor fields without a usable current value. */
 export function inferVaultPropertyEditorTypes(app: App): Record<string, string> {
- const samples = new Map<string, unknown[]>();
+ const samples = new Map<string, { name: string; types: Set<string> }>();
  for (const file of app.vault.getMarkdownFiles()) for (const [name, value] of Object.entries(app.metadataCache.getFileCache(file)?.frontmatter ?? {})) {
-  const values = samples.get(name) ?? []; values.push(value); samples.set(name, values);
+  const identity = name.toLowerCase();
+  const sample = samples.get(identity) ?? { name, types: new Set<string>() };
+  if (nativePropertyValueReadOnlyReason(value) || hasUnsafePropertyNumber(value)) sample.types.add('unsupported');
+  else {
+   const type = inferEditorPropertyType(value);
+   if (type) sample.types.add(type);
+  }
+  samples.set(identity, sample);
  }
- return Object.fromEntries([...samples].map(([name, values]) => {
-  const meaningful = values.filter(value => value !== null && value !== undefined && value !== '');
-  const editable = meaningful.filter(value => !nativePropertyValueReadOnlyReason(value));
-  const inferred = inferObsidianPropertyType(editable);
-  return [name, meaningful.length && !editable.length ? 'unsupported' : inferred === 'unknown' ? 'text' : inferred];
- }));
+ return Object.fromEntries([...samples.values()].map(({ name, types }) =>
+  [name, types.size > 1 ? 'type-conflict' : [...types][0] ?? 'text']));
 }
 
 /** One alias-aware pool for both editors. Eligibility is resolved separately from discovery. */

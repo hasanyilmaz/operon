@@ -1,6 +1,6 @@
 import { stringifyYaml } from 'obsidian';
 import { inspectOrderedYamlProperties, type OrderedYamlProperties, type YamlPropertyOffset } from './ordered-yaml-properties';
-import { isEmptyFilePropertyValue, rawYamlPropertyExpectationsEqual, readRawYamlPropertyExpectation, type RawYamlPropertyExpectation, type RawYamlPropertyValue } from './raw-yaml-property';
+import { hasUnsafePropertyNumber, isEmptyFilePropertyValue, rawYamlPropertyExpectationsEqual, readRawYamlPropertyExpectation, type RawYamlPropertyExpectation, type RawYamlPropertyValue } from './raw-yaml-property';
 import { getManagedYamlAliases } from './yaml-fields';
 import type { KeyMapping } from '../types/settings';
 
@@ -13,13 +13,6 @@ export interface PropertyEditorChange {
  expected: RawYamlPropertyExpectation;
  value: RawYamlPropertyValue;
  remove?: boolean;
-}
-
-// YAML numbers outside JS integer precision cannot support reliable conflict checks.
-function hasUnsafePropertyNumber(value: unknown): boolean {
- const unsafe = (item: unknown): boolean => typeof item === 'number'
-  && (!Number.isFinite(item) || Number.isInteger(item) && !Number.isSafeInteger(item));
- return Array.isArray(value) ? value.some(unsafe) : unsafe(value);
 }
 
 interface PropertyEditorSource {

@@ -835,7 +835,7 @@ try {
     usesMobileLayout:false, subtaskActionKind:'file', existingTask:{}, taskOperonId:'fixture1', fileBodyContext:{filePath:'A.md',format},
     timeTracker:{isTimerRunning:()=>false}, getCurrentOperonId:()=>null, onSetHideScrollbars:async()=>{}, onRequestDelete:async()=>false,
     getThemeColor:()=>null, bindTaskEditorTooltip(){}, syncWorkflowActionButtonState(){}, renderDesktopCoreProperty(){}, addDesktopCoreClear(){},
-    refreshDesktopPropertyRows(){}, getRenderableWorkflowPickerItems:()=>[{key:'contexts',visible:true},{key:'related',visible:true}],
+    refreshDesktopPropertyRows(){}, getRenderableWorkflowPickerItems:()=>[{key:'contexts',visible:true},{key:'related',visible:true},{key:'assignees',visible:true}],
     mountDesktopFileProperties(group){
      const fileRoot=group.createDiv('operon-editor-desktop-file-properties');
      const count = this.nativePropertyField('Count','number');
@@ -889,7 +889,7 @@ try {
    window.headerMappingsBefore=propertySettings.keyMappings;window.headerDefinitionsBefore=propertySettings.inlinePropertyDefinitions;window.headerIconsBefore=propertySettings.vaultPropertyIcons;
    propertySettings.keyMappings=[...propertySettings.keyMappings,{canonicalKey:'calorieTarget',visiblePropertyName:'Calorie Target',type:'number',icon:'target',isSystem:false}];
    propertySettings.inlinePropertyDefinitions={version:1,entries:[...(propertySettings.inlinePropertyDefinitions?.entries??[]),{sourceName:'Calorie Target',type:'number',encoding:'vault-v1'}]};
-   propertySettings.vaultPropertyIcons={...propertySettings.vaultPropertyIcons,calories:'flame'};
+   propertySettings.vaultPropertyIcons={...propertySettings.vaultPropertyIcons,calories:'flame',temperature:'compass'};
    propertySettings.taskEditorSections=S.changeTaskEditorLayout(propertySettings.taskEditorSections,propertySettings.keyMappings,{type:'add',id:'custom:health',name:'Health'});
    propertySettings.taskEditorSections=S.changeTaskEditorLayout(propertySettings.taskEditorSections,propertySettings.keyMappings,{type:'assign',field:{kind:'vault',name:'Calories'},section:'custom:health'});
    propertySettings.taskEditorSections=S.changeTaskEditorLayout(propertySettings.taskEditorSections,propertySettings.keyMappings,{type:'assign',field:{kind:'mapped',key:'calorieTarget'},section:'custom:health'});
@@ -897,8 +897,8 @@ try {
    const editor=layoutEditor,root=document.getElementById('task-sections-fixture');
    const index=S.getNativePropertyIndex(app);
    window.headerIndex=index;
-   window.headerIndexMethods=Object.fromEntries(['configure','isReady','ensure','getTypes','getNativeTypes','getTask'].map(key=>[key,index[key]]));
-   Object.assign(index,{configure(){},isReady:()=>true,ensure:async()=>{},getTypes:()=>({Calories:'number','Calorie Target':'number'}),getNativeTypes:()=>({Calories:'number','Calorie Target':'number'}),getTask:()=>({available:true,properties:new Map()})});
+   window.headerIndexMethods=Object.fromEntries(['configure','isReady','ensure','getTypes','getNativeTypes','getTask','usedPropertyNames','typesAvailable'].map(key=>[key,index[key]]));
+   Object.assign(index,{configure(){},isReady:()=>true,ensure:async()=>{},getTypes:()=>({Calories:'number','Calorie Target':'number'}),getNativeTypes:()=>({Calories:'number','Calorie Target':'number'}),usedPropertyNames:()=>new Set(['temperature']),typesAvailable:()=>true,getTask:()=>({available:true,properties:new Map()})});
    Object.assign(editor,{rootEl:root,shellEl:root,mainPanelEl:root,filePropertyRoot:root.createDiv(),filePropertyGeneration:0,
     filePropertyTypeResolver:{replaceTypes(){},resolve:()=>({tableType:'number'})},
     getCurrentIndexedTask:()=>({operonId:'fixture1',primary:{filePath:'A.md'}}),indexer:{hasDuplicateOperonIdConflict:()=>false,getAllTasks:()=>[]},
@@ -916,6 +916,18 @@ try {
    const vault=layoutEditor.filePropertyRows.get('Calories'),custom=layoutEditor.filePropertyRows.get('Calorie Target');
    return [vault.action.querySelector('[data-test-icon]')?.getAttribute('data-test-icon'),custom.action.querySelector('[data-test-icon]')?.getAttribute('data-test-icon'),custom.action.hidden,custom.row.hidden];
   },['flame','target',false,true],format+' absent vault and native custom headers use their configured icons');
+  await page.evaluate(()=>{
+   const editor=layoutEditor;
+   const add=editor.rootEl.createEl('button');
+   editor.openFilePropertyAddPicker(add);
+  });
+  const additional=page.locator('.operon-searchable-option-picker-panel');
+  assert.equal(await additional.count(),1);
+  assert.equal(await additional.getByRole('option',{name:'Calories',exact:true}).count(),0,format+' assigned vault field is omitted from Additional');
+  assert.equal(await additional.getByRole('option',{name:'Assignees',exact:true}).count(),0,format+' Activity field is omitted from Additional');
+  assert.equal(await additional.getByRole('option',{name:'temperature',exact:true}).locator('[data-test-set-icon]').getAttribute('data-test-set-icon'),'compass',format+' Auto property uses its assigned icon in Additional');
+  checks+=4;
+  await page.keyboard.press('Escape');
   await page.evaluate(()=>layoutEditor.filePropertyRows.get('Calories').action.click());
   await check(()=>typeof layoutEditor.closeFilePropertyPicker,'function',format+' absent header opens the existing native picker');
   await page.keyboard.press('Escape');
@@ -1180,14 +1192,21 @@ try {
  for(const kind of ['task','property']){
   await page.evaluate(kind=>freshStageEditor(kind),kind);
   await check(()=>[stageAction('Up').classList.contains('is-active'),stageAction('Up').getAttribute('aria-pressed'),stageAction('Flag').getAttribute('aria-pressed'),stageAction('Count').getAttribute('aria-pressed')],[true,'true','true','true'],kind+' headers treat Up, false and zero as populated');
-  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square',kind+' unchecked checkbox header uses its value glyph');
+  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square-dashed',kind+' unchecked checkbox header uses the property type icon');
   await page.evaluate(()=>stageRefresh());
-  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square',kind+' unrelated refresh preserves checkbox glyph');
+  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square-dashed',kind+' unrelated refresh preserves the property type icon');
   await page.evaluate(()=>{
    clearSettings.keyMappings=clearSettings.keyMappings.map(m=>m.canonicalKey==='contexts'?{...m,icon:'star'}:m);
+   clearSettings.vaultPropertyIcons={...clearSettings.vaultPropertyIcons,flag:'compass'};
    Subject.refreshMountedPropertyIcons(app);
   });
   await check(()=>stageAction('Up').querySelector('svg')?.getAttribute('data-test-icon'),'star',kind+' mapped icon refresh preserves its active state');
+  await check(()=>[stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),
+   stageSurface('Flag').row.querySelector('.operon-editor-desktop-property-icon svg')?.getAttribute('data-test-icon')],['compass','compass'],kind+' uses the assigned property icon in the header and row');
+  await page.evaluate(()=>{
+   const { flag: _flag, ...icons } = clearSettings.vaultPropertyIcons;
+   clearSettings.vaultPropertyIcons=icons;
+  });
   // Last-value removal and partial-list removal both retain a stable row focus.
   for(const name of ['Up','Mixed','Flag','Count']){
    await page.evaluate(name=>{stageSurface(name).row.setAttribute('data-stage-row','current');},name);

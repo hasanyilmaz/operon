@@ -125,6 +125,12 @@ export abstract class EditorPropertyFields {
 		button.setAttribute('aria-disabled', String(disabled || locked));
 	}
 
+	protected isPropertyAvailableOutsideAdditional(button: HTMLButtonElement | undefined): boolean {
+		if (!button || button.hidden || button.disabled || button.closest('.is-section-disabled')) return false;
+		const group = button.closest<HTMLElement>('.operon-editor-desktop-property-group');
+		return !!group && group.dataset.propertyGroup !== 'additional';
+	}
+
 	protected isListProperty(key: string): boolean {
 		return ['contexts', 'tags', 'links', 'assignees', 'subtasks', 'blocking', 'blockedBy', 'related', 'reminderDatetimes', 'reminderRules'].includes(key)
 			|| getCustomFieldMapping(this.settings.keyMappings, key)?.type === 'list'
@@ -2525,10 +2531,7 @@ export abstract class EditorPropertyFields {
 	protected refreshFilePropertyAction(name: string, button: HTMLButtonElement, entry: EditorFileProperty): void {
 		const editable = this.canEditFileProperty(entry);
 		this.syncPropertyActionState(button, !isEmptyFilePropertyValue(entry.value), !editable, !!entry.readOnlyReason);
-		button.toggleClass('is-automatic-property', entry.readOnlyReason === 'automatic');
-		bindPropertyIcon(button, () => entry.readOnlyReason === 'automatic' ? 'shield-alert'
-			: entry.field.type === 'checkbox' ? getCheckboxPropertyIcon(entry.value, this.resolveNativePropertyIcon(name, entry.field.type))
-				: this.resolveNativePropertyIcon(name, entry.field.type));
+		bindPropertyIcon(button, () => this.resolveNativePropertyIcon(name, entry.field.type));
 	}
 
 	protected refreshFilePropertyValue(name: string): void {
@@ -2544,12 +2547,9 @@ export abstract class EditorPropertyFields {
 		surface.row.querySelector<HTMLElement>('.operon-editor-desktop-property-icon')?.toggleClass('has-value', populated);
 		const editable = this.canEditFileProperty(entry);
 		const reason = this.filePropertyUnavailable ? 'unavailable' : !editable ? entry.readOnlyReason ?? 'type-conflict' : undefined;
-		const automatic = reason === 'automatic';
-		surface.row.toggleClass('is-automatic-property', automatic);
-		surface.action.toggleClass('is-automatic-property', automatic);
 		const propertyIcon = () => this.resolveNativePropertyIcon(name, entry.field.type);
 		const icon = surface.row.querySelector<HTMLElement>('.operon-editor-desktop-property-icon');
-		if (icon) bindPropertyIcon(icon, () => automatic ? 'shield-alert' : propertyIcon());
+		if (icon) bindPropertyIcon(icon, propertyIcon);
 		if (reason) bindPropertyReadOnlyWarning(surface.action, name, reason, () => this.getThemeColor());
 		else this.bindEditorHoverTooltip(surface.action, { content: name, taskColor: () => this.getThemeColor() });
 		const labelName = label?.querySelector<HTMLElement>('.operon-editor-desktop-property-name') ?? null;

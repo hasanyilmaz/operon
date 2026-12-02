@@ -88,6 +88,13 @@ export function isFilePropertyColumnKey(columnKey: string): boolean {
 	return decodeFilePropertyColumnKey(columnKey) !== null;
 }
 
+/** YAML numbers outside JS integer precision cannot support reliable conflict checks. */
+export function hasUnsafePropertyNumber(value: unknown): boolean {
+ const unsafe = (item: unknown): boolean => typeof item === 'number'
+  && (!Number.isFinite(item) || Number.isInteger(item) && !Number.isSafeInteger(item));
+ return Array.isArray(value) ? value.some(unsafe) : unsafe(value);
+}
+
 export function isSupportedRawYamlPropertyValue(value: unknown): value is RawYamlPropertyValue {
 	if (value === null) return true;
 	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return true;

@@ -18,10 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - For tasks stored in an **Excalidraw** drawing, **Open Source** opens that drawing in a new tab. When it contains one matching Operon task card, the view centers on the card at its original zoom.
 
+- Edit **Auto** properties in **Task Editor** and **Property Editor** with the matching picker for text, lists, numbers, checkboxes, dates, and datetimes. Both editors show the same property icon in search, the field row, and the section header.
+
+### Fixed
+
+- **Additional → Add Property** now omits fields that are already available in another active section of **Task Editor** or **Property Editor**.
+
 ### Validation
 
 - Passed 88 focused calendar tests and 24 desktop and touch browser scenarios covering Mini Calendar interactions and layout.
 - Passed 350 source-opening and Lightbox tests and the full local plugin checks.
+- Passed 528 browser checks for the editors and the full local plugin checks.
 
 ## [4.9.0] - 2026-11-26
 

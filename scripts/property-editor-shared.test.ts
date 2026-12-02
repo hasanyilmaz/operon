@@ -216,7 +216,8 @@ test('vault eligibility uses the same declared type and value checks in both edi
  for (const [type, value] of [['text','value'],['multitext',['02',2,'a; b']],['number',0],['checkbox',false],['date','2026-11-17'],['datetime','2026-11-17T12:30']] as const) {
   for (const types of ([{Value:type},{},{Value:'unsupported'},{Value:type,value:type}] as Record<string,string>[])) {
    const field = resolvePropertyEditorField('Value',document({Value:value}),[],types);
-   assert.equal(field.reason,nativePropertyReadOnlyReason('Value',value,types,[],nativeEditorPropertyTypes(types,[])),JSON.stringify([type,types]));
+   const expected = nativePropertyReadOnlyReason('Value',value,types,[],nativeEditorPropertyTypes(types,[]));
+   assert.equal(field.reason,expected === 'automatic' ? undefined : expected,JSON.stringify([type,types]));
   }
  }
 });
