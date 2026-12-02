@@ -63,7 +63,9 @@ export function setAccessibleLabelWithoutTooltip(
 	target.dataset.operonAccessibleLabelId = labelEl.id;
 
 	const normalizedLabel = label.trim();
-	labelEl.textContent = normalizedLabel;
+	if (labelEl.textContent !== normalizedLabel) {
+		labelEl.textContent = normalizedLabel;
+	}
 	if (normalizedLabel) {
 		target.setAttribute('aria-labelledby', labelEl.id);
 	} else {

@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.OPERON_TEST_PLAYWRIGHT || 'playwright');
 const bundle = await build({ stdin: { contents: `export * from './src/ui/lightbox-opening-perf'; export * from './src/ui/native-task-workspace'; export * from './src/ui/web-lightbox'; export * from './src/ui/lightbox'; export * from './src/core/lightbox-size'; export * from './src/ui/modal-backdrop'; export { Platform } from 'obsidian'; export { DEFAULT_SETTINGS } from './src/types/settings'; export { getNativePropertyIndex } from './src/indexer/native-property-index'; export { readPropertyEditorDocument, planPropertyEditorWrite } from './src/core/property-editor-document'; export { NativePropertyEditor } from './src/ui/native-property-editor';
  export { TaskEditorContent } from './src/ui/task-editor-content';
+ export { setAccessibleLabelWithoutTooltip } from './src/ui/accessibility-label';
  export { readYamlFields } from './src/core/yaml-fields';
  export { TaskWriter, tryPatchYamlTaskContent } from './src/core/task-writer';
  export { parseTaskLine } from './src/core/parser';
@@ -204,6 +205,29 @@ try {
   window.closeAll=async()=>{S.disposeWebLightboxes(app);await new Promise(resolve=>setTimeout(resolve,0));};
  });
  const check=async(fn,expected,message,arg)=>{if(process.env.OPERON_EDITOR_TEST_TRACE)console.log(message||checks);assert.deepEqual(await page.evaluate(fn,arg),expected,message ?? String(fn));checks++;};
+ await check(() => {
+  const button = document.body.createEl('button');
+  const setLabel = Subject.setAccessibleLabelWithoutTooltip;
+  const label = setLabel(button, 'Hide scrollbars');
+  const observer = new MutationObserver(() => {});
+  observer.observe(label, { childList: true });
+  try {
+   const reusedLabel = setLabel(button, '  Hide scrollbars  ');
+   const unchangedWrites = observer.takeRecords().length;
+   setLabel(button, 'Show scrollbars');
+   return {
+    reusedLabel: reusedLabel === label,
+    unchangedWrites,
+    changedWrites: observer.takeRecords().length,
+    text: label.textContent,
+    linked: button.getAttribute('aria-labelledby') === label.id,
+   };
+  } finally {
+   observer.disconnect();
+   button.remove();
+  }
+ }, { reusedLabel: true, unchangedWrites: 0, changedWrites: 1, text: 'Show scrollbars', linked: true },
+ 'accessible label updates only when its normalized text changes');
  const layout=async label=>{await page.waitForTimeout(60);await check(()=>controlLayoutErrors(),[],label);};
  const ready=()=>page.waitForFunction(()=>window.visibleShell()&&!visibleShell().classList.contains('is-workspace-loading'));
  await page.evaluate(()=>open()); await ready();
