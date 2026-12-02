@@ -1,5 +1,6 @@
 import { transferLightboxOpening, getLightboxOrigin } from './lightbox';
 import { Notice, Platform, TFile, type App } from 'obsidian';
+import { findExcalidrawTaskSourceFile, openExcalidrawTaskSource } from './excalidraw-task-source-opening';
 import { isTaskSourceOpenModifierClick } from './task-source-open-modifier';
 import { openLightboxTarget, resolveLightboxFile, type LightboxTarget } from './lightbox-opening';
 
@@ -35,17 +36,18 @@ export interface ChipOpeningContext {
  canActivate?: () => boolean;
  picker: (task: IndexedTask) => Pick<TaskFieldPickerDispatchOptions, 'onCommit'> & Partial<TaskFieldPickerDispatchOptions> | null;
 }
-export type ChipOpeningDecision = { kind: 'picker' } | { kind: 'missing' } | { kind: 'target'; target: LightboxTarget; sourceTask?: IndexedTask };
+export type ChipOpeningDecision = { kind: 'picker' } | { kind: 'missing' } | { kind: 'target'; target: LightboxTarget; sourceTask?: IndexedTask; isTaskSource?: boolean };
 
 /** Read fresh fields at activation; a removed list item cannot silently become its neighbour. */
 export function resolveChipOpening(entry: Pick<InlineTaskCompactChipEntry, 'key' | 'rawValue' | 'externalRawValue'>, context: ChipOpeningContext): ChipOpeningDecision {
  const task = context.getTask();
- if (!task || !isDesktopOpeningChip(entry.key, context.getSettings())) return { kind: 'missing' };
  const key = entry.key;
+ if (!task || (!isDesktopOpeningChip(key, context.getSettings())
+  && !(key === 'taskInfo.source' && findExcalidrawTaskSourceFile(context.app, task)))) return { kind: 'missing' };
  if (key === 'taskInfo.source' || key === 'parentTask') {
   const source = key === 'parentTask' ? context.getTaskById(task.fieldValues.parentTask?.trim() ?? '') : task;
   if (!source || !(context.app.vault.getAbstractFileByPath(source.primary.filePath) instanceof TFile)) return { kind: key === 'parentTask' ? 'picker' : 'missing' };
-  return { kind: 'target', sourceTask: source, target: { kind: 'local', operonId: source.operonId, linktext: source.primary.filePath, sourcePath: source.primary.filePath, line: source.primary.format === 'inline' ? source.primary.lineNumber : undefined } };
+  return { kind: 'target', sourceTask: source, isTaskSource: key === 'taskInfo.source', target: { kind: 'local', operonId: source.operonId, linktext: source.primary.filePath, sourcePath: source.primary.filePath, line: source.primary.format === 'inline' ? source.primary.lineNumber : undefined } };
  }
  const mapping = getCustomFieldMapping(context.getSettings().keyMappings, key);
  const isList = ['links', 'assignees', 'contexts', 'taskGallery'].includes(key) || mapping?.type === 'list';
@@ -136,10 +138,16 @@ export async function activateResolvedOpening(
     const source = decision.sourceTask;
     const file = context.app.vault.getAbstractFileByPath(source.primary.filePath);
     if (!(file instanceof TFile)) { new Notice('Link target not found.'); return; }
+    const isCurrent = (): boolean => {
+     const fresh = context.resolve();
+     return fresh.kind === 'target' && fresh.sourceTask?.operonId === source.operonId && fresh.sourceTask?.primary.filePath === file.path;
+    };
+    if (decision.isTaskSource && await openExcalidrawTaskSource(
+     context.app, chip, source, context.getSettings().keyMappings, isCurrent, context.canActivate,
+    )) return;
     const content = await context.app.vault.read(file);
     const match = findInlinePropertyTask(content, file.path, source.operonId, context.getSettings().keyMappings);
-    const fresh = context.resolve();
-    if (fresh.kind !== 'target' || fresh.sourceTask?.operonId !== source.operonId || fresh.sourceTask?.primary.filePath !== file.path) return;
+    if (!isCurrent()) return;
     if (!match) { if (context.missingSourceUsesPicker) context.onPicker?.(); else new Notice('Link target not found.'); return; }
     target.line = match.index;
     target.caretCh = resolveInlineTaskDescriptionCursorCh(match.parsed!);

@@ -16,9 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Mini Calendar** week numbers are 15% smaller and no longer underlined. In **Continuous weeks**, the current week is highlighted. Hover over a day or week number to highlight its week, even across month boundaries. Moving the pointer away restores the current week’s highlight without scrolling.
 
+- For tasks stored in an **Excalidraw** drawing, **Open Source** opens that drawing in a new tab. When it contains one matching Operon task card, the view centers on the card at its original zoom.
+
 ### Validation
 
 - Passed 88 focused calendar tests and 24 desktop and touch browser scenarios covering Mini Calendar interactions and layout.
+- Passed 350 source-opening and Lightbox tests and the full local plugin checks.
 
 ## [4.9.0] - 2026-11-26
 

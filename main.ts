@@ -54,6 +54,7 @@ import { TasksConversionRecoveryStore } from './src/storage/tasks-conversion-rec
 import { pauseExcalidrawTaskPresentation } from './src/ui/excalidraw-task-auto-height';
 import { splitTaskCreationText } from './src/ui/task-creation-text';
 import { ExcalidrawSourceError, rebaseExcalidrawTaskSource, withExcalidrawMarkdownSources, createExcalidrawMarkdownSource, insertExcalidrawInlineTask, readExcalidrawMarkdownSections, type InlineMarkdownSource } from './src/ui/excalidraw-markdown-source';
+import { openExcalidrawTaskSource } from './src/ui/excalidraw-task-source-opening';
 import { readExcalidrawTaskView, type ExcalidrawTaskView } from './src/ui/excalidraw-task-bridge';
 import { prepareDefaultInlineTemplateTask } from './src/core/default-inline-template';
 import { CreationTemplateSession } from './src/core/task-creation-template-session';
@@ -18447,10 +18448,14 @@ export default class OperonPlugin extends Plugin {
 	private async openTaskSourcePreview(operonId: string, anchor?: HTMLElement, event?: MouseEvent): Promise<void> {
 		const task = this.indexer.getTask(operonId);
 		if (!task) return;
-		if (!Platform.isDesktopApp) { this.navigateToTask(task); return; }
 		const document = getActiveDocument();
 		const focused = asHTMLElement(document.activeElement);
 		const target = anchor ?? (focused && focused !== document.body ? focused : getActiveLightboxShell(document) ?? document.body);
+		if (!Platform.isDesktopApp) {
+			if (!await openExcalidrawTaskSource(this.app, target, task, this.settings.keyMappings,
+				() => this.indexer.getTask(operonId)?.primary.filePath === task.primary.filePath)) this.navigateToTask(task);
+			return;
+		}
 		const openingContext = {
 			app: this.app, getSettings: () => this.settings,
 			getTask: () => this.indexer.getTask(operonId),
@@ -18535,6 +18540,10 @@ export default class OperonPlugin extends Plugin {
 		const file = this.app.vault.getAbstractFileByPath(task.primary.filePath);
 		if (!(file instanceof TFile)) return;
 		try {
+			const document = getActiveDocument();
+			const anchor = asHTMLElement(document.activeElement) ?? document.body;
+			if (await openExcalidrawTaskSource(this.app, anchor, task, this.settings.keyMappings,
+				() => this.indexer.getTask(taskId)?.primary.filePath === task.primary.filePath)) return;
 			const leaf = this.app.workspace.getLeaf('tab');
 			await leaf.openFile(file);
 			await this.app.workspace.revealLeaf(leaf);
