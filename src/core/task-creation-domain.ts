@@ -913,7 +913,9 @@ function prepareTask(
 	if (!fieldValues['status'] && defaults.status) fieldValues['status'] = defaults.status;
 	if (!fieldValues['priority'] && defaults.priority) fieldValues['priority'] = defaults.priority;
 	if (!fieldValues['taskIcon'] && defaults.taskIcon) fieldValues['taskIcon'] = defaults.taskIcon;
-	fieldValues['datetimeCreated'] = defaults.datetimeCreated ?? options.now;
+	// Resolve the template clock before the file writer and postflight share these fields.
+	const createdAt = defaults.datetimeCreated ?? options.now;
+	fieldValues['datetimeCreated'] = item.target.representation === 'file' && createdAt === '{{datetime}}' ? options.now : createdAt;
 	fieldValues['datetimeModified'] = options.now;
 	const repeatRule = parseRepeatRule(fieldValues['repeat']);
 	if (repeatRule && !fieldValues['repeatOccurrenceDate']) {

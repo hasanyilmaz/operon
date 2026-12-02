@@ -1,6 +1,11 @@
 import { MutationReceiptStoreErrorV1 } from '../../../src/agent-runtime/runtime/receipts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { App, TFile } from 'obsidian';
+import { resolveCoreTemplateVariables } from '../../../src/core/core-template-variables';
+import { commitPreparedTaskCreationPlan } from '../../../src/core/task-creation-domain';
+import { toLocalDatetime } from '../../../src/core/local-time';
+import { scanFileWithMappings } from '../../../src/indexer/file-scanner';
 
 import {
 	admitMutationResultV1,
@@ -724,6 +729,82 @@ test('preview seals one live-verified creation plan and apply replays by receipt
 	assert.equal(expired.status, 'failed');
 	assert.equal(expired.error?.code, 'plan-expired');
 });
+
+for (const template of [
+	{ name: 'creation placeholder', property: 'datetimeCreated', value: '{{datetime}}' },
+	{ name: 'paired timestamp placeholders', property: 'datetimeCreated', value: '{{datetime}}', modified: true },
+	{ name: 'quoted placeholder in a mapped property', property: 'Created', value: '"{{datetime}}"' },
+	{ name: 'historical creation time', property: 'datetimeCreated', value: '2020-02-29T14:23:12', expected: '2020-02-29T14:23:12' },
+	{ name: 'historical date without a time', property: 'datetimeCreated', value: '2020-02-29', expected: '2020-02-29T00:00:01' },
+]) {
+	test(`File Task first apply verifies ${template.name} and replay adds no writes`, async () => {
+		const previewTime = new Date(2026, 6, 24, 10, 0, 0);
+		const applyTime = new Date(2026, 6, 24, 10, 0, 45);
+		let clock = previewTime;
+		const settings = {
+			...DEFAULT_SETTINGS,
+			taskCreatorDefaultToFileTask: true,
+			taskCreatorDefaultFileTemplateId: 'file-template',
+			keyMappings: DEFAULT_SETTINGS.keyMappings.map(mapping => mapping.canonicalKey === 'datetimeCreated'
+				? { ...mapping, visiblePropertyName: template.property } : mapping),
+		};
+		const content = [
+			'---', `${template.property}: ${template.value}`,
+			...(template.modified ? ['datetimeModified: {{datetime}}'] : []), '---', '',
+		].join('\n');
+		const filePath = 'Tasks/Example.md';
+		let written: string | null = null;
+		let receipt: MutationReceiptV1 | null = null;
+		let writes = 0;
+		let indexedFields: Record<string, string> | undefined;
+		const gateway = new RuntimeMutationGatewayV1({
+			isReady: () => true, sampleContextRevision: () => revision,
+			prepareCreation: (requestId, spec, ids, at, refs, series) => prepareRuntimeTaskCreationV1(requestId, spec, {
+				settings: () => settings, listOperonIds: () => new Set(), listDependencyGraphTasks: () => [], getExistingTask: () => null,
+				readSource: async path => ({ filePath: path, content: written }), resolveConfiguredFilePath: async () => filePath,
+				readTemplate: async templateId => ({ templateId, revision: sha256HexV1(content), content }), creationFieldCatalog: () => [],
+				resolveCoreTemplateVariables, resolveConfiguredInlineTarget: async () => assert.fail('unexpected inline target'),
+				generateOperonId: () => 'abc1234', now: () => toLocalDatetime(clock),
+			}, ids, at ? toLocalDatetime(new Date(at)) : undefined, refs, series),
+			commitCreation: prepared => commitPreparedTaskCreationPlan(prepared.plan, {
+				commitSourceGroup: async group => {
+					writes++;
+					written = group.resultingContent;
+					return { status: 'committed', resultingRevision: sha256HexV1(written) };
+				},
+			}),
+			reindexAffectedSources: async () => {
+				assert.ok(written);
+				const file = { path: filePath, basename: 'Example', stat: { mtime: clock.getTime() } } as TFile;
+				const scan = await scanFileWithMappings({} as App, file, settings.keyMappings, written);
+				indexedFields = scan.yamlTask?.fieldValues;
+			},
+			settleAfterMutation: async () => undefined,
+			reconcileCreatedHierarchy: async () => ({ ok: true, resourceRevisions: [] }),
+			verifyCreatedTasks: async prepared => Object.entries(prepared.plan.tasks[0].fieldValues)
+				.every(([key, value]) => indexedFields?.[key] === value),
+			receiptStore: () => ({
+				health: async () => ({ healthy: true }), lookup: async () => receipt,
+				persist: async (value: MutationReceiptV1) => { receipt = value; },
+			} as unknown as IndexedDbMutationReceiptStoreV1),
+			vaultIdentityHash: async () => '9'.repeat(64), nowEpochMs: () => clock.getTime(), randomId: () => 'file-template-plan',
+		});
+		const preview = await gateway.preview({ ...request, spec: { operation: 'create', items: [
+			{ itemRef: 'file', description: 'Example', target: { mode: 'configured-default' }, fields: [] },
+		] } });
+		assert.ok(preview.ok, JSON.stringify(preview));
+		clock = applyTime;
+		const apply = { contractVersion: 1 as const, requestId: 'file-template-apply', kind: 'mutation-apply' as const,
+			plan: preview.plan, authorization: request.authorization, idempotencyKey: request.idempotencyKey, acknowledgements: [] };
+		const first = await gateway.apply(apply);
+		assert.equal(first.status, 'applied', JSON.stringify(first));
+		assert.equal(first.postflight?.status, 'verified');
+		assert.equal(indexedFields?.datetimeCreated, template.expected ?? toLocalDatetime(applyTime));
+		assert.equal(indexedFields?.datetimeModified, toLocalDatetime(applyTime));
+		assert.equal((await gateway.apply(apply)).status, 'already-applied');
+		assert.equal(writes, 1);
+	});
+}
 
 test('minute-precision creation is canonical through Gateway postflight and receipt replay', async () => {
 	const filePath = 'Datetime.md';
