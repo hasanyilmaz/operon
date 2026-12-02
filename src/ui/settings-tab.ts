@@ -1,3 +1,4 @@
+import { normalizeWeekStart } from '../core/calendar-row-week';
 import type { ReadingTaskRowCallbacks } from './reading-task-row';
 import { resolveCoreQuickSwitcherOpenBehavior, normalizeCoreQuickSwitcherOpenBehavior, DEFAULT_STATUS_DOCK_TIMER_DIAL_SIZE, STATUS_DOCK_TIMER_DIAL_SIZES, normalizeStatusDockTimerDialSize } from '../types/settings';
 import { normalizeStatusDockSections, STATUS_DOCK_AVAILABLE_SECTION_IDS, type StatusDockSection, type StatusDockSectionId } from '../types/status-dock-sections';
@@ -3670,7 +3671,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 				: this.settings.calendarDefaultPresetId ?? this.settings.calendarPresets[0]?.id ?? null;
 		}
 		if (key === 'calendarWeekStart') {
-			return text === 'sunday' ? 'sunday' : 'monday';
+			return normalizeWeekStart(text);
 		}
 		if (key === 'calendarInitialScrollMode') {
 			return text === 'fixedHour' ? 'fixedHour' : 'autoNow';
@@ -4224,6 +4225,7 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 			return {
 				monday: t('calendar', 'monday'),
 				sunday: t('calendar', 'sunday'),
+				saturday: t('taskEditor', 'repeatWeekdayLongSa'),
 			};
 		}
 		if (key === 'calendarInitialScrollMode') {

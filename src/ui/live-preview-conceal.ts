@@ -155,6 +155,7 @@ function getLivePreviewDirectChipManualDatePickerOptions(key: string, settings: 
 	return {
 		weekStart: settings.calendarWeekStart,
 		showWeekNumbers: settings.calendarSidebarShowWeekNumbers,
+		weeklyNoteFormat: settings.weeklyNoteFormat,
 	};
 }
 

@@ -1785,6 +1785,9 @@ function testSavedFilterQueryDigest(): void {
 		matchLogic: filter.matchLogic,
 		conditions: filter.conditions,
 	};
+	const weekDigests = (['monday', 'sunday', 'saturday'] as const).map(weekStart =>
+		savedFilterQueryDigestV1(filter, undefined, weekStart));
+	assert.equal(new Set(weekDigests).size, 3, 'prepared saved-filter queries distinguish each week-start preference');
 	assert.equal(savedFilterQueryDigestV1(filter, undefined), savedFilterQueryDigestV1(compact, undefined));
 	assert.notEqual(
 		savedFilterQueryDigestV1(filter, undefined),

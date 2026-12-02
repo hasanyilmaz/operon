@@ -9,7 +9,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
 const { chromium, webkit } = require(process.env.OPERON_TEST_PLAYWRIGHT || 'playwright');
 const bundle = await build({
- stdin: { contents: "export { MiniCalendarView } from './src/ui/calendar/mini-calendar-view'; export { cleanupTaskContextualHoverMenus } from './src/ui/contextual-hover-menu'; export { SidebarTaskRows } from './src/ui/sidebar-task-rows'; export { DEFAULT_SETTINGS } from './src/types/settings';", resolveDir: root },
+ stdin: { contents: "export { MiniCalendarView } from './src/ui/calendar/mini-calendar-view'; export { cleanupTaskContextualHoverMenus } from './src/ui/contextual-hover-menu'; export { SidebarTaskRows } from './src/ui/sidebar-task-rows'; export { DEFAULT_SETTINGS } from './src/types/settings'; export { renderOperonDayPicker } from './src/ui/field-pickers/day-picker';", resolveDir: root },
  bundle: true, write: false, format: 'iife', globalName: 'Subject', platform: 'browser', logLevel: 'silent',
  plugins: [{ name: 'obsidian-host', setup(builder) {
   builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'host', namespace: 'host' }));
@@ -345,6 +345,56 @@ try {
   const febWeek = page.locator('[data-week-date="2027-02-01"]'); await febWeek.focus(); await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(()=>opened.at(-1).dateKey),'2027-02-01');
   assert.equal(await page.evaluate(()=>opened.at(-1).kind),'weekly');
+  if (!touch && width === 320 && height === 480) {
+   await page.evaluate(() => {
+    settings.calendarWeekStart = 'saturday';
+    view.render();
+    view.navigate('2027-01-03');
+    for (const date of ['2027-01-01', '2027-01-02', '2027-01-08', '2027-01-09']) taskSource.move('sat-fixture-' + date, { dateDue: date });
+   });
+   await settle(page);
+   const row = page.locator('.operon-mini-calendar-week[data-week-start="2027-01-02"]');
+   const week = row.locator('[data-week-date="2027-01-04"]');
+   const weekdays = page.locator('.operon-calendar-sidebar-month-weekday');
+   const footer = page.locator('.operon-mini-task-footer');
+   const expected = ['2027-01-02','2027-01-03','2027-01-04','2027-01-05','2027-01-06','2027-01-07','2027-01-08'];
+   assert.deepEqual(await weekdays.allTextContents(), ['Sat','Sun','Mon','Tue','Wed','Thu','Fri']);
+   assert.deepEqual(await row.locator('[data-date-key]').evaluateAll(nodes => nodes.map(node => node.dataset.dateKey)), expected);
+   await week.hover();
+   assert.equal(await row.evaluate(el => el.classList.contains('is-highlighted-week')), true);
+   assert.equal(await footer.locator('.operon-mini-task-scope').innerText(), 'Week 1');
+   assert.equal(await footer.locator('b.is-overdue').innerText(), '2');
+   await week.click();
+   assert.deepEqual(await page.evaluate(() => [opened.at(-1).kind, opened.at(-1).dateKey]), ['weekly', '2027-01-04']);
+   await page.evaluate(() => { settings.miniCalendarCompact = true; view.render(); });
+   assert.deepEqual(await page.locator('#panel [data-date-key]').evaluateAll(nodes => nodes.map(node => node.dataset.dateKey)), expected);
+   await page.locator('.operon-calendar-sidebar-month-nav-button').last().click();
+   assert.equal(await page.locator('#panel [data-date-key]').first().getAttribute('data-date-key'), '2027-01-09');
+   await page.evaluate(() => {
+    settings.miniCalendarCompact = false;
+    settings.miniCalendarViewMode = 'month';
+    view.render();
+    view.navigate('2027-01-03');
+   });
+   assert.equal(await page.locator('#panel [data-date-key]').first().getAttribute('data-date-key'), '2026-12-26');
+   assert.equal(await page.locator('[data-week-date="2026-12-28"]').evaluate(el => el.firstChild.textContent), '53');
+   await page.evaluate(() => {
+    for (const date of ['2027-01-01', '2027-01-02', '2027-01-08', '2027-01-09']) taskSource.move('sat-fixture-' + date, null);
+    settings.miniCalendarViewMode = 'continuous';
+    settings.calendarWeekStart = 'sunday';
+    view.render();
+    const host = document.body.createDiv();
+    window.saturdayPicker = host;
+    Subject.renderOperonDayPicker(host, {
+     value: '2027-01-04', weekStart: 'saturday', showWeekNumbers: true, locale: 'en', weeklyNoteFormat: 'gggg-[W]ww',
+     clearLabel: 'Clear', todayLabel: 'Today', previousYearLabel: 'Previous year', nextYearLabel: 'Next year',
+     previousMonthLabel: 'Previous month', nextMonthLabel: 'Next month', onSelect() {},
+    });
+   });
+   assert.deepEqual(await page.evaluate(() => [...saturdayPicker.querySelectorAll('.operon-day-picker-weekday')].map(el => el.textContent)), ['Sat','Sun','Mon','Tue','Wed','Thu','Fri']);
+   assert.deepEqual(await page.evaluate(() => [...saturdayPicker.querySelectorAll('.operon-day-picker-weeknum')].slice(0, 2).map(el => el.textContent)), ['1', '2']);
+   await page.evaluate(() => saturdayPicker.remove());
+  }
   await page.evaluate(()=>{settings.calendarSidebarShowWeekNumbers=false;view.render();}); await settle(page);
   assert.equal(await page.locator('[data-week-date]').count(),0);
   // Full supported year range, leap years and DST dates remain valid and centered.

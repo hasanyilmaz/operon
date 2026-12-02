@@ -1,3 +1,4 @@
+import type { DayPickerWeekOptions } from './field-pickers/day-picker';
 import { App, Notice } from 'obsidian';
 import { EditorView } from '@codemirror/view';
 import { IndexedTask, ParsedTask } from '../types/fields';
@@ -192,13 +193,15 @@ function getManualDatePickerOptions(key: string, settings: OperonSettings): Manu
 	return {
 		weekStart: settings.calendarWeekStart,
 		showWeekNumbers: settings.calendarSidebarShowWeekNumbers,
+		weeklyNoteFormat: settings.weeklyNoteFormat,
 	};
 }
 
-function getRepeatDayPickerPopoverOptions(settings: OperonSettings): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } {
+function getRepeatDayPickerPopoverOptions(settings: OperonSettings): DayPickerWeekOptions {
 	return {
 		weekStart: settings.calendarWeekStart,
 		showWeekNumbers: settings.calendarSidebarShowWeekNumbers,
+		weeklyNoteFormat: settings.weeklyNoteFormat,
 	};
 }
 

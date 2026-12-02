@@ -1658,6 +1658,22 @@ test('Mini Calendar preference follows other view preferences in General backup 
  harness.storage.destroy();
 });
 
+test('General backup restores Saturday week start and Undo restores the previous selection', async () => {
+ const { storage, data } = await createHarness(canonicalPackage(clone(DEFAULT_SETTINGS)));
+ const source = clone((await storage.captureCommittedSettingsBackupSnapshot()).settings);
+ source.calendarWeekStart = 'saturday';
+ const { sourceJson, plan } = await createPlan(storage, source, ['general']);
+ const result = await storage.applySettingsBackupRestorePlanV1(applyInput(sourceJson, plan));
+ assert.ok(result.status === 'success' || result.status === 'success-with-migrations');
+ assert.equal(storage.getSettings().calendarWeekStart, 'saturday');
+ assert.equal(data.committed.settings.calendarWeekStart, 'saturday');
+ const token = result.receipt?.recovery.undoTokenId;
+ assert.ok(token && result.receipt);
+ assert.equal((await storage.undoSettingsBackupRestoreV1(token, result.receipt.receiptId)).status, 'success');
+ assert.equal(storage.getSettings().calendarWeekStart, 'monday');
+ storage.destroy();
+});
+
 test('vault icons round-trip in General, and undo restores the absence of a preference', async () => {
 	const harness = await createHarness(canonicalPackage(clone(DEFAULT_SETTINGS)));
 	const current = (await harness.storage.captureCommittedSettingsBackupSnapshot()).settings;

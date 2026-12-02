@@ -385,6 +385,7 @@ function showInlineDatePicker(anchor: HTMLElement, operonId: string, fieldKey: I
 		manualDatePicker: {
 			weekStart: settings.calendarWeekStart,
 			showWeekNumbers: settings.calendarSidebarShowWeekNumbers,
+			weeklyNoteFormat: settings.weeklyNoteFormat,
 		},
 		onSelect: value => cbs.updateField(operonId, fieldKey, value),
 		canRemove: !!currentValue,

@@ -2735,10 +2735,13 @@ function renderEmbedTableGanttTimeline(
 	}
 	if (measuredViewportWidth <= 0) instance.ganttSession.timelineViewportRestorePending = true;
 	const perfStartedAt = instance.scrollPerformance.beginTiming();
+	const weekNumbering = renderState.settings.calendarWeekStart === 'saturday'
+		? localWeekNumbering(renderState.settings.weeklyNoteFormat) : undefined;
 	const signature = JSON.stringify({
 		viewportWidth,
 		gantt: renderState.preset.gantt,
 		calendarWeekStart: renderState.settings.calendarWeekStart,
+		weekNumbering,
 	});
 	let restoredScrollLeft: number | null = null;
 	if (
@@ -2756,6 +2759,7 @@ function renderEmbedTableGanttTimeline(
 			items: renderState.items,
 			gantt: renderState.preset.gantt,
 			calendarWeekStart: renderState.settings.calendarWeekStart,
+			weekNumbering,
 			viewportWidth,
 			anchorDate: centerAnchorDate ?? instance.ganttSession.timelineAnchorDate,
 			modelCache: instance.ganttTaskModelCache,

@@ -44,12 +44,13 @@ export function getExcludedTablePickerTaskIds(key: string, task: IndexedTask, al
 
 export function getTableManualDatePickerOptions(
 	key: string,
-	settings: Pick<OperonSettings, 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'>,
+	settings: Pick<OperonSettings, 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'> & Partial<Pick<OperonSettings, 'weeklyNoteFormat'>>,
 ): ManualDatePickerOptions | undefined {
 	if (!TABLE_DIRECT_DATE_PICKER_KEYS.has(key)) return undefined;
 	return {
 		weekStart: settings.calendarWeekStart,
 		showWeekNumbers: settings.calendarSidebarShowWeekNumbers,
+		weeklyNoteFormat: settings.weeklyNoteFormat,
 	};
 }
 

@@ -1,3 +1,4 @@
+import { normalizeWeekStart, type WeekStart } from '../core/calendar-row-week';
 import { cloneKanbanAxesPayload, decodeKanbanAxes, projectKanbanLegacyAxes } from '../core/kanban-axis-model';
 import { normalizeLightboxSizes, type LightboxSizes } from '../core/lightbox-size';
 import { DEFAULT_FILENAME_RULE, normalizeFilenameRule, type FilenameRule, type FileTaskTitleChangeMode } from '../core/filename-rule';
@@ -1996,7 +1997,7 @@ export interface OperonSettings extends TaskCardSettings {
 	// Calendar
 	calendarPresets: CalendarPreset[];
 	calendarDefaultPresetId: string | null;
-	calendarWeekStart: 'monday' | 'sunday';
+	calendarWeekStart: WeekStart;
 	externalCalendars: ExternalCalendarSource[];
 	contextualMenuActionAllowlist: ContextualMenuActionId[];
 	contextualMenuActionOrder?: ContextualMenuActionId[];
@@ -4336,9 +4337,7 @@ export function migrateSettings(raw: unknown): OperonSettings {
 	out.mobileGlobalTaskFabHideInCalendar = src.mobileGlobalTaskFabHideInCalendar === true;
 	out.mobileGlobalTaskFabHideInKanban = src.mobileGlobalTaskFabHideInKanban === true;
 	out.mobileGlobalTaskFabPosition = normalizeMobileGlobalTaskFabPosition(src.mobileGlobalTaskFabPosition);
-	if (!['monday', 'sunday'].includes(out.calendarWeekStart)) {
-		out.calendarWeekStart = DEFAULT_SETTINGS.calendarWeekStart;
-	}
+	out.calendarWeekStart = normalizeWeekStart(out.calendarWeekStart);
 	if (!['above', 'below'].includes(out.newOccurrencePosition)) {
 		out.newOccurrencePosition = DEFAULT_SETTINGS.newOccurrencePosition;
 	}

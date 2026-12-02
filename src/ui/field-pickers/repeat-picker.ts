@@ -1,5 +1,5 @@
 import { createButton, createFloatingPanel, focusFloatingInput } from './common';
-import { normalizeOperonDateKey, type DayPickerWeekStart } from './day-picker';
+import { normalizeOperonDateKey, type DayPickerWeekOptions } from './day-picker';
 import { showOperonDayPickerPopover } from './day-picker-popover';
 import {
 	calculateRepeatCountFromEnd,
@@ -30,10 +30,7 @@ interface RepeatPickerSavePayload {
 	inlineCompletionMode: InlineRepeatCompletionMode;
 }
 
-export interface RepeatDayPickerPopoverOptions {
-	weekStart: DayPickerWeekStart;
-	showWeekNumbers: boolean;
-}
+export type RepeatDayPickerPopoverOptions = DayPickerWeekOptions;
 
 interface RepeatPickerOptions {
 	ruleOnly?: boolean;
@@ -412,6 +409,7 @@ export function showRepeatPicker(anchor: HTMLElement | DOMRect, options: RepeatP
 			value,
 			weekStart: dayPickerPopover.weekStart,
 			showWeekNumbers: dayPickerPopover.showWeekNumbers,
+			weeklyNoteFormat: dayPickerPopover.weeklyNoteFormat,
 			canClear,
 			floatingHost: panel,
 			onSelect,

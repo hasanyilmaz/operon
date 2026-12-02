@@ -1,3 +1,4 @@
+import type { DayPickerWeekOptions } from './field-pickers/day-picker';
 import { propertyReadOnlyWarningText } from './property-readonly-warning';
 import { bindPropertyIcon } from './property-icon-presentation';
 import { isWideEditorSourceViewport } from './editor-source-layout';
@@ -541,8 +542,8 @@ export class NativePropertyEditor extends EditorPropertyFields {
  protected async refreshDesktopFileProperties(): Promise<void> { this.render(); }
  protected getCompactTextSourcePath(): string { return this.options.file.path; }
  protected getWorkflowActionFocusTarget(key: string): HTMLButtonElement | undefined { return this.workflowActionButtons.get(key) ?? this.add; }
- protected getManualDatePickerOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } { return this.getRepeatDayPickerPopoverOptions(); }
- protected getRepeatDayPickerPopoverOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } { return { weekStart: this.settings.calendarWeekStart, showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers }; }
+ protected getManualDatePickerOptions(): DayPickerWeekOptions { return this.getRepeatDayPickerPopoverOptions(); }
+ protected getRepeatDayPickerPopoverOptions(): DayPickerWeekOptions { return { weekStart: this.settings.calendarWeekStart, showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers, weeklyNoteFormat: this.settings.weeklyNoteFormat }; }
  protected autoSizeCompactTextarea(textarea: HTMLTextAreaElement): void {
   const style = this.win.getComputedStyle(textarea);
   textarea.setCssProps({ height: '0px' });

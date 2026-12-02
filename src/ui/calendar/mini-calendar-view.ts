@@ -1,3 +1,4 @@
+import { type WeekStart } from '../../core/calendar-row-week';
 import { MiniCalendarCompactWeek, type MiniCalendarCompactControls } from './mini-calendar-compact';
 import { MiniCalendarTaskSummary } from './mini-calendar-task-summary';
 import type { MiniCalendarTaskSource } from './mini-calendar-task-counts';
@@ -63,7 +64,7 @@ export class MiniCalendarView extends ItemView {
 		private readonly clock: () => Date = () => new Date(),
 		openNote: (request: MiniCalendarNoteRequest) => Promise<void> = async () => {},
 		onNoteError: (error: unknown) => void = error => { console.error('Operon: Mini Calendar opening failed', error); },
-		private readonly resolveWeekStart?: (monday: string) => 'monday' | 'sunday',
+		private readonly resolveWeekStart?: (monday: string) => WeekStart,
 		private readonly taskSource?: MiniCalendarTaskSource,
 		private readonly compactControls?: MiniCalendarCompactControls) {
 		super(leaf);

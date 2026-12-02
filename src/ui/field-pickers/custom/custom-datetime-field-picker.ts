@@ -5,7 +5,7 @@ import type { CustomFieldPickerBaseOptions } from './common';
 
 export interface CustomDatetimeFieldPickerOptions extends CustomFieldPickerBaseOptions<'datetime'> {
 	app?: App;
-	settings: Pick<OperonSettings, 'timeFormat' | 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'>;
+	settings: Pick<OperonSettings, 'timeFormat' | 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'> & Partial<Pick<OperonSettings, 'weeklyNoteFormat'>>;
 	dateDisplayFormat?: DateDisplayFormat;
 	value?: string;
 	onCommit: (canonicalKey: string, value: string) => void;

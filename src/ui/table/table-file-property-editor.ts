@@ -89,7 +89,7 @@ export function openTableFilePropertyPicker(options: {
 	label: string;
 	cellValue: TableFilePropertyCellValue;
 	candidates: readonly string[];
-	settings: Pick<OperonSettings, 'timeFormat' | 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'> & Partial<Pick<OperonSettings, 'dateDisplayFormat'>>;
+	settings: Pick<OperonSettings, 'timeFormat' | 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'> & Partial<Pick<OperonSettings, 'dateDisplayFormat' | 'weeklyNoteFormat'>>;
 	sourcePath: string;
 	lifecycleOwner?: Node;
 	sessionKey?: string;
@@ -166,6 +166,7 @@ export function openTableFilePropertyPicker(options: {
 				dayPicker: {
 					weekStart: options.settings.calendarWeekStart,
 					showWeekNumbers: options.settings.calendarSidebarShowWeekNumbers,
+					weeklyNoteFormat: options.settings.weeklyNoteFormat,
 				},
 				value: normalizedValue,
 				onCommit: (_key, value) => options.onMutation({ kind: 'set', value }),

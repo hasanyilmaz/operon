@@ -2387,10 +2387,13 @@ export class OperonTableView extends FileView {
 		}
 		if (measuredViewportWidth <= 0) this.ganttSession.timelineViewportRestorePending = true;
 		const perfStartedAt = this.scrollPerformance.beginTiming();
+		const weekNumbering = renderState.settings.calendarWeekStart === 'saturday'
+			? localWeekNumbering(renderState.settings.weeklyNoteFormat) : undefined;
 		const signature = JSON.stringify({
 			viewportWidth,
 			gantt: renderState.preset.gantt,
 			calendarWeekStart: renderState.settings.calendarWeekStart,
+			weekNumbering,
 		});
 		let restoredScrollLeft: number | null = null;
 		if (
@@ -2408,6 +2411,7 @@ export class OperonTableView extends FileView {
 				items: renderState.items,
 				gantt: renderState.preset.gantt,
 				calendarWeekStart: renderState.settings.calendarWeekStart,
+				weekNumbering,
 				viewportWidth,
 				anchorDate: centerAnchorDate ?? this.ganttSession.timelineAnchorDate,
 				modelCache: this.ganttTaskModelCache,

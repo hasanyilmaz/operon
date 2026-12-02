@@ -1,3 +1,4 @@
+import { type WeekStart } from '../../core/calendar-row-week';
 import type { OperonIndexer } from '../../indexer/indexer';
 import { getTaskDisplayTitle } from '../../core/task-display-title';
 import { validUpcomingTimestamp } from '../../core/upcoming-task-query';
@@ -159,7 +160,7 @@ export class MiniCalendarTaskCounts {
 		return date === this.today ? this.applyElapsedStarts(counts, date) : counts;
 	}
 
-	week(date: string, start: 'sunday' | 'monday'): TaskCounts {
+	week(date: string, start: WeekStart): TaskCounts {
 		const first = miniCalendarWeekStart(miniCalendarDay(date), start);
 		const total = empty();
 		for (let i = 0; i < 7; i++) {

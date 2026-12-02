@@ -104,6 +104,7 @@ function getReadingDirectChipManualDatePickerOptions(key: string, settings: Oper
 	return {
 		weekStart: settings.calendarWeekStart,
 		showWeekNumbers: settings.calendarSidebarShowWeekNumbers,
+		weeklyNoteFormat: settings.weeklyNoteFormat,
 	};
 }
 

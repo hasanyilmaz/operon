@@ -1,3 +1,4 @@
+import type { DayPickerWeekOptions } from './field-pickers/day-picker';
 import { inferVaultPropertyEditorTypes, editorPropertyCandidateNames } from '../core/property-editor-fields';
 import { editorMappedProperties, type EditorMappedProperty } from '../core/file-task-property-draft';
 import { isWideEditorSourceViewport } from './editor-source-layout';
@@ -3663,18 +3664,20 @@ export class TaskEditorContent extends EditorPropertyFields {
 		refresh(expanded);
 	}
 
-	protected getManualDatePickerOptions(key: string): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } | undefined {
+	protected getManualDatePickerOptions(key: string): DayPickerWeekOptions | undefined {
 		if (!TASK_EDITOR_DAY_PICKER_DATE_KEYS.has(key)) return undefined;
 		return {
 			weekStart: this.settings.calendarWeekStart,
 			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
+			weeklyNoteFormat: this.settings.weeklyNoteFormat,
 		};
 	}
 
-	protected getRepeatDayPickerPopoverOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } {
+	protected getRepeatDayPickerPopoverOptions(): DayPickerWeekOptions {
 		return {
 			weekStart: this.settings.calendarWeekStart,
 			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
+			weeklyNoteFormat: this.settings.weeklyNoteFormat,
 		};
 	}
 

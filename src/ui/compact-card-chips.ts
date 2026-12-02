@@ -595,6 +595,7 @@ function getKanbanDirectChipManualDatePickerOptions(key: string, settings: Opero
 	return {
 		weekStart: settings.calendarWeekStart,
 		showWeekNumbers: settings.calendarSidebarShowWeekNumbers,
+		weeklyNoteFormat: settings.weeklyNoteFormat,
 	};
 }
 

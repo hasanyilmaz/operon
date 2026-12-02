@@ -384,6 +384,8 @@ test('relative week boundaries use the configured first day across dates, Happen
 	for (const [today, weekStart, start] of [
 		['2026-11-22', 'sunday', '2026-11-22'], ['2026-11-22', 'monday', '2026-11-16'],
 		['2027-01-01', 'sunday', '2026-12-27'], ['2027-01-01', 'monday', '2026-12-28'],
+		['2027-01-01', 'saturday', '2026-12-26'], ['2027-01-02', 'saturday', '2027-01-02'],
+		['2026-03-08', 'saturday', '2026-03-07'],
 		['2026-03-08', 'sunday', '2026-03-08'], ['2026-11-01', 'monday', '2026-10-26'],
 	]) {
 		for (const [operator, offset] of [['lastWeek', -7], ['thisWeek', 0], ['nextWeek', 7]]) {
@@ -407,15 +409,17 @@ test('numbered weeks follow the sidebar across New Year for dates, tracked sessi
 	const days = ['2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07',
 		'2027-01-08', '2027-01-09', '2027-01-10'];
 	const tasks = days.map(day => task(day, { dateScheduled: day, trackers: day + 'T10:00:00/' + day + 'T10:15:00' }));
-	for (const [weeklyNoteFormat, number] of [['GGGG-[W]WW', '1'], ['gggg-[W]ww', '2'], ['YYYY-MM-DD', '1']]) {
-		const settings = { ...DEFAULT_SETTINGS, calendarWeekStart: 'sunday', weeklyNoteFormat };
-		const weekNumbering = localWeekNumbering(weeklyNoteFormat);
-		for (const key of ['dateScheduled', 'happensOn', 'trackedOn']) {
-			const tree = group('all', cond(key, 'date', 'weekIs', number));
-			const visible = filterTasksOnly(filter(tree), tasks, undefined, null, { weekStart: 'sunday', weekNumbering });
-			assert.deepEqual(visible.map(t => t.operonId), days.slice(1, 8));
-			const result = plan(tasks, [rule('r', [add('tags', 'w')], tree)], { settings, weekNumbering, includePreviewTaskIds: true });
-			assert.deepEqual(result.rules[0].taskIds.changed, days.slice(1, 8));
+	for (const [weekStart, expected] of [['saturday', days.slice(0, 7)], ['sunday', days.slice(1, 8)]]) {
+		for (const [weeklyNoteFormat, number] of [['GGGG-[W]WW', '1'], ['gggg-[W]ww', '2'], ['YYYY-MM-DD', '1']]) {
+			const settings = { ...DEFAULT_SETTINGS, calendarWeekStart: weekStart, weeklyNoteFormat };
+			const weekNumbering = localWeekNumbering(weeklyNoteFormat);
+			for (const key of ['dateScheduled', 'happensOn', 'trackedOn']) {
+				const tree = group('all', cond(key, 'date', 'weekIs', number));
+				const visible = filterTasksOnly(filter(tree), tasks, undefined, null, { weekStart, weekNumbering });
+				assert.deepEqual(visible.map(t => t.operonId), expected);
+				const result = plan(tasks, [rule('r', [add('tags', 'w')], tree)], { settings, weekNumbering, includePreviewTaskIds: true });
+				assert.deepEqual(result.rules[0].taskIds.changed, expected);
+			}
 		}
 	}
 });
@@ -564,6 +568,8 @@ test('Filters, Runtime saved queries and automation scope and target select iden
 		for (const [operator, value, expected, weekStart = 'monday'] of [
 			['isToday', '', ['task0']], ['thisWeek', '', ['task0']], ['nextWeek', '', ['task1']],
 			['thisWeek', '', ['task0', 'task1'], 'sunday'], ['nextWeek', '', [], 'sunday'],
+			['thisWeek', '', ['task0', 'task1'], 'saturday'], ['nextWeek', '', [], 'saturday'],
+			['weekIs', '5', ['task0', 'task1'], 'saturday'],
 			['weekIs', '4', ['task0']], ['weekNot', '4', ['task1', 'task2']],
 			['weekIs', '5', ['task0', 'task1'], 'sunday'],
 			['thisMonth', '', ['task0']], ['nextMonth', '', ['task1', 'task2']], ['monthIs', '2', ['task1', 'task2']],

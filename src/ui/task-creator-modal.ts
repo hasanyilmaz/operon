@@ -1489,6 +1489,7 @@ export class TaskCreatorModal extends Modal {
 		return {
 			weekStart: this.options.settings.calendarWeekStart,
 			showWeekNumbers: this.options.settings.calendarSidebarShowWeekNumbers,
+			weeklyNoteFormat: this.options.settings.weeklyNoteFormat,
 		};
 	}
 

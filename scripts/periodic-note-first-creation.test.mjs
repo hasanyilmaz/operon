@@ -122,6 +122,41 @@ test('Sunday UI routing shares a week across Sunday, Monday and Thursday and acr
  const local=await f.h.resolveOrCreatePeriodicNoteResult('weekly','2026-12-27');
  assert.equal(local.file.path,'Weekly/'+moment('2026-12-28').format('gggg-[W]ww')+'.md');
 });
+test('Saturday UI opens one weekly note across Saturday–Friday and preserves typed Monday routing', async () => {
+ const f = setup('weekly', 'Templates/Note');
+ f.h.settings.calendarWeekStart = 'saturday';
+ for (const [date, anchor, title] of [
+  ['2026-12-26','2026-12-26','2026-W53'], ['2027-01-01','2026-12-26','2026-W53'],
+  ['2027-01-02','2027-01-02','2027-W01'], ['2027-01-03','2027-01-02','2027-W01'],
+  ['2027-01-04','2027-01-02','2027-W01'], ['2027-01-05','2027-01-02','2027-W01'],
+  ['2027-01-06','2027-01-02','2027-W01'], ['2027-01-07','2027-01-02','2027-W01'],
+  ['2027-01-08','2027-01-02','2027-W01'],
+ ]) {
+  const result = await f.h.resolveOrCreatePeriodicNoteResult('weekly', date);
+  assert.equal(result.file.path, 'Weekly/' + title + '.md');
+  assert.equal(result.dateKey, anchor);
+ }
+ assert.equal(f.events.filter(e => e[0] === 'create').length, 2);
+ const effective = await f.h.resolveEffectivePeriodicNoteConfig('weekly');
+ const runtime = await f.h.getPeriodicNoteService().getOrCreate({ kind: 'weekly', dateKey: '2027-01-02', config: effective.config });
+ assert.equal(runtime.path, 'Weekly/2026-W53.md');
+ assert.equal(runtime.dateKey, '2026-12-28');
+});
+
+test('Saturday date-named weeks reuse Monday files and register Saturday File Tasks by their row Monday', async () => {
+ const f = setup('weekly', 'Templates/Note');
+ Object.assign(f.h.settings, { calendarWeekStart: 'saturday', weeklyNoteFormat: 'YYYY-MM-DD' });
+ f.h.hasTemplatedFileTaskIdentity = () => true;
+ f.add('Weekly/2027-01-04.md', 'old Monday');
+ assert.equal((await f.h.resolveOrCreatePeriodicNoteResult('weekly', '2027-01-02')).file.path, 'Weekly/2027-01-04.md');
+ assert.equal(f.events.filter(e => e[0] === 'create').length, 0);
+ const next = await f.h.resolveOrCreatePeriodicNoteResult('weekly', '2027-01-15');
+ assert.equal(next.file.path, 'Weekly/2027-01-09.md');
+ const [, entry] = f.events.find(e => e[0] === 'register');
+ assert.equal(entry.anchorDateKey, '2027-01-11');
+ assert.equal(entry.lastKnownPath, next.file.path);
+});
+
 test('Thursday capture retains its own linked heading and Sunday file-task parent; service callers default to ISO Monday',async()=>{
  const f=setup('weekly','Templates/Note',false,true);
  f.h.settings.calendarWeekStart='sunday';

@@ -1,3 +1,4 @@
+import { daysSinceWeekStart, type WeekStart } from '../../core/calendar-row-week';
 import { cleanupOperonHoverTooltips } from '../operon-hover-tooltip';
 import { renderMiniCalendarWeek, type MiniCalendarOptions } from './mini-calendar';
 
@@ -18,9 +19,9 @@ export function miniCalendarDate(day: number): string {
 }
 export const MINI_CALENDAR_MIN_DAY = miniCalendarDay('0001-01-01');
 export const MINI_CALENDAR_MAX_DAY = miniCalendarDay('9999-12-31');
-export function miniCalendarWeekStart(day: number, start: 'monday' | 'sunday'): number {
+export function miniCalendarWeekStart(day: number, start: WeekStart): number {
 	const weekday = new Date(day * DAY).getUTCDay();
-	return day - (start === 'sunday' ? weekday : (weekday + 6) % 7);
+	return day - daysSinceWeekStart(weekday, start);
 }
 export interface MiniCalendarScrollPosition { week: number; fraction: number }
 

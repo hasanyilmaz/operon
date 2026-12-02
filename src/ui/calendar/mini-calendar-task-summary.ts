@@ -1,4 +1,4 @@
-import { calendarRowWeekNumber } from '../../core/calendar-row-week';
+import { calendarRowWeekNumber, weekMondayOffset } from '../../core/calendar-row-week';
 import { miniCalendarDate, miniCalendarDay, miniCalendarWeekStart } from './mini-calendar-scroll';
 import { getCurrentLang, t } from '../../core/i18n';
 import { TASK_DATE_TONE_OVERDUE_COLOR, TASK_DATE_TONE_TODAY_COLOR } from '../../core/task-date-tone';
@@ -119,9 +119,9 @@ export class MiniCalendarTaskSummary {
 		const target = this.pointer?.isConnected ? this.pointer : this.keyboard?.isConnected ? this.keyboard : null;
 		const dayDate = this.options.compact ? this.compactDay : target?.dataset.dateKey;
 		const weekStart = this.options.weekStart;
-		// Week buttons identify their row by its Monday, including in Sunday-first calendars.
+		// Week buttons identify their row by its Monday, regardless of the configured first day.
 		const weekDate = (this.options.compact ? undefined : target?.dataset.weekDate) ?? (dayDate ? undefined : miniCalendarDate(
-			miniCalendarWeekStart(miniCalendarDay(this.idleDate), weekStart) + (weekStart === 'sunday' ? 1 : 0),
+			miniCalendarWeekStart(miniCalendarDay(this.idleDate), weekStart) + weekMondayOffset(weekStart),
 		));
 		const values = weekDate ? this.counts.week(weekDate, weekStart) : this.counts.day(dayDate!);
 		const signature = [weekDate, dayDate, ...taskKinds.map(kind => values[kind])].join('/');

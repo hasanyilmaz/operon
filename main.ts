@@ -21962,17 +21962,18 @@ export default class OperonPlugin extends Plugin {
 	private uiPeriodicNoteRequest<T extends PeriodicNotePathConfig>(
 		kind: PeriodicNoteKind, dateKey: string, config: T,
 	): { kind: PeriodicNoteKind; dateKey: string; config: T & PeriodicNotePathConfig; existingOnly?: true } {
-		if (kind === 'weekly' && this.settings.calendarWeekStart === 'sunday') {
-			const sundayConfig = { ...config, weekStart: 'sunday' as const };
-			const path = resolvePeriodicNotePathFromDateKey(kind, dateKey, sundayConfig);
-			const monday = weeklyRowMonday(dateKey, 'sunday');
+		const weekStart = this.settings.calendarWeekStart;
+		if (kind === 'weekly' && weekStart && weekStart !== 'monday') {
+			const weekConfig = { ...config, weekStart };
+			const path = resolvePeriodicNotePathFromDateKey(kind, dateKey, weekConfig);
+			const monday = weeklyRowMonday(dateKey, weekStart);
 			if (path && monday && !this.app.vault.getAbstractFileByPath(path)) {
 				const legacy = resolvePeriodicNotePathFromDateKey(kind, monday, config);
 				if (legacy && legacy !== path && this.app.vault.getAbstractFileByPath(legacy) instanceof TFile) {
 					return { kind, dateKey: monday, config, existingOnly: true };
 				}
 			}
-			return { kind, dateKey, config: sundayConfig };
+			return { kind, dateKey, config: weekConfig };
 		}
 		return { kind, dateKey, config };
 	}
@@ -22071,9 +22072,9 @@ export default class OperonPlugin extends Plugin {
 				noticeShown: false,
 			};
 			// A template can create a File Task even when automatic parenting is off.
-			// Date-named Sunday containers need a durable identity for pipeline protection.
+			// Date-named non-Monday containers need a durable identity for pipeline protection.
 			const registerContainer = request.config.createAsOperonTask
-				|| (request.config.weekStart === 'sunday' && isValidOperonId(operonParentTaskId ?? ''));
+				|| (request.config.weekStart && request.config.weekStart !== 'monday' && isValidOperonId(operonParentTaskId ?? ''));
 			const createdSnapshot = registerContainer
 				? createPeriodicNoteCreatedFileSnapshot(result.path, result.operationOwnedContent)
 				: null;
@@ -22232,8 +22233,8 @@ export default class OperonPlugin extends Plugin {
 			) {
 				throw new Error('Periodic File Task indexing did not establish one exact container identity.');
 			}
-			// Registry identities use the ISO Monday even when the UI creates the note on Sunday.
-			const anchorDateKey = config.weekStart === 'sunday' ? weeklyRowMonday(dateKey, 'sunday') : dateKey;
+			// Registry identities use the Monday of the row when the UI selects a different start day.
+			const anchorDateKey = config.weekStart ? weeklyRowMonday(dateKey, config.weekStart) : dateKey;
 			if (!anchorDateKey) throw new Error('Invalid periodic note container date.');
 			const entry: PeriodicNoteContainerRegistryEntryV1 = {
 				operonId: indexed.operonId,

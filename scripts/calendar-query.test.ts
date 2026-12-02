@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { RepeatSeriesEntry, RepeatTemporalTemplate } from '../src/storage/repeat-series-store';
-import { queryCalendarItemsForVisibleDates } from '../src/systems/calendar-query';
+import { buildPresetCalendarDates, queryCalendarItemsForVisibleDates } from '../src/systems/calendar-query';
+import { calendarRowWeekNumber } from '../src/core/calendar-row-week';
 import type { CalendarItem } from '../src/types/calendar';
 import type { IndexedTask } from '../src/types/fields';
 import { parseRepeatRule } from '../src/core/repeat-rule';
@@ -28,6 +29,16 @@ import {
 import { buildCalendarHiddenTimeOptions } from '../src/ui/calendar/calendar-hidden-time-options';
 import { activateI18nLocale, installI18nLocale, resetI18nToEnglish, t } from '../src/core/i18n';
 import ptBrLocale from '../i18n/locales/pt-BR.json';
+
+const saturdayPreset = { rangeMode: 'calendarWeek', surfaceType: 'timeGrid', dayCount: 7, showWeekends: true, todayPosition: 1 } as const;
+const currentWeek = ['2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'];
+assert.deepEqual(buildPresetCalendarDates('2027-01-08', saturdayPreset, 'saturday'), currentWeek);
+assert.deepEqual(buildPresetCalendarDates('2027-01-02', { ...saturdayPreset, showWeekends: false }, 'saturday'), currentWeek.slice(2));
+assert.equal(calendarRowWeekNumber('2027-01-01', 'saturday'), 53);
+for (const date of currentWeek) {
+	assert.equal(calendarRowWeekNumber(date, 'saturday'), 1);
+	assert.equal(calendarRowWeekNumber(date, 'saturday', { firstDay: 0, januaryAnchor: 1 }), 2);
+}
 
 let assertions = 0;
 

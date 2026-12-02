@@ -1,4 +1,4 @@
-import type { WeekNumbering } from './calendar-row-week';
+import { daysSinceWeekStart, weekMondayOffset, type WeekNumbering, type WeekStart } from './calendar-row-week';
 import { moment } from 'obsidian';
 import { isSafeVaultRelativeMarkdownPath, isSafeVaultRelativePath } from './vault-path-safety';
 
@@ -16,7 +16,7 @@ export const DEFAULT_PERIODIC_NOTE_FORMATS: Readonly<Record<PeriodicNoteKind, st
 
 const ISO_DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/u;
 
-export type PeriodicWeekStart = 'monday' | 'sunday';
+export type PeriodicWeekStart = WeekStart;
 
 export interface PeriodicNotePathConfig {
 	weekStart?: PeriodicWeekStart;
@@ -38,7 +38,7 @@ type MomentDate = {
 	add: (days: number, unit: 'day') => MomentDate;
 	format: (format: string) => string;
 	isValid: () => boolean;
-	startOf: (unit: 'isoWeek') => MomentDate;
+	day: () => number;
 };
 
 type MomentParser = (input: string, format: string, strict: boolean) => MomentDate;
@@ -86,18 +86,15 @@ export function resolvePeriodicNoteAnchorDateKey(
 ): string | null {
 	const parsed = parseDateKey((dateKey ?? '').trim());
 	if (!parsed) return null;
-	if (kind === 'weekly' && weekStart === 'sunday') {
-		return parsed.add(1, 'day').startOf('isoWeek').add(-1, 'day').format(DEFAULT_DAILY_NOTE_FORMAT);
-	}
-	const anchor = kind === 'weekly' ? parsed.startOf('isoWeek') : parsed;
-	return anchor.format(DEFAULT_DAILY_NOTE_FORMAT);
+	if (kind === 'weekly') parsed.add(-daysSinceWeekStart(parsed.day(), weekStart), 'day');
+	return parsed.format(DEFAULT_DAILY_NOTE_FORMAT);
 }
 
 export function weeklyRowMonday(dateKey: string, weekStart: PeriodicWeekStart): string | null {
 	const parsed = parseDateKey(dateKey);
 	if (!parsed) return null;
-	if (weekStart === 'sunday') parsed.add(1, 'day');
-	return parsed.startOf('isoWeek').format(DEFAULT_DAILY_NOTE_FORMAT);
+	const offset = weekMondayOffset(weekStart) - daysSinceWeekStart(parsed.day(), weekStart);
+	return parsed.add(offset, 'day').format(DEFAULT_DAILY_NOTE_FORMAT);
 }
 
 export function formatPeriodicNoteTitleFromDateKey(
@@ -113,7 +110,7 @@ export function formatPeriodicNoteTitleFromDateKey(
 	const normalizedFormat = normalizePeriodicNoteFormat(kind, format);
 	if (!isValidPeriodicNoteFormat(kind, normalizedFormat)) return null;
 	// Week-number tokens describe the calendar row by its Monday, including at year boundaries.
-	const monday = kind === 'weekly' && weekStart === 'sunday' ? parsed.clone().add(1, 'day') : null;
+	const monday = kind === 'weekly' && weekStart !== 'monday' ? parsed.clone().add(weekMondayOffset(weekStart), 'day') : null;
 	const titleFormat = monday ? normalizedFormat.replace(/\[[^\]]*\]|\\?(?:G{4,5}|GG|g{4,5}|gg|WW|Wo|W|ww|wo|w)|\\./gu,
 		token => token.startsWith('[') || token.startsWith('\\') ? token : '[' + monday.format(token) + ']') : normalizedFormat;
 	const title = parsed.format(titleFormat);
