@@ -9,19 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### New
 
-- The sidebar Mini Calendar offers **Compact mode** to show one week and its open tasks in order of their earliest scheduled or due date. Hover over a day to keep its task list in view, or over the week number to see the whole week. Compact mode is off by default and can be enabled from the calendar header or Mini Calendar settings. Operon remembers your choice and keeps the header and summary bar in place.
+- The sidebar Mini Calendar offers **Compact mode**, showing one week and its open tasks in order of their earliest scheduled or due date. Hover over a day or week number to update the header, highlight, task list, and Info bar. The selection stays active after the pointer leaves the grid. Use the arrows to move between weeks and **Go to today** to select today’s date. Compact mode is off by default. Toggle it in the calendar header or Mini Calendar settings. Operon remembers your choice and keeps the header and Info bar in place when switching modes.
+- Choose which actions appear on Compact mode task rows under **Action Visibility by Surface → Calendar → Sidebar Mini Calendar**.
 - The **sidebar Mini Calendar** marks days and weeks with dots for overdue, today’s, and planned tasks. The **Info bar** shows totals for the focused week, including finished tasks in the default pipeline’s completion color. Hover over a day or week number to see its totals. The Info bar is on by default and can be hidden in Mini Calendar settings. Open tasks whose start time has passed today appear as **Late**.
 - Choose **Saturday** under **Core → General → Language & Formats → Week start** to plan Saturday–Friday weeks in calendars, date pickers, Gantt, weekly filters, and weekly notes.
 
 ### Improved
 
 - **Mini Calendar** week numbers are 15% smaller and no longer underlined. In **Continuous weeks**, the current week is highlighted at rest. Hover over a day to highlight its week, even across month boundaries. Leaving the grid restores the current week’s highlight without scrolling.
-- The **sidebar Mini Calendar** outlines today at rest and moves the outline to the hovered day or week number. Hover over a week number to show its label in the header. The header, Info bar, and highlight keep their preview while you move across gaps between cells.
+- In the full **sidebar Mini Calendar**, today is outlined at rest. Hover over a day or week number to move the outline. Hover over a week number to show its label in the header. The header, Info bar, and highlight keep their preview while you move across gaps between cells.
 - Set separate click behaviors for days and week numbers in the **sidebar Mini Calendar**. Both settings offer **Source File (New Tab)** to open the note directly in an Obsidian tab.
 
 - For tasks stored in an **Excalidraw** drawing, **Open Source** opens that drawing in a new tab. When it contains one matching Operon task card, the view centers on the card at its original zoom.
 
-- Edit **Auto** properties in **Task Editor** and **Property Editor** with the matching picker for text, lists, numbers, checkboxes, dates, and datetimes. Both editors show the same property icon in search, the field row, and the section header.
+- Edit **Auto** properties in **Task Editor** and **Property Editor** with the matching picker for text, lists, numbers, checkboxes, dates, and datetimes. Both editors use your assigned property icons in search, rows, and headers. By default, checkbox headers show whether the value is checked, unchecked, or empty.
 
 ### Fixed
 
