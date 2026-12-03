@@ -42,7 +42,7 @@ export class MiniCalendarScroller {
 	private highlightedWeek: HTMLElement | null = null;
 	private highlightedDay: HTMLButtonElement | null = null;
 	private referenceDate = '';
-	private hoverDate = '';
+	private hoverCell: HTMLButtonElement | null = null;
 	private hoverRow: HTMLElement | null = null;
 	private position: MiniCalendarScrollPosition;
 	private expectedScroll: number | null = null;
@@ -52,8 +52,8 @@ export class MiniCalendarScroller {
 	private disposed = false;
 
 	constructor(container: HTMLElement, private options: MiniCalendarOptions,
-		private readonly onReference: (date: string, displayDate: string) => void,
-		private readonly onUserScroll: () => void, position?: MiniCalendarScrollPosition) {
+		private readonly onReference: (date: string) => void,
+		private readonly onUserScroll: () => void, private readonly onHoverRemoved: () => void, position?: MiniCalendarScrollPosition) {
 		this.win = container.ownerDocument.defaultView!;
 		this.firstWeek = miniCalendarWeekStart(MINI_CALENDAR_MIN_DAY, options.weekStart);
 		this.totalWeeks = Math.floor((MINI_CALENDAR_MAX_DAY - this.firstWeek) / 7) + 1;
@@ -67,8 +67,6 @@ export class MiniCalendarScroller {
 		this.resizeObserver.observe(this.element);
 		const [row] = this.rows.values();
 		if (row) this.resizeObserver.observe(row);
-		this.element.addEventListener('pointerover', this.pointerOver);
-		this.element.addEventListener('pointerleave', this.clearHover);
 		this.element.addEventListener('scroll', this.onScroll, { passive: true });
 		this.element.addEventListener('pointerdown', this.pointerDown, { passive: true });
 		this.win.addEventListener('pointerup', this.pointerUp);
@@ -161,48 +159,40 @@ export class MiniCalendarScroller {
 		if (date === this.referenceDate) return;
 		this.referenceDate = date;
 		this.updateDisplayedDay();
+		this.onReference(date);
 	}
 
 	private updateDisplayedDay(): void {
-		const date = this.hoverDate || this.referenceDate;
+		const date = this.hoverCell ? this.hoverCell.dataset.dateKey : this.referenceDate;
 		const row = this.hoverRow ?? this.rows.get(this.index());
-		const button = row?.querySelector<HTMLButtonElement>(`button[data-date-key="${date}"]`) ?? null;
+		const button = date ? row?.querySelector<HTMLButtonElement>(`button[data-date-key="${date}"]`) ?? null : null;
 		if (button !== this.highlightedDay) {
 			this.highlightedDay?.classList.remove('is-displayed-day');
 			button?.classList.add('is-displayed-day');
 			this.highlightedDay = button;
 		}
-		this.onReference(this.referenceDate, date);
 	}
 
 	private updateHighlightedWeek(): void {
 		const todayIndex = Math.floor((miniCalendarDay(this.options.today) - this.firstWeek) / 7);
-		const row = this.hoverRow ?? this.rows.get(todayIndex) ?? null;
+		const row = this.hoverCell?.dataset.weekDate ? null : this.hoverRow ?? this.rows.get(todayIndex) ?? null;
 		if (row === this.highlightedWeek) return;
 		this.highlightedWeek?.classList.remove('is-highlighted-week');
 		row?.classList.add('is-highlighted-week');
 		this.highlightedWeek = row;
 	}
 
-	private setHover(button: HTMLButtonElement | null): void {
-		const row = button?.closest<HTMLElement>('.operon-mini-calendar-week') ?? null;
-		const weekStart = row?.dataset.weekStart;
-		const date = button?.dataset.dateKey ?? (weekStart ? this.focusedDateInWeek(miniCalendarDay(weekStart)) : '');
-		if (this.hoverDate === date) return;
-		this.hoverDate = date;
-		this.hoverRow = row;
+	preview(button: HTMLButtonElement | null): void {
+		if (this.hoverCell === button) return;
+		this.hoverCell = button;
+		this.hoverRow = button?.closest<HTMLElement>('.operon-mini-calendar-week') ?? null;
 		this.updateHighlightedWeek();
 		this.updateDisplayedDay();
 	}
 
-	private readonly pointerOver = (event: PointerEvent): void => {
-		const target = event.target as Element | null;
-		this.setHover(event.pointerType === 'mouse' ? target?.closest<HTMLButtonElement>('button:enabled') ?? null : null);
-	};
-	private readonly clearHover = (): void => this.setHover(null);
 	private readonly pointerDown = (): void => { this.pointerCount++; };
 	private readonly pointerUp = (): void => { this.pointerCount = Math.max(0, this.pointerCount - 1); this.scheduleSettle(); };
-	private readonly pointerReset = (): void => { this.pointerCount = 0; this.clearHover(); this.scheduleSettle(); };
+	private readonly pointerReset = (): void => { this.pointerCount = 0; this.scheduleSettle(); };
 	private scheduleSettle(): void {
 		if (this.settleTimer !== null) this.win.clearTimeout(this.settleTimer);
 		this.settleTimer = this.win.setTimeout(() => {
@@ -235,7 +225,7 @@ export class MiniCalendarScroller {
 			if (row.contains(active)) this.element.focus({ preventScroll: true });
 			cleanupOperonHoverTooltips(row);
 			this.resizeObserver?.unobserve(row);
-			if (row === this.hoverRow) this.clearHover();
+			if (row === this.hoverRow) this.onHoverRemoved();
 			row.remove();
 			this.rows.delete(index);
 		}
@@ -275,8 +265,6 @@ export class MiniCalendarScroller {
 		this.resizeObserver.disconnect();
 		if (this.frame !== null) this.win.cancelAnimationFrame(this.frame);
 		if (this.settleTimer !== null) this.win.clearTimeout(this.settleTimer);
-		this.element.removeEventListener('pointerover', this.pointerOver);
-		this.element.removeEventListener('pointerleave', this.clearHover);
 		this.element.removeEventListener('scroll', this.onScroll);
 		this.element.removeEventListener('pointerdown', this.pointerDown);
 		this.win.removeEventListener('pointerup', this.pointerUp);

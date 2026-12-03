@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
-- **Mini Calendar** week numbers are 15% smaller and no longer underlined. In **Continuous weeks**, the current week is highlighted. Hover over a day or week number to highlight its week, even across month boundaries. Moving the pointer away restores the current week’s highlight without scrolling.
+- **Mini Calendar** week numbers are 15% smaller and no longer underlined. In **Continuous weeks**, the current week is highlighted at rest. Hover over a day to highlight its week, even across month boundaries. Leaving the grid restores the current week’s highlight without scrolling.
+- The **sidebar Mini Calendar** outlines today at rest and moves the outline to the hovered day or week number. Hover over a week number to show its label in the header. The header, Info bar, and highlight keep their preview while you move across gaps between cells.
 
 - For tasks stored in an **Excalidraw** drawing, **Open Source** opens that drawing in a new tab. When it contains one matching Operon task card, the view centers on the card at its original zoom.
 

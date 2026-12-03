@@ -1,5 +1,5 @@
 import { assertCompactWeek, compactControls, assertTaskActivity, installTaskActivity } from './test-support/mini-calendar-task-activity.mjs';
-import { assertMiniCalendarGeometry } from './test-support/mini-calendar-geometry.mjs';
+import { assertMiniCalendarGeometry, moveThroughMiniCalendarGap } from './test-support/mini-calendar-geometry.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -149,18 +149,58 @@ try {
    await assertTone('2027-01-12', normal);
    await assertTone('2027-01-16', weekend);
    if (!touch) {
+    const today = page.locator('[data-date-key="2027-01-13"]');
+    const colors = el => {
+     const style = getComputedStyle(el);
+     return { border: style.borderTopColor, background: style.backgroundColor };
+    };
+    const todayAtRest = await today.evaluate(colors);
     await page.locator('[data-week-date="2026-12-28"]').hover();
-    await assertTone('2026-12-30', normal);
-    await assertTone('2027-01-02', weekend);
+    const idleCell = { border: 'rgba(0, 0, 0, 0)', background: 'rgba(0, 0, 0, 0)' };
+    assert.deepEqual(await today.evaluate(colors), idleCell, 'week hover clears the today accent');
+    await assertTone('2026-12-30', muted(normal));
+    await assertTone('2027-01-02', muted(weekend));
     await assertTone('2027-01-12', muted(normal));
-    await page.locator('[data-date-key="2027-01-04"]').hover();
+    const hoveredDay = page.locator('[data-date-key="2027-01-04"]');
+    await hoveredDay.hover();
+    assert.equal((await hoveredDay.evaluate(colors)).border, 'rgb(64, 160, 255)');
+    assert.deepEqual(await today.evaluate(colors), idleCell, 'day hover clears the today accent');
     await assertTone('2026-12-30', muted(normal));
     await assertTone('2027-01-09', weekend);
     await page.locator('#outside').hover();
+    assert.deepEqual(await today.evaluate(colors), todayAtRest, 'leaving the grid restores the today accent');
+    await page.keyboard.press('Tab');
+    const focused = page.locator('[data-date-key="2027-01-12"]');
+    await focused.focus();
+    assert.ok(await focused.evaluate(el => el.matches(':focus-visible')));
+    assert.equal((await focused.evaluate(colors)).border, 'rgb(64, 160, 255)');
+    await focused.blur();
+    await today.focus();
+    assert.ok(await today.evaluate(el => el.matches(':focus-visible')));
+    assert.equal(await today.evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
+    await page.locator('[data-week-date="2026-12-28"]').hover();
+    assert.deepEqual(await today.evaluate(colors), idleCell);
+    assert.equal(await today.evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
+    await page.locator('#outside').hover();
+    await today.blur();
+    assert.equal(await today.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
     await assertTone('2027-01-12', normal);
     await assertTone('2027-01-09', muted(weekend));
    }
    await assertTone('2027-02-01', accent);
+
+   if (!touch) {
+    await page.evaluate(() => view.navigate('2026-01-02')); await settle(page);
+    const header = page.locator('.operon-calendar-date-button');
+    const year = page.locator('.operon-calendar-year-button');
+    await page.locator('[data-week-date="2025-12-29"]').hover();
+    assert.equal(await header.evaluate(el => el.firstChild.textContent), 'Week 1');
+    assert.equal(await year.evaluate(el => el.firstChild.textContent), '2026');
+    const yearName = await year.evaluate(el => document.getElementById(el.getAttribute('aria-labelledby')).textContent);
+    assert.match(yearName, /Week 1, 2026$/);
+    await page.locator('#outside').hover();
+    assert.equal(await header.evaluate(el => el.firstChild.textContent), 'January 2');
+   }
 
    await page.evaluate(() => view.navigate('2027-07-13')); await settle(page);
    await assertTone('2027-07-13', muted(normal));
@@ -168,7 +208,7 @@ try {
    await assertTone('2027-07-20', muted(normal));
    await assertTone('2027-07-24', muted(weekend));
    await assertTone('2027-07-01', accent);
-   const assertDisplayedDay = async date => {
+   const assertDisplayedDay = async (date, hovered = false) => {
     const displayed = page.locator('.operon-mini-calendar-week .is-displayed-day');
     assert.equal(await displayed.count(), 1);
     assert.equal(await displayed.getAttribute('data-date-key'), date);
@@ -178,7 +218,8 @@ try {
      return Math.abs(parseFloat(getComputedStyle(label).fontSize) - parseFloat(getComputedStyle(cell).fontSize) * scale) < 0.01;
     }));
     assert.ok(sizesMatch, date);
-    assert.equal(await displayed.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(64, 160, 255)');
+    const expectedBorder = hovered ? 'rgb(64, 160, 255)' : 'rgba(0, 0, 0, 0)';
+    assert.equal(await displayed.evaluate(el => getComputedStyle(el).borderTopColor), expectedBorder);
    };
    await assertDisplayedDay('2027-07-13');
    if (!touch) {
@@ -186,20 +227,35 @@ try {
     const original = await header.textContent();
     await page.locator('[data-date-key="2027-07-20"]').hover();
     assert.match(await header.textContent(), /20/);
-    await assertDisplayedDay('2027-07-20');
-    assert.equal(await page.locator('[data-date-key="2027-07-13"]').evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(85, 85, 85)');
+    await assertDisplayedDay('2027-07-20', true);
+    assert.equal(await page.locator('[data-date-key="2027-07-13"]').evaluate(el => getComputedStyle(el).borderTopColor), 'rgba(0, 0, 0, 0)');
     await assertTone('2027-07-20', normal);
     await assertTone('2027-07-13', muted(normal));
     await page.locator('[data-date-key="2027-07-21"]').hover();
     assert.match(await header.textContent(), /21/);
-    await assertDisplayedDay('2027-07-21');
+    await assertDisplayedDay('2027-07-21', true);
     assert.equal((await state(page)).selected, '2027-07-13');
-    await page.locator('[data-week-date="2027-07-26"]').hover();
-    await assertDisplayedDay('2027-07-27');
-    assert.match(await header.textContent(), /27/);
-    await assertTone('2027-07-27', normal);
+    const earlierWeek = page.locator('[data-week-date="2027-07-19"]');
+    const hoveredWeek = page.locator('[data-week-date="2027-07-26"]');
+    await earlierWeek.hover();
+    assert.equal(await header.evaluate(el => el.firstChild.textContent), 'Week 29');
+    await moveThroughMiniCalendarGap(page, earlierWeek, hoveredWeek, true);
+    assert.equal(await header.evaluate(el => el.firstChild.textContent), 'Week 29');
+    assert.equal(await page.locator('.operon-mini-task-scope').innerText(), 'Week 29');
+    assert.equal(await earlierWeek.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(64, 160, 255)');
+    await hoveredWeek.hover();
+    assert.equal(await hoveredWeek.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(64, 160, 255)');
+    assert.equal(await page.locator('.operon-mini-calendar-week .is-displayed-day').count(), 0);
+    assert.equal(await header.evaluate(el => el.firstChild.textContent), 'Week 30');
+    assert.equal(await page.getByRole('button', {name: 'Week 30', exact: true}).count(), 1);
+    await assertTone('2027-07-27', muted(normal));
     await assertTone('2027-07-20', muted(normal));
     assert.equal((await state(page)).selected, '2027-07-13');
+    await page.locator('[data-date-key="2027-07-27"]').hover();
+    await assertDisplayedDay('2027-07-27', true);
+    assert.match(await header.innerText(), /27/);
+    await hoveredWeek.hover();
+    assert.equal(await header.evaluate(el => el.firstChild.textContent), 'Week 30');
     await header.hover();
     assert.equal(await header.textContent(), original);
     await assertDisplayedDay('2027-07-13');
@@ -361,7 +417,8 @@ try {
    assert.deepEqual(await weekdays.allTextContents(), ['Sat','Sun','Mon','Tue','Wed','Thu','Fri']);
    assert.deepEqual(await row.locator('[data-date-key]').evaluateAll(nodes => nodes.map(node => node.dataset.dateKey)), expected);
    await week.hover();
-   assert.equal(await row.evaluate(el => el.classList.contains('is-highlighted-week')), true);
+   assert.equal(await row.evaluate(el => el.classList.contains('is-highlighted-week')), false);
+   assert.equal(await page.locator('.operon-calendar-date-button').evaluate(el => el.firstChild.textContent), 'Week 1');
    assert.equal(await footer.locator('.operon-mini-task-scope').innerText(), 'Week 1');
    assert.equal(await footer.locator('b.is-overdue').innerText(), '2');
    await week.click();
@@ -402,6 +459,20 @@ try {
    await page.evaluate(date=>view.navigate(date),date);await settle(page);
    assert.equal((await state(page)).selected,date);assert.equal((await state(page)).reference,date);
    assert.equal(await page.locator(`[data-date-key="${date}"]`).count(),1);
+  }
+  if (!touch && width === 320 && height === 480) {
+   const header = page.locator('.operon-calendar-date-button');
+   await page.locator('#outside').hover();
+   const idle = await header.evaluate(el => el.firstChild.textContent);
+   const lastDay = page.locator('[data-date-key="9999-12-31"]');
+   const beforeLastDay = page.locator('[data-date-key="9999-12-30"]');
+   const disabled = lastDay.locator('..').locator('button:disabled').first();
+   await beforeLastDay.hover();
+   assert.notEqual(await header.evaluate(el => el.firstChild.textContent), idle);
+   await disabled.hover();
+   assert.equal(await header.evaluate(el => el.firstChild.textContent), idle);
+   assert.equal(await disabled.evaluate(el => getComputedStyle(el).borderTopColor), 'rgba(0, 0, 0, 0)');
+   assert.equal(await beforeLastDay.evaluate(el => getComputedStyle(el).borderTopColor), 'rgba(0, 0, 0, 0)');
   }
   await page.evaluate(()=>view.navigate('2027-01-13')); await settle(page);
   // Gesture cancellation is exercised independently of browser synthesis of compatibility clicks.

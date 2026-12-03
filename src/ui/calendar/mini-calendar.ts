@@ -46,7 +46,7 @@ export function shiftCalendarMonth(dateKey: string, delta: number, bounded = fal
 	return formatDateKey(target);
 }
 
-export function renderCalendarDateNavigation(container: HTMLElement, options: CalendarDateNavigationOptions): { update(dateKey: string): void } {
+export function renderCalendarDateNavigation(container: HTMLElement, options: CalendarDateNavigationOptions) {
 	const labels = calendarNavigationLabels(options.dateKey, options.dateDisplayFormat, options.locale);
 	const group = container.createDiv('operon-calendar-date-navigation');
 	group.classList.toggle('is-year-first', labels.yearFirst);
@@ -63,13 +63,14 @@ export function renderCalendarDateNavigation(container: HTMLElement, options: Ca
 		event.stopPropagation();
 		options.onChooseMonth(year);
 	});
-	return { update(dateKey) {
+	return { update(dateKey: string, week?: { label: string; year: string }) {
 		const next = calendarNavigationLabels(dateKey, options.dateDisplayFormat, options.locale);
-		year.textContent = next.year;
-		date.textContent = next.date;
-		setAccessibleLabelWithoutTooltip(year, `${t('buttons', 'choose')}: ${next.full}`);
-		setAccessibleLabelWithoutTooltip(date, next.full);
-		bindOperonHoverTooltip(year, { content: next.full, taskColor: null });
+		year.textContent = week?.year ?? next.year;
+		date.textContent = week?.label ?? next.date;
+		const yearDescription = week ? week.label + ', ' + week.year : next.full;
+		setAccessibleLabelWithoutTooltip(year, `${t('buttons', 'choose')}: ${yearDescription}`);
+		setAccessibleLabelWithoutTooltip(date, week?.label ?? next.full);
+		bindOperonHoverTooltip(year, { content: yearDescription, taskColor: null });
 	} };
 }
 
@@ -77,7 +78,7 @@ export function renderMiniCalendar(container: HTMLElement, options: MiniCalendar
 	renderMiniCalendarMonth(container.createDiv('operon-calendar-sidebar-month'), options);
 }
 
-export function renderMiniCalendarMonth(container: HTMLElement, options: MiniCalendarOptions): void {
+export function renderMiniCalendarMonth(container: HTMLElement, options: MiniCalendarOptions) {
 	const anchorDate = options.dateKey;
 	const anchorDateObject = parseDateKey(anchorDate) ?? parseDateKey(options.today);
 	if (!anchorDateObject) return;
@@ -85,7 +86,7 @@ export function renderMiniCalendarMonth(container: HTMLElement, options: MiniCal
 		const [year, month, day] = anchorDate.split('-').map(Number);
 		anchorDateObject.setFullYear(year, month - 1, day);
 	}
-	renderMiniCalendarHeader(container, options);
+	const navigation = renderMiniCalendarHeader(container, options);
 	const showWeekNumbers = options.showWeekNumbers;
 	const grid = container.createDiv('operon-calendar-sidebar-month-grid');
 	grid.classList.toggle('has-week-numbers', showWeekNumbers);
@@ -101,9 +102,10 @@ export function renderMiniCalendarMonth(container: HTMLElement, options: MiniCal
 		weekStartDate.setDate(gridStart.getDate() + weekIndex * 7);
 		renderMiniCalendarWeek(grid, weekStartDate, options);
 	}
+	return navigation;
 }
 
-export function renderMiniCalendarHeader(container: HTMLElement, options: MiniCalendarOptions): { update(dateKey: string): void } {
+export function renderMiniCalendarHeader(container: HTMLElement, options: MiniCalendarOptions) {
 	const navRow = container.createDiv('operon-calendar-sidebar-month-nav');
 	const previous = options.compact ? t('calendar', 'previousWeek') : t('calendar', 'previousMonth');
 	const next = options.compact ? t('calendar', 'nextWeek') : t('calendar', 'nextMonth');

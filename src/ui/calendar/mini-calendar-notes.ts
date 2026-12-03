@@ -3,7 +3,7 @@ import { moment } from 'obsidian';
 import { t } from '../../core/i18n';
 import { localWeekNumbering, formatPeriodicNoteTitleFromDateKey, normalizePeriodicNoteFormat, type PeriodicNoteKind } from '../../core/periodic-note-path';
 
-export function miniCalendarWeek(monday: string, format: string, weekStart: WeekStart = 'monday', resolveWeekStart?: (monday: string) => WeekStart): { label: string; description: string } {
+export function miniCalendarWeek(monday: string, format: string, weekStart: WeekStart = 'monday', resolveWeekStart?: (monday: string) => WeekStart): { label: string; year: string; description: string } {
 	const normalized = normalizePeriodicNoteFormat('weekly', format);
 	const local = localWeekNumbering(normalized);
 	const parse = moment as unknown as (value: string, format: string, strict: boolean) => { format: (pattern: string) => string };
@@ -15,7 +15,11 @@ export function miniCalendarWeek(monday: string, format: string, weekStart: Week
 		const configuredTitle = formatPeriodicNoteTitleFromDateKey('weekly', monday, normalized, weekStart) ?? monday;
 		if (configuredTitle !== mondayTitle && resolveWeekStart?.(monday) !== 'monday') title = configuredTitle;
 	}
-	return { label, description: t('calendar', 'miniCalendarOpenWeek', { week: date.format(local ? 'gggg-[W]ww' : 'GGGG-[W]WW'), title }) };
+	return { label, year: date.format(local ? 'gggg' : 'GGGG'), description: t('calendar', 'miniCalendarOpenWeek', { week: date.format(local ? 'gggg-[W]ww' : 'GGGG-[W]WW'), title }) };
+}
+
+export function miniCalendarWeekLabel(number: string | number): string {
+	return t('taskEditor', 'repeatFreqWeek') + ' ' + number;
 }
 
 export interface MiniCalendarNoteRequest {

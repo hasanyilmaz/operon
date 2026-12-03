@@ -4,7 +4,7 @@ import { MiniCalendarTaskSummary } from './mini-calendar-task-summary';
 import type { MiniCalendarTaskSource } from './mini-calendar-task-counts';
 import { bindMiniCalendarInput } from './mini-calendar-input';
 import { MiniCalendarScroller, miniCalendarDay, miniCalendarDate, miniCalendarWeekStart } from './mini-calendar-scroll';
-import { miniCalendarWeek, MiniCalendarNoteOpener, type MiniCalendarNoteRequest } from './mini-calendar-notes';
+import { miniCalendarWeek, miniCalendarWeekLabel, MiniCalendarNoteOpener, type MiniCalendarNoteRequest } from './mini-calendar-notes';
 import { ItemView, type Workspace, type WorkspaceLeaf } from 'obsidian';
 import { t } from '../../core/i18n';
 import { toLocalDate } from '../../core/local-time';
@@ -48,7 +48,8 @@ export class MiniCalendarView extends ItemView {
 	private anchorDate = '';
 	private navigationDate = '';
 	private scroller: MiniCalendarScroller | null = null;
-	private dateNavigation: { update(date: string): void } | null = null;
+	private dateNavigation: ReturnType<typeof renderMiniCalendarHeader> | null = null;
+	private hoveredCell: HTMLButtonElement | null = null;
 	private input: ReturnType<typeof bindMiniCalendarInput> | null = null;
 	private signature: string | null = null;
 	private closed = true;
@@ -135,7 +136,7 @@ export class MiniCalendarView extends ItemView {
 				if (target.length === 10 && target >= '0001-01-01' && target <= '9999-12-31') this.navigate(target);
 			},
 			onSelectDate: date => { if (!compact) this.selectDate(date); this.noteOpener.request('daily', date, this.contentEl); },
-			weekNote: { describe: monday => miniCalendarWeek(monday, this.getSettings().weeklyNoteFormat, settings.calendarWeekStart, this.resolveWeekStart),
+			weekNote: { describe: monday => this.describeWeek(monday),
 				select: monday => this.noteOpener.request('weekly', monday, this.contentEl) },
 			onChooseMonth: anchor => this.openMonthPicker(anchor),
 		};
@@ -165,6 +166,8 @@ export class MiniCalendarView extends ItemView {
 		this.scroller = null;
 		this.closePicker();
 		cleanupOperonHoverTooltips(root);
+		this.dateNavigation = null;
+		this.previewCell(null);
 		root.empty();
 		root.classList.toggle('is-continuous', continuous);
 		root.classList.toggle('is-compact', compact);
@@ -177,14 +180,13 @@ export class MiniCalendarView extends ItemView {
 		} else if (continuous) {
 			this.dateNavigation = renderMiniCalendarHeader(root, options);
 			const position = oldPosition ? { ...oldPosition, week: miniCalendarWeekStart(miniCalendarDay(this.navigationDate), settings.calendarWeekStart) } : undefined;
-			this.scroller = new MiniCalendarScroller(root, options, (date, displayDate) => {
+			this.scroller = new MiniCalendarScroller(root, options, date => {
 				this.navigationDate = date;
-				this.dateNavigation?.update(displayDate);
+				this.updateDateNavigation();
 				this.taskSummary?.reference(date);
-			}, () => this.input?.scrolled(), position);
+			}, () => this.input?.scrolled(), this.clearPreview, position);
 		} else {
-			this.dateNavigation = null;
-			renderMiniCalendarMonth(root, options);
+			this.dateNavigation = renderMiniCalendarMonth(root, options) ?? null;
 		}
 		this.taskSummary?.mount(this.navigationDate);
 		const nextControls = Array.from(root.querySelectorAll<HTMLButtonElement>('button'));
@@ -199,6 +201,52 @@ export class MiniCalendarView extends ItemView {
 			target.focus({ preventScroll: true });
 		}
 	}
+
+	private describeWeek(monday: string): ReturnType<typeof miniCalendarWeek> {
+		const settings = this.getSettings();
+		return miniCalendarWeek(monday, settings.weeklyNoteFormat, settings.calendarWeekStart, this.resolveWeekStart);
+	}
+
+	private updateDateNavigation(): void {
+		const weekDate = this.hoveredCell?.dataset.weekDate;
+		if (weekDate) {
+			const { label, year } = this.describeWeek(weekDate);
+			this.dateNavigation?.update(weekDate, { label: miniCalendarWeekLabel(label), year });
+			return;
+		}
+		const day = this.scroller ? this.hoveredCell?.dataset.dateKey : undefined;
+		this.dateNavigation?.update(day ?? this.navigationDate);
+	}
+
+	private previewCell(cell: HTMLButtonElement | null): void {
+		this.taskSummary?.preview(cell);
+		if (this.hoveredCell === cell) return;
+		const wasWeek = this.hoveredCell?.dataset.weekDate;
+		this.hoveredCell?.classList.remove('is-pointer-preview');
+		this.hoveredCell = cell;
+		cell?.classList.add('is-pointer-preview');
+		this.contentEl.classList.toggle('is-hovering-calendar-cell', cell !== null);
+		this.scroller?.preview(cell);
+		if (this.scroller || wasWeek || cell?.dataset.weekDate) this.updateDateNavigation();
+	}
+
+	private readonly onCellPointer = (event: PointerEvent): void => {
+		if (event.pointerType !== 'mouse') {
+			if (event.type === 'pointerover') this.clearPreview();
+			return;
+		}
+		const target = (event.type === 'pointerout' ? event.relatedTarget : event.target) as Element | null;
+		const cell = target?.closest?.<HTMLButtonElement>('button[data-date-key], button[data-week-date]');
+		if (cell && this.contentEl.contains(cell)) {
+			this.previewCell(cell.disabled ? null : cell);
+			return;
+		}
+		// A grid gap belongs to the previous preview until the pointer reaches another cell.
+		const grid = target?.closest?.('.operon-calendar-sidebar-month-grid');
+		if (!grid || !this.contentEl.contains(grid)) this.clearPreview();
+	};
+
+	private readonly clearPreview = (): void => this.previewCell(null);
 
 	private selectDate(date: string): void {
 		if (date !== this.anchorDate) this.noteOpener.invalidate();
@@ -275,11 +323,19 @@ export class MiniCalendarView extends ItemView {
 			if (!this.contentEl.contains(doc.activeElement)) this.focusCalendar();
 		};
 		this.contentEl.addEventListener('pointerdown', retainFocus);
+		this.contentEl.addEventListener('pointerover', this.onCellPointer);
+		this.contentEl.addEventListener('pointerout', this.onCellPointer);
+		this.contentEl.addEventListener('pointermove', this.onCellPointer);
+		win?.addEventListener('blur', this.clearPreview);
 		doc.addEventListener('visibilitychange', this.refreshClock);
 		win?.addEventListener('focus', this.refreshClock);
 		win?.addEventListener('pageshow', this.refreshClock);
 		this.stopWindowListeners = () => {
 			this.contentEl.removeEventListener('pointerdown', retainFocus);
+			this.contentEl.removeEventListener('pointerover', this.onCellPointer);
+			this.contentEl.removeEventListener('pointerout', this.onCellPointer);
+			this.contentEl.removeEventListener('pointermove', this.onCellPointer);
+			win?.removeEventListener('blur', this.clearPreview);
 			doc.removeEventListener('visibilitychange', this.refreshClock);
 			win?.removeEventListener('focus', this.refreshClock);
 			win?.removeEventListener('pageshow', this.refreshClock);
@@ -297,6 +353,8 @@ export class MiniCalendarView extends ItemView {
 		this.taskSummary = null;
 		this.scroller?.dispose();
 		this.scroller = null;
+		this.dateNavigation = null;
+		this.clearPreview();
 		this.input?.dispose();
 		this.input = null;
 		this.noteOpener.invalidate();

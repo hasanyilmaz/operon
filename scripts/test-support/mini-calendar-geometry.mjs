@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 /** Regression coverage for centered dates, equal week columns, and accessible tooltip-free week buttons. */
 export async function assertMiniCalendarGeometry(page, continuous = false) {
  await assertDotPositions(page);
+ await assertMiniCalendarIdleCells(page);
  const geometry = await page.evaluate(continuous => {
   const root = document.getElementById('panel');
   const days = [...root.querySelectorAll('[data-date-key]')];
@@ -46,6 +47,39 @@ export async function assertMiniCalendarGeometry(page, continuous = false) {
  await week.hover(); await page.waitForTimeout(80);
  assert.equal(await page.locator('.operon-hover-tooltip').count(),0);
  await page.locator('#outside').hover();
+}
+
+export async function moveThroughMiniCalendarGap(page, first, next, vertical = false) {
+ const [a, b] = await Promise.all([first.boundingBox(), next.boundingBox()]);
+ assert.ok(a && b);
+ assert.ok(vertical ? a.y + a.height < b.y : a.x + a.width < b.x, 'cells have a visible gap');
+ const point = {
+  x: vertical ? a.x + a.width / 2 : (a.x + a.width + b.x) / 2,
+  y: vertical ? (a.y + a.height + b.y) / 2 : a.y + a.height / 2,
+ };
+ await page.mouse.move(point.x, point.y);
+ assert.ok(await page.evaluate(({ x, y }) => {
+  const target = document.elementFromPoint(x, y);
+  return target?.closest('.operon-calendar-sidebar-month-grid') && !target.closest('button');
+ }, point), 'the pointer is in grid space between buttons');
+}
+
+export async function assertMiniCalendarIdleCells(page) {
+ await page.locator('#outside').hover();
+ const cells = await page.locator('#panel button:is([data-date-key], [data-week-date])').evaluateAll(buttons => buttons.map(button => {
+  const style = getComputedStyle(button);
+  return {
+   date: button.dataset.dateKey ?? button.dataset.weekDate,
+   today: button.classList.contains('is-today'),
+   border: style.borderTopColor,
+   fill: style.backgroundColor,
+  };
+ }));
+ assert.equal(cells.filter(cell => cell.today).length, 1);
+ for (const cell of cells) {
+  assert.equal(cell.border, cell.today ? 'rgb(64, 160, 255)' : 'rgba(0, 0, 0, 0)', cell.date);
+  if (cell.today) assert.notEqual(cell.fill, 'rgba(0, 0, 0, 0)', cell.date);
+ }
 }
 
 export async function assertDotPositions(page) {

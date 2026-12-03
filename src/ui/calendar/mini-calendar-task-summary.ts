@@ -3,6 +3,7 @@ import { miniCalendarDate, miniCalendarDay, miniCalendarWeekStart } from './mini
 import { getCurrentLang, t } from '../../core/i18n';
 import { TASK_DATE_TONE_OVERDUE_COLOR, TASK_DATE_TONE_TODAY_COLOR } from '../../core/task-date-tone';
 import type { MiniCalendarOptions } from './mini-calendar';
+import { miniCalendarWeekLabel } from './mini-calendar-notes';
 import { calendarNavigationLabels } from './calendar-month-picker';
 import { MiniCalendarTaskCounts, dotKinds, taskKinds, type MiniCalendarTaskSource, type TaskCounts } from './mini-calendar-task-counts';
 
@@ -33,9 +34,6 @@ export class MiniCalendarTaskSummary {
 			this.onTasksChanged?.();
 		});
 		root.setCssProps({ '--operon-mini-overdue': TASK_DATE_TONE_OVERDUE_COLOR, '--operon-mini-today': TASK_DATE_TONE_TODAY_COLOR });
-		root.addEventListener('pointerover', this.onPointer);
-		root.addEventListener('pointerout', this.onPointer);
-		root.addEventListener('pointermove', this.onPointer);
 		root.addEventListener('focusin', this.onFocus);
 		root.addEventListener('focusout', this.onFocus);
 	}
@@ -72,14 +70,13 @@ export class MiniCalendarTaskSummary {
 		return button && this.root.contains(button) ? button : null;
 	}
 
-	private readonly onPointer = (event: PointerEvent): void => {
-		if (this.options?.compact || event.pointerType !== 'mouse') return;
-		const next = this.cell(event.type === 'pointerout' ? event.relatedTarget : event.target);
+	preview(next: HTMLButtonElement | null): void {
+		if (this.options?.compact) return;
 		if (this.pointer === next) return;
 		this.pointer = next;
 		if (next) this.keyboard = null;
 		this.draw();
-	};
+	}
 
 	private readonly onFocus = (event: FocusEvent): void => {
 		const button = this.cell(event.type === 'focusout' ? event.relatedTarget : event.target);
@@ -138,7 +135,7 @@ export class MiniCalendarTaskSummary {
 		}
 		const line = this.footer.createDiv('operon-mini-task-summary');
 		const scope = weekDate
-			? t('taskEditor', 'repeatFreqWeek') + ' ' + (this.options.weekNote?.describe(weekDate).label ?? calendarRowWeekNumber(weekDate, 'monday'))
+			? miniCalendarWeekLabel(this.options.weekNote?.describe(weekDate).label ?? calendarRowWeekNumber(weekDate, 'monday'))
 			: calendarNavigationLabels(dayDate!, this.options.dateDisplayFormat, this.options.locale).date;
 		const name = line.createSpan({ cls: 'operon-mini-task-scope', text: scope });
 		name.ariaLabel = scope;
@@ -163,9 +160,6 @@ export class MiniCalendarTaskSummary {
 
 	dispose(): void {
 		this.unsubscribe();
-		this.root.removeEventListener('pointerover', this.onPointer);
-		this.root.removeEventListener('pointerout', this.onPointer);
-		this.root.removeEventListener('pointermove', this.onPointer);
 		this.root.removeEventListener('focusin', this.onFocus);
 		this.root.removeEventListener('focusout', this.onFocus);
 		this.footer?.remove();

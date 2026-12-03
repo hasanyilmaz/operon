@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertDotPositions } from './mini-calendar-geometry.mjs';
+import { assertDotPositions, assertMiniCalendarIdleCells, moveThroughMiniCalendarGap } from './mini-calendar-geometry.mjs';
 
 // Runs inside the isolated browser page. One task belongs to both Dock categories.
 export function installTaskActivity({ monday, today, friday }) {
@@ -52,15 +52,42 @@ export async function assertTaskActivity(page, {monday, today, friday}) {
  assert.deepEqual(await finishedColors(), ['rgb(144, 18, 35)', 'rgb(144, 18, 35)']);
  assert.equal(await day(today).locator('.operon-mini-task-dots > span').count(),1);
  assert.equal(await week.locator('.operon-mini-task-dots > span').count(),3);
+ const header = root.locator('.operon-calendar-date-button');
+ const headerLabel = () => header.evaluate(el => el.firstChild.textContent);
+ const idleHeader = await headerLabel();
  const largeText = await page.addStyleTag({content:'#panel { --font-ui-smaller: 20px; }'});
  const idleHeight = (await foot.boundingBox()).height;
  await week.hover();
  assert.equal((await foot.boundingBox()).height,idleHeight);
+ assert.equal(await headerLabel(), initialWeek);
  assert.deepEqual(await numbers(),['1','1','2','1']);
  await largeText.evaluate(el=>el.remove());
  assert.match(await foot.locator('.operon-mini-task-scope').innerText(),/^Week \d+$/);
- await day(today).hover();
+ await week.dispatchEvent('pointerover', {pointerType:'touch'});
+ assert.equal(await headerLabel(), idleHeader);
+ await week.dispatchEvent('pointermove', {pointerType:'mouse'});
+ assert.equal(await headerLabel(), initialWeek);
+ await moveThroughMiniCalendarGap(page, week, day(monday));
+ assert.equal(await headerLabel(), initialWeek);
+ assert.equal(await foot.locator('.operon-mini-task-scope').innerText(), initialWeek);
+ assert.deepEqual(await numbers(), ['1','1','2','1']);
+ assert.equal(await week.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(64, 160, 255)');
+ await page.locator('#outside').hover();
+ assert.equal(await headerLabel(), idleHeader);
+ const todayCell = day(today);
+ await todayCell.hover();
  assert.deepEqual(await numbers(),['1','2']);
+ const dayHeader = await headerLabel();
+ const dayScope = await foot.locator('.operon-mini-task-scope').innerText();
+ const nextDate = await todayCell.evaluate(el => el.nextElementSibling.dataset.dateKey);
+ const nextDay = day(nextDate);
+ await moveThroughMiniCalendarGap(page, todayCell, nextDay);
+ assert.equal(await headerLabel(), dayHeader);
+ assert.equal(await foot.locator('.operon-mini-task-scope').innerText(), dayScope);
+ assert.deepEqual(await numbers(), ['1','2']);
+ assert.equal(await todayCell.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(64, 160, 255)');
+ await nextDay.hover();
+ assert.notEqual(await foot.locator('.operon-mini-task-scope').innerText(), dayScope);
  await day(friday).hover();
  assert.deepEqual(await numbers(),['1']);
  await page.evaluate((date)=>taskSource.move('planned',{dateScheduled:date}),today);
@@ -153,6 +180,7 @@ async function calendarFrame(page) {
 
 export async function assertCompactWeek(page, dates, touch) {
  await assertDotPositions(page);
+ await assertMiniCalendarIdleCells(page);
  const toggle = page.locator('.operon-mini-compact-toggle');
  const day = date => page.locator('[data-date-key="'+date+'"]');
  const row = page.locator('.operon-mini-compact-list .operon-pinned-sidebar-row');
@@ -164,6 +192,20 @@ export async function assertCompactWeek(page, dates, touch) {
  const scans = await page.evaluate(()=>taskSource.scans);
  const week = page.locator('[data-week-date]').first();
  const weekLabel = await scope.innerText();
+ if (!touch) {
+  const header = page.locator('.operon-calendar-date-button');
+  const headerLabel = () => header.evaluate(el => el.firstChild.textContent);
+  const idleHeader = await headerLabel();
+  await week.hover();
+  assert.equal(await headerLabel(), weekLabel);
+  await moveThroughMiniCalendarGap(page, week, day(dates.monday));
+  assert.equal(await headerLabel(), weekLabel);
+  assert.equal(await scope.innerText(), weekLabel);
+  assert.equal(await week.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(64, 160, 255)');
+  await page.locator('#outside').hover();
+  assert.equal(await headerLabel(), idleHeader);
+  assert.equal(await scope.innerText(), weekLabel);
+ }
  if (touch) {
   await day(dates.today).tap(); assert.equal(await page.evaluate(()=>opened.length),0);
   await day(dates.today).tap(); assert.equal(await page.evaluate(()=>opened.length),1);
