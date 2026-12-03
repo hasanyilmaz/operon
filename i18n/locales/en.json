@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "Open tasks whose scheduled start time has passed today.",
 		"miniCalendarCompact": "Compact mode",
 		"miniCalendarCompactDesc": "Show one week and its open tasks in the sidebar Mini Calendar.",
+		"miniCalendarInfoBar": "Info bar",
+		"miniCalendarInfoBarDesc": "Show the colored bar and task counts below the sidebar Mini Calendar.",
 		"miniCalendarExpand": "Show full calendar",
 		"miniCalendarCollapse": "Show compact week",
 		"miniCalendarSaveFailed": "Could not save the Mini Calendar preference.",

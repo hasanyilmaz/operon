@@ -18,6 +18,7 @@ export class MiniCalendarTaskSummary {
 	private footer: HTMLElement | null = null;
 	private options: MiniCalendarOptions | null = null;
 	private idleDate = '';
+	private showInfoBar = true;
 	private today: string;
 	private lastSummary = '';
 	private compactDay: string | null = null;
@@ -38,8 +39,13 @@ export class MiniCalendarTaskSummary {
 		root.addEventListener('focusout', this.onFocus);
 	}
 
-	configure(options: MiniCalendarOptions): void {
+	configure(options: MiniCalendarOptions, showInfoBar: boolean): void {
 		this.options = options;
+		if (this.showInfoBar !== showInfoBar) {
+			this.showInfoBar = showInfoBar;
+			if (this.footer) this.footer.hidden = !showInfoBar;
+			this.draw();
+		}
 		if (this.today !== options.today) {
 			this.today = options.today;
 			this.counts.reset(this.today);
@@ -52,6 +58,7 @@ export class MiniCalendarTaskSummary {
 		this.idleDate = date;
 		this.lastSummary = '';
 		this.footer = this.root.createDiv({ cls: 'operon-mini-task-footer', attr: { 'aria-live': 'off' } });
+		this.footer.hidden = !this.showInfoBar;
 		this.draw();
 	}
 
@@ -112,7 +119,7 @@ export class MiniCalendarTaskSummary {
 	}
 
 	private draw(): void {
-		if (!this.footer || !this.options || !this.idleDate) return;
+		if (!this.showInfoBar || !this.footer || !this.options || !this.idleDate) return;
 		const target = this.pointer?.isConnected ? this.pointer : this.keyboard?.isConnected ? this.keyboard : null;
 		const dayDate = this.options.compact ? this.compactDay : target?.dataset.dateKey;
 		const weekStart = this.options.weekStart;

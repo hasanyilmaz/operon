@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "已过今天计划开始时间的未完成任务。",
 		"miniCalendarCompact": "紧凑模式",
 		"miniCalendarCompactDesc": "在侧边栏迷你日历中显示一周及其未完成任务。",
+		"miniCalendarInfoBar": "信息栏",
+		"miniCalendarInfoBarDesc": "在侧边栏迷你日历下方显示彩色条和任务数量。",
 		"miniCalendarExpand": "显示完整日历",
 		"miniCalendarCollapse": "显示紧凑周视图",
 		"miniCalendarSaveFailed": "无法保存迷你日历偏好设置。",

@@ -1071,9 +1071,12 @@ export class OperonStorage {
 	async saveMiniCalendarCompact(value: boolean): Promise<void> {
 		await this.saveMiniCalendarPreference('miniCalendarCompact', value);
 	}
+	async saveMiniCalendarInfoBar(value: boolean): Promise<void> {
+		await this.saveMiniCalendarPreference('miniCalendarInfoBar', value);
+	}
 	/** Publish a single preference only after its serialized, narrow CAS succeeds. */
-	private async saveMiniCalendarPreference(key: 'miniCalendarClickAction' | 'miniCalendarViewMode' | 'miniCalendarCompact', value: string | boolean): Promise<void> {
-		const allowed: readonly (string | boolean)[] = key === 'miniCalendarCompact' ? [true, false] : key === 'miniCalendarViewMode' ? ['continuous', 'month'] : ['source', 'source-and-editor', 'editor'];
+	private async saveMiniCalendarPreference(key: 'miniCalendarClickAction' | 'miniCalendarViewMode' | 'miniCalendarCompact' | 'miniCalendarInfoBar', value: string | boolean): Promise<void> {
+		const allowed: readonly (string | boolean)[] = key === 'miniCalendarCompact' || key === 'miniCalendarInfoBar' ? [true, false] : key === 'miniCalendarViewMode' ? ['continuous', 'month'] : ['source', 'source-and-editor', 'editor'];
 		if (!allowed.includes(value)) throw new Error('Invalid Mini Calendar preference');
 		await this.enqueueSettingsTransaction(async () => {
 			const expected = this.settings[key];
@@ -1985,6 +1988,7 @@ export class OperonStorage {
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.statusDockSections === undefined) delete candidateInput.statusDockSections;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarClickAction === undefined) delete candidateInput.miniCalendarClickAction;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarCompact === undefined) delete candidateInput.miniCalendarCompact;
+				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarInfoBar === undefined) delete candidateInput.miniCalendarInfoBar;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarViewMode === undefined) delete candidateInput.miniCalendarViewMode;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.vaultPropertyIcons === undefined) delete candidateInput.vaultPropertyIcons;
 				const candidateSettings = migrateSettings(candidateInput);
@@ -2092,6 +2096,7 @@ export class OperonStorage {
 	private applySettingsInPlace(normalized: OperonSettings): void {
 		if (normalized.vaultPropertyIcons === undefined) delete this.settings.vaultPropertyIcons;
 		if (normalized.miniCalendarCompact === undefined) delete this.settings.miniCalendarCompact;
+		if (normalized.miniCalendarInfoBar === undefined) delete this.settings.miniCalendarInfoBar;
 		if (normalized.miniCalendarViewMode === undefined) delete this.settings.miniCalendarViewMode;
 		if (normalized.miniCalendarClickAction === undefined) delete this.settings.miniCalendarClickAction;
 		if (normalized.workspaceTweaksCoreQuickSwitcherOpenBehavior === undefined) delete this.settings.workspaceTweaksCoreQuickSwitcherOpenBehavior;

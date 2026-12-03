@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "Attività aperte per cui è già passata l’ora di inizio prevista per oggi.",
 		"miniCalendarCompact": "Modalità compatta",
 		"miniCalendarCompactDesc": "Mostra una settimana e le sue attività aperte nel mini calendario laterale.",
+		"miniCalendarInfoBar": "Barra informativa",
+		"miniCalendarInfoBarDesc": "Mostra la barra colorata e il conteggio delle attività sotto il mini calendario laterale.",
 		"miniCalendarExpand": "Mostra calendario completo",
 		"miniCalendarCollapse": "Mostra settimana compatta",
 		"miniCalendarSaveFailed": "Impossibile salvare la preferenza del mini calendario.",

@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "Открытые задачи, у которых уже прошло запланированное на сегодня время начала.",
 		"miniCalendarCompact": "Компактный режим",
 		"miniCalendarCompactDesc": "Показывает одну неделю и её открытые задачи в боковом мини-календаре.",
+		"miniCalendarInfoBar": "Информационная строка",
+		"miniCalendarInfoBarDesc": "Показывает цветную полосу и количество задач под мини-календарём на боковой панели.",
 		"miniCalendarExpand": "Показать полный календарь",
 		"miniCalendarCollapse": "Показать одну неделю",
 		"miniCalendarSaveFailed": "Не удалось сохранить настройку мини-календаря.",

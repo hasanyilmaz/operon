@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "Bugün için belirlenen başlangıç saati geçmiş açık görevler.",
 		"miniCalendarCompact": "Kompakt mod",
 		"miniCalendarCompactDesc": "Kenar çubuğundaki mini takvimde tek haftayı ve açık görevlerini göster.",
+		"miniCalendarInfoBar": "Bilgi çubuğu",
+		"miniCalendarInfoBarDesc": "Kenar çubuğundaki Mini Takvim’in altında renkli çizgiyi ve görev sayılarını gösterir.",
 		"miniCalendarExpand": "Tam takvimi göster",
 		"miniCalendarCollapse": "Tek haftayı göster",
 		"miniCalendarSaveFailed": "Mini takvim tercihi kaydedilemedi.",

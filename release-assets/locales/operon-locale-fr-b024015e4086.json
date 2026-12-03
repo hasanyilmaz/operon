@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3947,
-  "keyFingerprint": "db59a07eae26dca4fa00eecc77be99e3d8c5981b3ab65bb85d0c8594d7cac094",
+  "keyCount": 3949,
+  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -164,6 +164,8 @@
       "miniCalendarCompactDesc": "Affiche une semaine et ses tâches ouvertes dans le mini-calendrier latéral.",
       "miniCalendarContinuous": "Semaines continues",
       "miniCalendarExpand": "Afficher le calendrier complet",
+      "miniCalendarInfoBar": "Barre d’informations",
+      "miniCalendarInfoBarDesc": "Affiche la barre de couleur et le nombre de tâches sous le mini-calendrier du panneau latéral.",
       "miniCalendarLate": "Début dépassé",
       "miniCalendarLateDescription": "Tâches ouvertes dont l’heure de début prévue aujourd’hui est passée.",
       "miniCalendarMonth": "Mois",
@@ -3992,5 +3994,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "ada2c5dc34bdb97217e5177347b8e83f2ec0c058034ff10e3c4b9320a41cb37a"
+  "sourceVersion": "f2ea195d5e79293dea5d301608d81b0a0318c04beeb70298091f95c76633e56b"
 }

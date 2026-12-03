@@ -222,6 +222,7 @@ export const OPERON_SETTINGS_SEARCH_REGISTRY: readonly OperonSettingsSearchEntry
 	e('views', 'viewsCalendar', 'calendarTouchDragCancelDistancePx', 'calendar', 'touchDragCancelDistance', 'touchDragCancelDistanceDesc', 'number', ['calendar', 'touch', 'drag distance']),
 	section('views', 'viewsCalendar', 'calendarPresets', 'calendar', 'viewPresets', 'viewPresetsDesc', ['calendar', 'calendar presets', 'calendar preset controls', 'date range', 'rolling days', 'calendar week', 'preset controls', 'preset', 'favorite presets', 'starred presets', 'favorites']),
 	e('views', 'viewsCalendar', 'miniCalendarCompact', 'calendar', 'miniCalendarCompact', 'miniCalendarCompactDesc', 'toggle', ['mini calendar', 'compact', 'week', 'sidebar']),
+	e('views', 'viewsCalendar', 'miniCalendarInfoBar', 'calendar', 'miniCalendarInfoBar', 'miniCalendarInfoBarDesc', 'toggle', ['mini calendar', 'info bar', 'summary', 'task counts', 'sidebar']),
 	e('views', 'viewsCalendar', 'miniCalendarViewMode', 'calendar', 'miniCalendarViewMode', 'miniCalendarViewModeDesc', 'dropdown', ['mini calendar', 'continuous', 'weeks', 'month', 'scroll', 'sidebar']),
 	e('views', 'viewsCalendar', 'miniCalendarClickAction', 'calendar', 'miniCalendarClickAction', 'miniCalendarClickActionDesc', 'dropdown', ['mini calendar', 'click', 'daily', 'weekly', 'lightbox', 'source', 'task editor', 'property editor']),
 	e('views', 'viewsCalendar', 'calendarSidebarShowWeekNumbers', 'calendar', 'showWeekNumbers', 'showWeekNumbersDesc', 'toggle', ['calendar', 'calendar sidebar week numbers', 'week numbers']),

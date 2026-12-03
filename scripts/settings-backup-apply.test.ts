@@ -1637,13 +1637,14 @@ test('Mini Calendar preference follows other view preferences in General backup 
  const harness = await createHarness(canonicalPackage(clone(DEFAULT_SETTINGS)));
  const current = (await harness.storage.captureCommittedSettingsBackupSnapshot()).settings;
  assert.equal(current.miniCalendarClickAction, undefined);
- const source = clone(current); source.miniCalendarClickAction = 'editor'; source.miniCalendarViewMode = 'month'; source.miniCalendarCompact = false;
+ const source = clone(current); source.miniCalendarClickAction = 'editor'; source.miniCalendarViewMode = 'month'; source.miniCalendarCompact = true; source.miniCalendarInfoBar = false;
  const { sourceJson, plan } = await createPlan(harness.storage, source, ['general']);
  const applied = await harness.storage.applySettingsBackupRestorePlanV1(applyInput(sourceJson, plan));
  assert.ok(applied.status === 'success' || applied.status === 'success-with-migrations');
  assert.equal(harness.storage.getSettings().miniCalendarClickAction, 'editor');
  assert.equal(harness.storage.getSettings().miniCalendarViewMode, 'month');
- assert.equal(harness.storage.getSettings().miniCalendarCompact, false);
+ assert.equal(harness.storage.getSettings().miniCalendarCompact, true);
+ assert.equal(harness.storage.getSettings().miniCalendarInfoBar, false);
  const token = applied.receipt?.recovery.undoTokenId;
  const receipt = applied.receipt?.receiptId;
  assert.ok(token && receipt);
@@ -1654,6 +1655,7 @@ test('Mini Calendar preference follows other view preferences in General backup 
  assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarClickAction'), false);
  assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarViewMode'), false);
  assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarCompact'), false);
+ assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarInfoBar'), false);
  assert.equal(snapshot.settings.language, current.language);
  harness.storage.destroy();
 });

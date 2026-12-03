@@ -112,7 +112,7 @@ export class MiniCalendarView extends ItemView {
 		const settings = this.getSettings();
 		const today = toLocalDate(this.clock());
 		const locale = getAppLocale(this.app);
-		const compact = !!this.compactControls && settings.miniCalendarCompact !== false;
+		const compact = !!this.compactControls && settings.miniCalendarCompact === true;
 		const monthLayout = settings.miniCalendarViewMode === 'month';
 		const continuous = !compact && !monthLayout;
 		this.contentEl.classList.toggle('is-month-layout', monthLayout);
@@ -144,7 +144,7 @@ export class MiniCalendarView extends ItemView {
 			const pipeline = settings.pipelines?.find(item => item.name === settings.defaultPipelineName);
 			const finishedColor = pipeline?.statuses.find(status => status.isFinished)?.color;
 			this.contentEl.setCssProps({ '--operon-mini-finished': finishedColor || 'var(--text-muted)' });
-			this.taskSummary.configure(options);
+			this.taskSummary.configure(options, settings.miniCalendarInfoBar !== false);
 		}
 		if (signature === this.signature) {
 			this.scroller?.update(options);

@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "오늘 예정된 시작 시각이 지난 미완료 작업입니다.",
 		"miniCalendarCompact": "간결 모드",
 		"miniCalendarCompactDesc": "사이드바 미니 캘린더에 한 주와 해당 주의 미완료 작업을 표시합니다.",
+		"miniCalendarInfoBar": "정보 표시줄",
+		"miniCalendarInfoBarDesc": "사이드바 미니 캘린더 아래에 색상 막대와 작업 수를 표시합니다.",
 		"miniCalendarExpand": "전체 캘린더 표시",
 		"miniCalendarCollapse": "한 주만 표시",
 		"miniCalendarSaveFailed": "미니 캘린더 설정을 저장하지 못했습니다.",

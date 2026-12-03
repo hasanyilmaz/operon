@@ -178,6 +178,25 @@ async function calendarFrame(page) {
  });
 }
 
+export async function checkInfoBarAndOpenCompact(page) {
+ const toggle = page.locator('.operon-mini-compact-toggle');
+ const footer = page.locator('.operon-mini-task-footer');
+ const dots = page.locator('.operon-mini-task-dots');
+ assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+ for (const compact of [false, true]) {
+  if (compact) await toggle.click();
+  assert.ok(await footer.isVisible());
+  const before = await dots.count();
+  await page.evaluate(() => { settings.miniCalendarInfoBar = false; view.render(); });
+  assert.equal(await footer.isVisible(), false);
+  assert.ok(before > 0);
+  assert.equal(await dots.count(), before);
+  if (compact) assert.ok(await page.locator('.operon-mini-compact-list').isVisible());
+  await page.evaluate(() => { settings.miniCalendarInfoBar = true; view.render(); });
+  assert.ok(await footer.isVisible());
+ }
+}
+
 export async function assertCompactWeek(page, dates, touch) {
  await assertDotPositions(page);
  await assertMiniCalendarIdleCells(page);

@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "Tâches ouvertes dont l’heure de début prévue aujourd’hui est passée.",
 		"miniCalendarCompact": "Mode compact",
 		"miniCalendarCompactDesc": "Affiche une semaine et ses tâches ouvertes dans le mini-calendrier latéral.",
+		"miniCalendarInfoBar": "Barre d’informations",
+		"miniCalendarInfoBarDesc": "Affiche la barre de couleur et le nombre de tâches sous le mini-calendrier du panneau latéral.",
 		"miniCalendarExpand": "Afficher le calendrier complet",
 		"miniCalendarCollapse": "Afficher la semaine compacte",
 		"miniCalendarSaveFailed": "Impossible d’enregistrer la préférence du mini-calendrier.",

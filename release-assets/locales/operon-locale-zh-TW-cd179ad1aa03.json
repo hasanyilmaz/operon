@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3947,
-  "keyFingerprint": "db59a07eae26dca4fa00eecc77be99e3d8c5981b3ab65bb85d0c8594d7cac094",
+  "keyCount": 3949,
+  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -164,6 +164,8 @@
       "miniCalendarCompactDesc": "在側邊欄迷你日曆中顯示一週及其未完成的任務。",
       "miniCalendarContinuous": "連續週檢視",
       "miniCalendarExpand": "顯示完整日曆",
+      "miniCalendarInfoBar": "資訊列",
+      "miniCalendarInfoBarDesc": "在側邊欄迷你行事曆下方顯示彩色長條與任務數量。",
       "miniCalendarLate": "已過開始時間",
       "miniCalendarLateDescription": "已過今天預定開始時間的未完成任務。",
       "miniCalendarMonth": "月",
@@ -3992,5 +3994,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "aeb9171eb889eb8e307b33d2723e67e395c7c3f453ef8606acd6ea93a5f65abf"
+  "sourceVersion": "937466ced5c8f77c3c42428c24e9f04460c4c67ef8b5e834065cd5d51f09bcd4"
 }

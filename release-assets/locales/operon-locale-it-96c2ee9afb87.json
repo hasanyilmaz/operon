@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3947,
-  "keyFingerprint": "db59a07eae26dca4fa00eecc77be99e3d8c5981b3ab65bb85d0c8594d7cac094",
+  "keyCount": 3949,
+  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -164,6 +164,8 @@
       "miniCalendarCompactDesc": "Mostra una settimana e le sue attività aperte nel mini calendario laterale.",
       "miniCalendarContinuous": "Settimane continue",
       "miniCalendarExpand": "Mostra calendario completo",
+      "miniCalendarInfoBar": "Barra informativa",
+      "miniCalendarInfoBarDesc": "Mostra la barra colorata e il conteggio delle attività sotto il mini calendario laterale.",
       "miniCalendarLate": "In ritardo",
       "miniCalendarLateDescription": "Attività aperte per cui è già passata l’ora di inizio prevista per oggi.",
       "miniCalendarMonth": "Mese",
@@ -3992,5 +3994,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "73af3265b96676f474b8153f45ab1730c5a79be15de3b83e7f52f5f9c228e2b8"
+  "sourceVersion": "fb1d7d004389585170af158edf1800e040f7385c56fde92ff255b52aad9d4e2b"
 }

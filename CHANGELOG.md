@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### New
 
-- The sidebar Mini Calendar now opens in **Compact mode**, showing one week and its open tasks in order of their earliest scheduled or due date. Hover over a day to keep its task list in view, or over the week number to see the whole week. Switch modes in the calendar header or Mini Calendar settings. Operon remembers your choice and keeps the header and summary bar in place.
-- The **sidebar Mini Calendar** marks days and weeks with dots for overdue, today’s, and planned tasks. Its summary shows totals for the focused week, including finished tasks in the default pipeline’s completion color. Hover over a day or week number to see its totals. Open tasks whose start time has passed today appear as **Late**.
+- The sidebar Mini Calendar offers **Compact mode** to show one week and its open tasks in order of their earliest scheduled or due date. Hover over a day to keep its task list in view, or over the week number to see the whole week. Compact mode is off by default and can be enabled from the calendar header or Mini Calendar settings. Operon remembers your choice and keeps the header and summary bar in place.
+- The **sidebar Mini Calendar** marks days and weeks with dots for overdue, today’s, and planned tasks. The **Info bar** shows totals for the focused week, including finished tasks in the default pipeline’s completion color. Hover over a day or week number to see its totals. The Info bar is on by default and can be hidden in Mini Calendar settings. Open tasks whose start time has passed today appear as **Late**.
 - Choose **Saturday** under **Core → General → Language & Formats → Week start** to plan Saturday–Friday weeks in calendars, date pickers, Gantt, weekly filters, and weekly notes.
 
 ### Improved

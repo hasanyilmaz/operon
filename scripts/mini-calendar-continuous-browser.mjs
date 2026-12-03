@@ -1,4 +1,4 @@
-import { assertCompactWeek, compactControls, assertTaskActivity, installTaskActivity } from './test-support/mini-calendar-task-activity.mjs';
+import { checkInfoBarAndOpenCompact, assertCompactWeek, compactControls, assertTaskActivity, installTaskActivity } from './test-support/mini-calendar-task-activity.mjs';
 import { assertMiniCalendarGeometry, moveThroughMiniCalendarGap } from './test-support/mini-calendar-geometry.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -86,6 +86,7 @@ try {
    window.view = new Subject.MiniCalendarView({ app, contentEl: root, containerEl: root }, () => settings, () => now, async request => { opened.push(request); }, undefined, undefined, window.taskSource, window.controls);
    await view.onOpen();
   });
+  await checkInfoBarAndOpenCompact(page);
   if (!touch && width === 320 && height === 480) {
    // Advance the injected clock while the real sidebar timer is pending. No edit,
    // pointer move or focus event should be needed to repaint the same day.

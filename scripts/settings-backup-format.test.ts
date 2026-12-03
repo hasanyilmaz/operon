@@ -201,8 +201,9 @@ test('scope declarations authoritatively match sensitive and external-resource g
 
 test('compatibility registry is exhaustive and preserves approved portability boundaries', () => {
 	assert.equal(new Set(ALL_OPERON_SETTINGS_BACKUP_KEYS).size, ALL_OPERON_SETTINGS_BACKUP_KEYS.length);
-	assert.deepEqual(ALL_OPERON_SETTINGS_BACKUP_KEYS.filter(key => !(key in DEFAULT_SETTINGS)), ['inlinePropertyDefinitions', 'vaultPropertyIcons', 'workspaceTweaksCoreQuickSwitcherOpenBehavior', 'statusDockCreatorStartsTimer', 'statusDockShowSeconds', 'statusDockShowTimerDial', 'statusDockTimerDialSize', 'statusDockVisible', 'statusDockSections', 'statusDockClickAction', 'statusDockMode', 'statusDockAlignment', 'contextualMenuActionOrder', 'miniCalendarClickAction', 'miniCalendarViewMode', 'miniCalendarCompact', 'automationRules', 'propertyValuePool']);
-	assert.equal(ALL_OPERON_SETTINGS_BACKUP_KEYS.length, Object.keys(DEFAULT_SETTINGS).length + 17);
+	const optionalKeys = ['inlinePropertyDefinitions', 'vaultPropertyIcons', 'workspaceTweaksCoreQuickSwitcherOpenBehavior', 'statusDockCreatorStartsTimer', 'statusDockShowSeconds', 'statusDockShowTimerDial', 'statusDockTimerDialSize', 'statusDockVisible', 'statusDockSections', 'statusDockClickAction', 'statusDockMode', 'statusDockAlignment', 'contextualMenuActionOrder', 'miniCalendarClickAction', 'miniCalendarViewMode', 'miniCalendarCompact', 'miniCalendarInfoBar', 'automationRules', 'propertyValuePool'];
+	assert.deepEqual(ALL_OPERON_SETTINGS_BACKUP_KEYS.filter(key => !(key in DEFAULT_SETTINGS)), optionalKeys);
+	assert.equal(ALL_OPERON_SETTINGS_BACKUP_KEYS.length, Object.keys(DEFAULT_SETTINGS).length + optionalKeys.length);
 	assertSettingsBackupCompatibilityRegistryExhaustive(DEFAULT_SETTINGS);
 	assert.equal(SETTINGS_BACKUP_GROUPS.length, 12);
 	assert.deepEqual(SETTINGS_BACKUP_COMPATIBILITY_BY_KEY.automationRules.groups, ['automations']);

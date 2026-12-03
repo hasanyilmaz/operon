@@ -1120,9 +1120,11 @@ export class OperonSettingsTab extends PluginSettingTab {
 	}
 
 	private miniCalendarCompactToggle?: ToggleComponent;
+	private miniCalendarInfoBarToggle?: ToggleComponent;
 
 	refreshMiniCalendarPreference(): void {
-		this.miniCalendarCompactToggle?.setValue(this.settings.miniCalendarCompact !== false);
+		this.miniCalendarCompactToggle?.setValue(this.settings.miniCalendarCompact === true);
+		this.miniCalendarInfoBarToggle?.setValue(this.settings.miniCalendarInfoBar !== false);
 		this.updateNativeSettingsDefinitions();
 	}
 
@@ -1329,9 +1331,10 @@ export class OperonSettingsTab extends PluginSettingTab {
 			}
 			return;
 		}
-		if (key === 'miniCalendarCompact' && typeof value === 'boolean') {
+		if ((key === 'miniCalendarCompact' || key === 'miniCalendarInfoBar') && typeof value === 'boolean') {
 			try {
-				await this.storage.saveMiniCalendarCompact(value);
+				if (key === 'miniCalendarCompact') await this.storage.saveMiniCalendarCompact(value);
+				else await this.storage.saveMiniCalendarInfoBar(value);
 				this.notifySettingsChanged();
 				this.applyPendingSettingsChange();
 			} catch (error) {
@@ -1827,7 +1830,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 			['touchControls', ['calendarTouchDragLongPressMs', 'calendarTouchDragCancelDistancePx', 'calendarTouchTimeGridTaskMoveEnabled'], render, ['DOCS-060 Calendar layout toolbar and sidebar']],
 			['viewPresets', ['calendarDefaultPresetId', 'calendarPresets'], render, ['DOCS-029 Calendar presets and time grid', 'DOCS-060 Calendar layout toolbar and sidebar']],
 			['calendarSidebarSettings', ['calendarSidebarWidthPx', 'calendarSidebarShowWeekNumbers', 'calendarSidebarCalendarsDefaultExpanded', 'calendarSidebarTaskPoolDefaultExpanded'], render, ['DOCS-060 Calendar layout toolbar and sidebar', 'DOCS-095 Calendar Task Pool']],
-			['miniCalendarTitle', ['miniCalendarCompact', 'miniCalendarViewMode', 'miniCalendarClickAction'], render],
+			['miniCalendarTitle', ['miniCalendarCompact', 'miniCalendarInfoBar', 'miniCalendarViewMode', 'miniCalendarClickAction'], render],
 			['externalCalendarsTitle', ['externalCalendars'], render, ['DOCS-048 External calendars']],
 		], entries, t('settings', 'tabCalendar'), 'DOCS-028 Calendar overview',
 			key => key === 'externalCalendarsTitle' ? t('settings', key) : t('calendar', key),
@@ -3449,8 +3452,8 @@ export class OperonSettingsTab extends PluginSettingTab {
 	}
 
 	private getDefaultSettingsSearchValue(key: OperonSettingSearchKey): unknown {
-		if (key === 'miniCalendarCompact' || key === 'statusDockVisible' || key === 'statusDockCreatorStartsTimer') return true;
-		if (key === 'statusDockShowSeconds' || key === 'statusDockShowTimerDial') return false;
+		if (key === 'miniCalendarInfoBar' || key === 'statusDockVisible' || key === 'statusDockCreatorStartsTimer') return true;
+		if (key === 'miniCalendarCompact' || key === 'statusDockShowSeconds' || key === 'statusDockShowTimerDial') return false;
 		if (key === 'statusDockTimerDialSize') return DEFAULT_STATUS_DOCK_TIMER_DIAL_SIZE;
 		if (key === 'miniCalendarViewMode') return 'continuous';
 		if (key === 'statusDockClickAction' || key === 'miniCalendarClickAction') return 'source-and-editor';
@@ -8138,10 +8141,13 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 	}
 
 	private renderCalendarSetting(containerEl: HTMLElement, key: string): void {
-		if (key === 'miniCalendarCompact') {
+		if (key === 'miniCalendarCompact' || key === 'miniCalendarInfoBar') {
 			this.markSettingsSearchTarget(renderToggleSetting({
-				containerEl, name: t('calendar', 'miniCalendarCompact'), desc: t('calendar', 'miniCalendarCompactDesc'),
-				value: this.settings.miniCalendarCompact !== false, configure: toggle => { this.miniCalendarCompactToggle = toggle; },
+				containerEl, name: t('calendar', key), desc: t('calendar', key === 'miniCalendarCompact' ? 'miniCalendarCompactDesc' : 'miniCalendarInfoBarDesc'),
+				value: this.getControlValue(key) === true, configure: toggle => {
+					if (key === 'miniCalendarCompact') this.miniCalendarCompactToggle = toggle;
+					else this.miniCalendarInfoBarToggle = toggle;
+				},
 				onChange: settingsAsyncHandler('Mini Calendar preference save failed', value => this.setControlValue(key, value)),
 			}), key);
 			return;

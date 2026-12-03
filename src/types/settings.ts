@@ -1683,6 +1683,7 @@ export interface OperonSettings extends TaskCardSettings {
 	statusDockClickAction?: TaskFinderResultBehavior;
 	miniCalendarClickAction?: TaskFinderResultBehavior;
 	miniCalendarCompact?: boolean;
+	miniCalendarInfoBar?: boolean;
 	miniCalendarViewMode?: 'continuous' | 'month';
 	/** Legacy choices remain readable for backup compatibility; the dock has one mode. */
 	statusDockMode?: StatusDockMode;
@@ -4569,6 +4570,8 @@ export function migrateSettings(raw: unknown): OperonSettings {
 	else delete out.miniCalendarClickAction;
 	if (typeof src.miniCalendarCompact === 'boolean') out.miniCalendarCompact = src.miniCalendarCompact;
 	else delete out.miniCalendarCompact;
+	if (typeof src.miniCalendarInfoBar === 'boolean') out.miniCalendarInfoBar = src.miniCalendarInfoBar;
+	else delete out.miniCalendarInfoBar;
 	if (src.miniCalendarViewMode === 'continuous' || src.miniCalendarViewMode === 'month') out.miniCalendarViewMode = src.miniCalendarViewMode;
 	else delete out.miniCalendarViewMode;
 	if (src.statusDockMode === 'compact' || src.statusDockMode === 'detailed') out.statusDockMode = src.statusDockMode;

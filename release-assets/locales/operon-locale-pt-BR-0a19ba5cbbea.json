@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3947,
-  "keyFingerprint": "db59a07eae26dca4fa00eecc77be99e3d8c5981b3ab65bb85d0c8594d7cac094",
+  "keyCount": 3949,
+  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -164,6 +164,8 @@
       "miniCalendarCompactDesc": "Mostra uma semana e suas tarefas abertas no minicalendário lateral.",
       "miniCalendarContinuous": "Semanas contínuas",
       "miniCalendarExpand": "Mostrar calendário completo",
+      "miniCalendarInfoBar": "Barra de informações",
+      "miniCalendarInfoBarDesc": "Mostra a barra colorida e as contagens de tarefas abaixo do minicalendário da barra lateral.",
       "miniCalendarLate": "Início atrasado",
       "miniCalendarLateDescription": "Tarefas abertas cujo horário de início previsto para hoje já passou.",
       "miniCalendarMonth": "Mês",
@@ -3992,5 +3994,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "227ae94ba7afbff60501d922006223534f00a98b18c0353684869244a6d9e66a"
+  "sourceVersion": "626b1edb9725f04a0b79a63eaa0b15ab89c9b9b53c952e64842207a6fed1b710"
 }

@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "Tarefas abertas cujo horário de início previsto para hoje já passou.",
 		"miniCalendarCompact": "Modo compacto",
 		"miniCalendarCompactDesc": "Mostra uma semana e suas tarefas abertas no minicalendário lateral.",
+		"miniCalendarInfoBar": "Barra de informações",
+		"miniCalendarInfoBarDesc": "Mostra a barra colorida e as contagens de tarefas abaixo do minicalendário da barra lateral.",
 		"miniCalendarExpand": "Mostrar calendário completo",
 		"miniCalendarCollapse": "Mostrar semana compacta",
 		"miniCalendarSaveFailed": "Não foi possível salvar a preferência do minicalendário.",

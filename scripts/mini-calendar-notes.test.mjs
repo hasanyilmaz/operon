@@ -191,7 +191,7 @@ test('Settings Search exposes the Mini Calendar group, default, and three editor
  assert.equal(entry.tabId, 'viewsCalendar'); assert.equal(entry.control, 'dropdown');
  ui.buildTaskSettingsGroups = sections => sections;
  const groups = ui.buildCalendarSettingsItems([entry]);
- assert.deepEqual(groups.find(group => group[0] === 'miniCalendarTitle')[1], ['miniCalendarCompact', 'miniCalendarViewMode', 'miniCalendarClickAction']);
+ assert.deepEqual(groups.find(group => group[0] === 'miniCalendarTitle')[1], ['miniCalendarCompact', 'miniCalendarInfoBar', 'miniCalendarViewMode', 'miniCalendarClickAction']);
  assert.equal(ui.getDefaultSettingsSearchValue('miniCalendarClickAction'), 'source-and-editor');
  const choices = ui.getSettingsSearchDropdownOptions('miniCalendarClickAction');
  assert.deepEqual(Object.keys(choices), ['source', 'source-and-editor', 'editor']);
@@ -271,15 +271,17 @@ test('opening an older vault uses compact defaults without writing settings', as
   const attempts = f.canonicalAttempts;
   const restarted = f.createStorage(); await restarted.initialize();
   assert.equal(f.canonicalAttempts,attempts);
-  assert.equal(restarted.getSettings().miniCalendarCompact ?? true,true);
+  assert.equal(restarted.getSettings().miniCalendarCompact,undefined);
   assert.ok(restarted.getSettings().contextualMenuSurfaceActionMatrix.sidebarMiniCalendar.length);
  } finally { await f.dispose(); }
 });
 test('view mode Settings Search shares the default, options and failure-safe storage route', async () => {
  const ui = new SettingsSubject();
  assert.equal(ui.getDefaultSettingsSearchValue('miniCalendarViewMode'), 'continuous');
- assert.equal(ui.getDefaultSettingsSearchValue('miniCalendarCompact'), true);
+ assert.equal(ui.getDefaultSettingsSearchValue('miniCalendarCompact'), false);
  assert.equal(OPERON_SETTINGS_SEARCH_REGISTRY.find(entry => entry.key === 'miniCalendarCompact').control,'toggle');
+ assert.equal(ui.getDefaultSettingsSearchValue('miniCalendarInfoBar'), true);
+ assert.equal(OPERON_SETTINGS_SEARCH_REGISTRY.find(entry => entry.key === 'miniCalendarInfoBar').control,'toggle');
  assert.deepEqual(Object.keys(ui.getSettingsSearchDropdownOptions('miniCalendarViewMode')), ['continuous', 'month']);
  assert.equal(OPERON_SETTINGS_SEARCH_REGISTRY.find(entry => entry.key === 'miniCalendarViewMode').control, 'dropdown');
  const calls = [];
@@ -294,7 +296,7 @@ test('sidebar and Settings controls share a preference across panels and reopen'
  try {
   const storage = f.createStorage(); await storage.initialize();
   const ui = new SettingsSubject(), host = new Subject();
-  const panels = [[], []], leaves = panels.map(history=>({view:{render:()=>history.push(storage.getSettings().miniCalendarCompact ?? true)}}));
+  const panels = [[], []], leaves = panels.map(history=>({view:{render:()=>history.push(storage.getSettings().miniCalendarCompact ?? false)}}));
   let displayed;
   Object.assign(ui,{storage, settings:storage.getSettings(), updateNativeSettingsDefinitions() {},
    miniCalendarCompactToggle:{ setValue(value){displayed=value;} }, notifySettingsChanged(){},
@@ -306,5 +308,12 @@ test('sidebar and Settings controls share a preference across panels and reopen'
   assert.equal(displayed,true); assert.deepEqual(panels,[[false,true],[false,true]]);
   const restarted=f.createStorage(); await restarted.initialize();
   assert.equal(restarted.getSettings().miniCalendarCompact,true);
+  await ui.setControlValue('miniCalendarInfoBar', false);
+  await restarted.reloadCanonicalSettingsPackage();
+  assert.equal(restarted.getSettings().miniCalendarCompact,true);
+  assert.equal(restarted.getSettings().miniCalendarInfoBar,false);
+  f.writeFault='throw-before';
+  await assert.rejects(storage.saveMiniCalendarInfoBar(true));
+  assert.equal(storage.getSettings().miniCalendarInfoBar,false);
  } finally { await f.dispose(); }
 });

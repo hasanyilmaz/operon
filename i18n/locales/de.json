@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "Offene Aufgaben, deren geplante Startzeit heute bereits verstrichen ist.",
 		"miniCalendarCompact": "Kompaktmodus",
 		"miniCalendarCompactDesc": "Zeigt im Mini-Kalender der Seitenleiste eine Woche und ihre offenen Aufgaben.",
+		"miniCalendarInfoBar": "Infoleiste",
+		"miniCalendarInfoBarDesc": "Zeigt die farbige Leiste und die Aufgabenanzahl unter dem Mini-Kalender in der Seitenleiste an.",
 		"miniCalendarExpand": "Vollständigen Kalender anzeigen",
 		"miniCalendarCollapse": "Kompakte Woche anzeigen",
 		"miniCalendarSaveFailed": "Die Mini-Kalender-Einstellung konnte nicht gespeichert werden.",

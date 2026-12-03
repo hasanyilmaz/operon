@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3947,
-  "keyFingerprint": "db59a07eae26dca4fa00eecc77be99e3d8c5981b3ab65bb85d0c8594d7cac094",
+  "keyCount": 3949,
+  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -164,6 +164,8 @@
       "miniCalendarCompactDesc": "Zeigt im Mini-Kalender der Seitenleiste eine Woche und ihre offenen Aufgaben.",
       "miniCalendarContinuous": "Fortlaufende Wochen",
       "miniCalendarExpand": "Vollständigen Kalender anzeigen",
+      "miniCalendarInfoBar": "Infoleiste",
+      "miniCalendarInfoBarDesc": "Zeigt die farbige Leiste und die Aufgabenanzahl unter dem Mini-Kalender in der Seitenleiste an.",
       "miniCalendarLate": "Verspätet",
       "miniCalendarLateDescription": "Offene Aufgaben, deren geplante Startzeit heute bereits verstrichen ist.",
       "miniCalendarMonth": "Monat",
@@ -3992,5 +3994,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "17f5b18942140a1ebe90b90abf051c8220aa84d422612e254a6308386c2e3624"
+  "sourceVersion": "edcbb3fbc5e400bdec6723dec18a7222a54395dfd12d10b93885e3b4390d0a76"
 }

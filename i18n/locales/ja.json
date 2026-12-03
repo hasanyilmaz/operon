@@ -2605,6 +2605,8 @@
 		"miniCalendarLateDescription": "今日の開始予定時刻を過ぎた未完了のタスク。",
 		"miniCalendarCompact": "コンパクトモード",
 		"miniCalendarCompactDesc": "サイドバーのミニカレンダーに1週間とその未完了タスクを表示します。",
+		"miniCalendarInfoBar": "情報バー",
+		"miniCalendarInfoBarDesc": "サイドバーのミニカレンダーの下に、色付きのバーとタスク件数を表示します。",
 		"miniCalendarExpand": "カレンダー全体を表示",
 		"miniCalendarCollapse": "1週間を表示",
 		"miniCalendarSaveFailed": "ミニカレンダーの設定を保存できませんでした。",

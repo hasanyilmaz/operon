@@ -1,4 +1,4 @@
-import { assertCompactWeek, compactControls, assertTaskActivity, installTaskActivity } from './test-support/mini-calendar-task-activity.mjs';
+import { checkInfoBarAndOpenCompact, assertCompactWeek, compactControls, assertTaskActivity, installTaskActivity } from './test-support/mini-calendar-task-activity.mjs';
 import { assertMiniCalendarGeometry } from './test-support/mini-calendar-geometry.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -71,6 +71,7 @@ try {
    window.view = new Subject.MiniCalendarView({ app, contentEl: root, containerEl: root }, () => settings, () => new Date(2026, 10, 13, 12), async request => { opened.push({kind: request.kind, date: request.dateKey}); }, undefined, undefined, window.taskSource, window.controls);
    await view.onOpen();
   });
+  await checkInfoBarAndOpenCompact(page);
   await assertCompactWeek(page,activityDates,touch);
   await assertMiniCalendarGeometry(page);
   if (!touch && width === 320) await assertTaskActivity(page,activityDates);
