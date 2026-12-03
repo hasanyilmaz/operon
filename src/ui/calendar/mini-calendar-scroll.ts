@@ -175,7 +175,7 @@ export class MiniCalendarScroller {
 
 	private updateHighlightedWeek(): void {
 		const todayIndex = Math.floor((miniCalendarDay(this.options.today) - this.firstWeek) / 7);
-		const row = this.hoverCell?.dataset.weekDate ? null : this.hoverRow ?? this.rows.get(todayIndex) ?? null;
+		const row = this.hoverRow ?? this.rows.get(todayIndex) ?? null;
 		if (row === this.highlightedWeek) return;
 		this.highlightedWeek?.classList.remove('is-highlighted-week');
 		row?.classList.add('is-highlighted-week');

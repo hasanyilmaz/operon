@@ -173,12 +173,17 @@ try {
      return { border: style.borderTopColor, background: style.backgroundColor };
     };
     const todayAtRest = await today.evaluate(colors);
-    await page.locator('[data-week-date="2026-12-28"]').hover();
+    const hoveredWeekNumber = page.locator('[data-week-date="2026-12-28"]');
+    await hoveredWeekNumber.hover();
     const idleCell = { border: 'rgba(0, 0, 0, 0)', background: 'rgba(0, 0, 0, 0)' };
     assert.deepEqual(await today.evaluate(colors), idleCell, 'week hover clears the today accent');
-    await assertTone('2026-12-30', muted(normal));
-    await assertTone('2027-01-02', muted(weekend));
+    await assertTone('2026-12-30', normal);
+    await assertTone('2027-01-02', weekend);
     await assertTone('2027-01-12', muted(normal));
+    assert.equal((await hoveredWeekNumber.evaluate(colors)).border, 'rgb(64, 160, 255)');
+    const hoveredDayBorders = await hoveredWeekNumber.evaluate(button =>
+     Array.from(button.parentElement.querySelectorAll('[data-date-key]'), day => getComputedStyle(day).borderTopColor));
+    assert.deepEqual(hoveredDayBorders, Array(7).fill(idleCell.border));
     const hoveredDay = page.locator('[data-date-key="2027-01-04"]');
     await hoveredDay.hover();
     assert.equal((await hoveredDay.evaluate(colors)).border, 'rgb(64, 160, 255)');
@@ -261,12 +266,14 @@ try {
     assert.equal(await header.evaluate(el => el.firstChild.textContent), 'Week 29');
     assert.equal(await page.locator('.operon-mini-task-scope').innerText(), 'Week 29');
     assert.equal(await earlierWeek.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(64, 160, 255)');
+    await assertTone('2027-07-20', normal);
+    await assertTone('2027-07-27', muted(normal));
     await hoveredWeek.hover();
     assert.equal(await hoveredWeek.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(64, 160, 255)');
     assert.equal(await page.locator('.operon-mini-calendar-week .is-displayed-day').count(), 0);
     assert.equal(await header.evaluate(el => el.firstChild.textContent), 'Week 30');
     assert.equal(await page.getByRole('button', {name: 'Week 30', exact: true}).count(), 1);
-    await assertTone('2027-07-27', muted(normal));
+    await assertTone('2027-07-27', normal);
     await assertTone('2027-07-20', muted(normal));
     assert.equal((await state(page)).selected, '2027-07-13');
     await page.locator('[data-date-key="2027-07-27"]').hover();
@@ -435,7 +442,7 @@ try {
    assert.deepEqual(await weekdays.allTextContents(), ['Sat','Sun','Mon','Tue','Wed','Thu','Fri']);
    assert.deepEqual(await row.locator('[data-date-key]').evaluateAll(nodes => nodes.map(node => node.dataset.dateKey)), expected);
    await week.hover();
-   assert.equal(await row.evaluate(el => el.classList.contains('is-highlighted-week')), false);
+   assert.equal(await row.evaluate(el => el.classList.contains('is-highlighted-week')), true);
    assert.equal(await page.locator('.operon-calendar-date-button').evaluate(el => el.firstChild.textContent), 'Week 1');
    assert.equal(await footer.locator('.operon-mini-task-scope').innerText(), 'Week 1');
    assert.equal(await footer.locator('b.is-overdue').innerText(), '2');
