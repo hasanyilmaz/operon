@@ -25,6 +25,12 @@ await build({
  } }],
 });
 const { renderMiniCalendar, renderCalendarDateNavigation, shiftCalendarMonth, calendarWeekNumber } = await import(pathToFileURL(path.join(temp, 'mini.mjs')).href);
+await build({
+ entryPoints: [path.join(root, 'src/core/periodic-note-path.ts')],
+ outfile: path.join(temp, 'week-numbering.mjs'), bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
+ alias: { obsidian: path.join(root, 'scripts/test-support/obsidian.ts') },
+});
+const { localWeekNumbering } = await import(pathToFileURL(path.join(temp, 'week-numbering.mjs')).href);
 const source=readFileSync(path.join(root,'src/ui/calendar/calendar-view.ts'),'utf8');
 const ast=ts.createSourceFile('view.ts',source,ts.ScriptTarget.Latest,true);
 const cls=ast.statements.find(n=>ts.isClassDeclaration(n)&&n.members.some(m=>m.name?.getText(ast)==='renderCalendarDateNavigation'));
@@ -125,7 +131,7 @@ test('week numbering preserves existing year-boundary conventions', () => {
  assert.equal(calendarWeekNumber(new Date(2021, 0, 3, 12), 'sunday'), 2);
 });
 test('separate instances route events independently and use current owner state', () => {
- const render = method('renderMiniMonth', { renderMiniCalendar, shiftCalendarMonth, getAppLocale: () => 'en-US', localToday: () => '2026-11-13' });
+ const render = method('renderMiniMonth', { renderMiniCalendar, shiftCalendarMonth, localWeekNumbering, getAppLocale: () => 'en-US', localToday: () => '2026-11-13' });
  const owners = ['2026-01-31', '2024-01-31'].map(anchorDate => {
   const owner = {
    state: { anchorDate, presetId: 'keep' },

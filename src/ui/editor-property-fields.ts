@@ -2532,7 +2532,10 @@ export abstract class EditorPropertyFields {
 	protected refreshFilePropertyAction(name: string, button: HTMLButtonElement, entry: EditorFileProperty): void {
 		const editable = this.canEditFileProperty(entry);
 		this.syncPropertyActionState(button, !isEmptyFilePropertyValue(entry.value), !editable, !!entry.readOnlyReason);
-		bindPropertyIcon(button, () => this.resolveNativePropertyIcon(name, entry.field.type));
+		bindPropertyIcon(button, () => {
+			if (entry.field.type !== 'checkbox') return this.resolveNativePropertyIcon(name, entry.field.type);
+			return getSourcePropertyIcon(this.settings, name) || getCheckboxPropertyIcon(entry.value);
+		});
 	}
 
 	protected refreshFilePropertyValue(name: string): void {

@@ -1194,8 +1194,8 @@ try {
   window.clearKeys=['dateStarted','contexts']; window.clearNotes=true;
   clearSettings={...clearSettings,keyMappings:clearSettings.keyMappings.map(m=>m.canonicalKey==='contexts'?{...m,visiblePropertyName:'Up'}:m)};
   Subject.getNativePropertyIndex(app).setTypes({Up:'multitext',Count:'number',Flag:'checkbox',Mixed:'multitext'});
-  window.freshStageEditor=kind=>{
-   clearSource='---\n'+(kind==='task'?clearIdName+': clearfixture\n':'')+'Started: 2026-11-17\nUp: ["[[Week]]"]\nnote: Summary\nFlag: false\nCount: 0\nMixed: [one, two]\n'+(window.stageExtraSource||'')+'Unrelated: keep\n---\nBody\n';
+  window.freshStageEditor=(kind, flag='false')=>{
+   clearSource='---\n'+(kind==='task'?clearIdName+': clearfixture\n':'')+'Started: 2026-11-17\nUp: ["[[Week]]"]\nnote: Summary\nFlag: '+flag+'\nCount: 0\nMixed: [one, two]\n'+(window.stageExtraSource||'')+'Unrelated: keep\n---\nBody\n';
    clearWrites=0;mountClearEditor(kind);
    if(kind==='task'){
     const doc=Subject.readFileTaskPropertyDocument(clearSource);
@@ -1214,11 +1214,13 @@ try {
   };
  });
  for(const kind of ['task','property']){
-  await page.evaluate(kind=>freshStageEditor(kind),kind);
+  await page.evaluate(kind=>freshStageEditor(kind,'true'),kind);
+  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square-check-big',kind+' checked checkbox header uses the value icon');
+  await page.evaluate(kind=>{clearEditorCleanup();freshStageEditor(kind);},kind);
   await check(()=>[stageAction('Up').classList.contains('is-active'),stageAction('Up').getAttribute('aria-pressed'),stageAction('Flag').getAttribute('aria-pressed'),stageAction('Count').getAttribute('aria-pressed')],[true,'true','true','true'],kind+' headers treat Up, false and zero as populated');
-  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square-dashed',kind+' unchecked checkbox header uses the property type icon');
+  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square',kind+' unchecked checkbox header uses the value icon');
   await page.evaluate(()=>stageRefresh());
-  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square-dashed',kind+' unrelated refresh preserves the property type icon');
+  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square',kind+' unrelated refresh preserves the checkbox value icon');
   await page.evaluate(()=>{
    clearSettings.keyMappings=clearSettings.keyMappings.map(m=>m.canonicalKey==='contexts'?{...m,icon:'star'}:m);
    clearSettings.vaultPropertyIcons={...clearSettings.vaultPropertyIcons,flag:'compass'};
@@ -1245,6 +1247,7 @@ try {
     await check(name=>document.activeElement===stageSurface(name).row.querySelector('.operon-editor-desktop-property-label'),true,kind+' '+name+' removal keeps row focus',name);
    }
    await check(name=>[stageSurface(name).row.hidden,stageAction(name).classList.contains('is-active'),stageAction(name).getAttribute('aria-pressed')],[false,false,'false'],kind+' '+name+' empty header and row agree',name);
+   if (name==='Flag') await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square-dashed',kind+' cleared checkbox header uses the empty icon');
    await page.evaluate(name=>stageSurface(name).row.removeAttribute('data-stage-row'),name);
   }
   await page.evaluate(()=>{document.activeElement?.blur();});

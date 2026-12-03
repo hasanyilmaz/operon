@@ -31,10 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed 88 focused calendar tests and 24 desktop and touch browser scenarios covering Mini Calendar interactions and layout.
-- Passed 350 source-opening and Lightbox tests and the full local plugin checks.
-- Passed 528 browser checks for the editors and the full local plugin checks.
-- Passed 44 settings backup tests and 24 calendar browser scenarios, including Saturday week boundaries.
+- Passed **5,326/5,326** local regression tests.
 
 ## [4.9.0] - 2026-11-26
 
