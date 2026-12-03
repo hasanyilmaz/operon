@@ -8,6 +8,8 @@ import {
 	migrateSettings,
 	preserveCanonicalArchiveRoutingForLegacySource,
 	type OperonSettings,
+	isMiniCalendarClickActionKey,
+	MINI_CALENDAR_CLICK_ACTION_KEYS,
 } from '../types/settings';
 import {
 	applyDynamicFilterTemplatePreferences,
@@ -668,6 +670,11 @@ function composeSelectedGroups(
 ): void {
 	if (selected.has('general') && general) {
 		Object.assign(candidate, cloneJson(general));
+		if (general.miniCalendarClickAction !== undefined) {
+			for (const key of MINI_CALENDAR_CLICK_ACTION_KEYS) {
+				if (general[key] === undefined && target[key] !== undefined) candidate[key] = candidate.miniCalendarClickAction;
+			}
+		}
 		if (general.contextualMenuActionOrder === undefined) delete candidate.contextualMenuActionOrder;
 	}
 	if (selected.has('pipelines') && payloads.pipelines) {
@@ -818,7 +825,7 @@ function groupItems(settings: OperonSettings, group: SettingsBackupProfileGroupI
 	const definition = SETTINGS_BACKUP_GROUPS.find(item => item.id === group);
 	if (group === 'general' || group === 'table-global') {
 		for (const key of definition?.settingKeys ?? []) {
-			if ((key === 'vaultPropertyIcons' || key === 'miniCalendarInfoBar' || key === 'miniCalendarCompact' || key === 'miniCalendarViewMode' || key === 'miniCalendarClickAction' || key === 'workspaceTweaksCoreQuickSwitcherOpenBehavior' || key === 'propertyValuePool' || key === 'contextualMenuActionOrder' || key === 'statusDockCreatorStartsTimer' || key === 'statusDockShowSeconds' || key === 'statusDockShowTimerDial' || key === 'statusDockTimerDialSize' || key === 'statusDockVisible' || key === 'statusDockSections' || key === 'statusDockClickAction' || key === 'statusDockMode' || key === 'statusDockAlignment') && settings[key] === undefined) continue;
+			if ((key === 'vaultPropertyIcons' || key === 'miniCalendarInfoBar' || key === 'miniCalendarCompact' || key === 'miniCalendarViewMode' || key === 'miniCalendarClickAction' || isMiniCalendarClickActionKey(key) || key === 'workspaceTweaksCoreQuickSwitcherOpenBehavior' || key === 'propertyValuePool' || key === 'contextualMenuActionOrder' || key === 'statusDockCreatorStartsTimer' || key === 'statusDockShowSeconds' || key === 'statusDockShowTimerDial' || key === 'statusDockTimerDialSize' || key === 'statusDockVisible' || key === 'statusDockSections' || key === 'statusDockClickAction' || key === 'statusDockMode' || key === 'statusDockAlignment') && settings[key] === undefined) continue;
 			add(String(key), settings[key]);
 		}
 		return map;

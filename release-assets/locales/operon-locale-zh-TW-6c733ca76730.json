@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3949,
-  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -157,12 +157,12 @@
       "materializationUnsupportedConditions": "無法自動應用的篩選條件",
       "materializationUnsupportedLogic": "「{{logic}}」分組內的條件無法自動應用。",
       "materializationUpdates": "將被更改",
-      "miniCalendarClickAction": "點擊行為",
-      "miniCalendarClickActionDesc": "選擇點擊日期或週數時開啟的內容。檔案任務使用任務編輯器，其他筆記使用屬性編輯器。在行動裝置上，筆記會在一般 Obsidian 檢視中開啟。",
       "miniCalendarCollapse": "顯示精簡週視圖",
       "miniCalendarCompact": "精簡模式",
       "miniCalendarCompactDesc": "在側邊欄迷你日曆中顯示一週及其未完成的任務。",
       "miniCalendarContinuous": "連續週檢視",
+      "miniCalendarDailyClickAction": "日期點擊行為",
+      "miniCalendarDailyClickActionDesc": "選擇點擊日期時開啟的內容。檔案任務使用任務編輯器，其他筆記使用屬性編輯器。在行動裝置上，筆記會在一般 Obsidian 檢視中開啟。",
       "miniCalendarExpand": "顯示完整日曆",
       "miniCalendarInfoBar": "資訊列",
       "miniCalendarInfoBarDesc": "在側邊欄迷你行事曆下方顯示彩色長條與任務數量。",
@@ -171,9 +171,12 @@
       "miniCalendarMonth": "月",
       "miniCalendarOpenWeek": "開啟 {{week}} 週：{{title}}",
       "miniCalendarSaveFailed": "無法儲存迷你日曆偏好設定。",
+      "miniCalendarSourceNewTab": "來源檔案（新分頁）",
       "miniCalendarTitle": "迷你日曆",
       "miniCalendarViewMode": "檢視模式",
       "miniCalendarViewModeDesc": "顯示可連續捲動的週或固定月份。僅適用於側邊欄迷你日曆。",
+      "miniCalendarWeeklyClickAction": "週數點擊行為",
+      "miniCalendarWeeklyClickActionDesc": "選擇點擊週數時開啟的內容。檔案任務使用任務編輯器，其他筆記使用屬性編輯器。在行動裝置上，筆記會在一般 Obsidian 檢視中開啟。",
       "mobileAddTask": "將任務新增到所選日期",
       "mobileAgendaEmptyDay": "沒有專案",
       "mobileControls": "日曆控制元件",
@@ -3994,5 +3997,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "937466ced5c8f77c3c42428c24e9f04460c4c67ef8b5e834065cd5d51f09bcd4"
+  "sourceVersion": "83d20b3771397411a0ea52ab8e71e98826a1aeb07a19cb0666c67342bc5209ed"
 }

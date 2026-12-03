@@ -44,7 +44,7 @@ import { CANVAS_POOL_WIDTHS, CANVAS_POOL_ROWS, isTaskCardSetting, normalizeTaskC
 import * as Obsidian from 'obsidian';
 import { AbstractInputSuggest, App, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, TFolder, ToggleComponent, getIcon, SettingPage, setIcon, setTooltip } from 'obsidian';
 import type { SettingGroup, ButtonComponent, DropdownComponent, ExtraButtonComponent, SettingControl, SettingDefinition, SettingDefinitionGroup, SettingDefinitionItem, SettingDefinitionPage, TextComponent } from 'obsidian';
-import { OperonSettings, DEFAULT_SETTINGS, DEFAULT_INLINE_TASK_TARGET_FILE, DEFAULT_INLINE_TASK_HEADING_KEYWORD, DEFAULT_INLINE_TASK_PARENT_FILE_HEADING_KEYWORD, KeyMapping, FilterSet, CALENDAR_TIME_GRID_SCALE_OPTIONS, CALENDAR_AUTO_SCROLL_POSITION_OPTIONS, CALENDAR_SIDEBAR_WIDTH_MIN, CALENDAR_SIDEBAR_WIDTH_MAX, CALENDAR_MOBILE_SLOT_MINUTES_OPTIONS, CALENDAR_MOBILE_AGENDA_PAST_DAYS_OPTIONS, CALENDAR_MOBILE_AGENDA_FUTURE_DAYS_OPTIONS, CALENDAR_MOBILE_ALL_DAY_VISIBLE_TASK_LIMIT_OPTIONS, DUPLICATE_ALERT_DELAY_SECONDS_OPTIONS, DYNAMIC_FILE_TASK_FILTER_SUBTASK_AUTO_EXPAND_LIMIT_OPTIONS, REMINDER_CATCH_UP_WINDOW_MINUTE_OPTIONS, CHILD_TASK_INHERITANCE_TAGS_KEY, CALENDAR_MOBILE_SOURCE_PRESET_SETTING_BY_VIEW_MODE, CALENDAR_MOBILE_VIEW_MODE_ENABLED_SETTING_BY_VIEW_MODE, createExternalCalendarSourceId, ExternalCalendarSource, TaskCreatorToolbarItem, TASK_CREATOR_TOOLBAR_FIELD_ORDER, TASK_CREATOR_FALLBACK_FIELD_ICONS, TASK_EDITOR_WORKFLOW_PICKER_ORDER, TASK_EDITOR_MOBILE_CORE_TOOL_ORDER, TASK_EDITOR_MOBILE_CORE_FALLBACK_ICONS, TaskEditorMobileCoreToolItem, TaskEditorWorkflowPickerItem, INLINE_TASK_COMPACT_CHIP_ORDER, INLINE_TASK_COMPACT_FALLBACK_ICONS, TASK_FINDER_DEFAULT_SCOPE_ORDER, TaskFinderDefaultScopeKey, normalizeTaskEditorMobileCoreTools, normalizeTaskFinderShortcutValue, normalizeTaskFinderResultBehavior, normalizeTaskAfterCreateAction, FLOW_TIME_PAUSE_MINUTE_OPTIONS, FLOW_TIME_DEFAULT_SESSION_MINUTE_OPTIONS, cloneFilterSet, getNumericConstraint, isChildTaskInheritanceEligibleFieldKey, isNumericSettingKey, normalizeCalendarSidebarDefaultExpansionState, normalizeChildTaskInheritanceFields, normalizeChildTaskInheritanceStatusPipelineSource, normalizeFallbackTaskIconSource, normalizeTaskStatusIconColorSource, normalizeInlineTaskHeadingKeyword, normalizeSpecificFileHeading, normalizeInlineTaskParentFileHeadingKeyword, normalizeStoredFileTaskTemplateId, setNumericSetting, isSupportedLanguage, normalizeDateDisplayFormat, type CalendarDayTitleAction, type CalendarMobileAllDayVisibleTaskLimit, type CalendarMobileSourcePresetSettingKey, type CalendarMobileViewModeEnabledSettingKey, type CalendarSidebarDefaultStateKey, type ChildTaskInheritanceStatusPipelineSource, type FallbackTaskIconSource, type FileTaskPipelineLocationRule, type OperonLanguage, type WorkspaceTweaksPropertiesScope } from '../types/settings';
+import { OperonSettings, DEFAULT_SETTINGS, DEFAULT_INLINE_TASK_TARGET_FILE, DEFAULT_INLINE_TASK_HEADING_KEYWORD, DEFAULT_INLINE_TASK_PARENT_FILE_HEADING_KEYWORD, KeyMapping, FilterSet, CALENDAR_TIME_GRID_SCALE_OPTIONS, CALENDAR_AUTO_SCROLL_POSITION_OPTIONS, CALENDAR_SIDEBAR_WIDTH_MIN, CALENDAR_SIDEBAR_WIDTH_MAX, CALENDAR_MOBILE_SLOT_MINUTES_OPTIONS, CALENDAR_MOBILE_AGENDA_PAST_DAYS_OPTIONS, CALENDAR_MOBILE_AGENDA_FUTURE_DAYS_OPTIONS, CALENDAR_MOBILE_ALL_DAY_VISIBLE_TASK_LIMIT_OPTIONS, DUPLICATE_ALERT_DELAY_SECONDS_OPTIONS, DYNAMIC_FILE_TASK_FILTER_SUBTASK_AUTO_EXPAND_LIMIT_OPTIONS, REMINDER_CATCH_UP_WINDOW_MINUTE_OPTIONS, CHILD_TASK_INHERITANCE_TAGS_KEY, CALENDAR_MOBILE_SOURCE_PRESET_SETTING_BY_VIEW_MODE, CALENDAR_MOBILE_VIEW_MODE_ENABLED_SETTING_BY_VIEW_MODE, createExternalCalendarSourceId, ExternalCalendarSource, TaskCreatorToolbarItem, TASK_CREATOR_TOOLBAR_FIELD_ORDER, TASK_CREATOR_FALLBACK_FIELD_ICONS, TASK_EDITOR_WORKFLOW_PICKER_ORDER, TASK_EDITOR_MOBILE_CORE_TOOL_ORDER, TASK_EDITOR_MOBILE_CORE_FALLBACK_ICONS, TaskEditorMobileCoreToolItem, TaskEditorWorkflowPickerItem, INLINE_TASK_COMPACT_CHIP_ORDER, INLINE_TASK_COMPACT_FALLBACK_ICONS, TASK_FINDER_DEFAULT_SCOPE_ORDER, TaskFinderDefaultScopeKey, normalizeTaskEditorMobileCoreTools, normalizeTaskFinderShortcutValue, normalizeTaskFinderResultBehavior, normalizeMiniCalendarClickAction, resolveMiniCalendarClickAction, normalizeTaskAfterCreateAction, FLOW_TIME_PAUSE_MINUTE_OPTIONS, FLOW_TIME_DEFAULT_SESSION_MINUTE_OPTIONS, cloneFilterSet, getNumericConstraint, isChildTaskInheritanceEligibleFieldKey, isNumericSettingKey, normalizeCalendarSidebarDefaultExpansionState, normalizeChildTaskInheritanceFields, normalizeChildTaskInheritanceStatusPipelineSource, normalizeFallbackTaskIconSource, normalizeTaskStatusIconColorSource, normalizeInlineTaskHeadingKeyword, normalizeSpecificFileHeading, normalizeInlineTaskParentFileHeadingKeyword, normalizeStoredFileTaskTemplateId, setNumericSetting, isSupportedLanguage, normalizeDateDisplayFormat, type CalendarDayTitleAction, type CalendarMobileAllDayVisibleTaskLimit, type CalendarMobileSourcePresetSettingKey, type CalendarMobileViewModeEnabledSettingKey, type CalendarSidebarDefaultStateKey, type ChildTaskInheritanceStatusPipelineSource, type FallbackTaskIconSource, type FileTaskPipelineLocationRule, type OperonLanguage, type WorkspaceTweaksPropertiesScope } from '../types/settings';
 import type { ProjectSerialScope } from '../types/settings';
 import {
 	isNonEnglishSupportedLanguage,
@@ -1343,10 +1343,11 @@ export class OperonSettingsTab extends PluginSettingTab {
 			} finally { this.refreshMiniCalendarPreference(); }
 			return;
 		}
-		if ((key === 'miniCalendarClickAction' || key === 'miniCalendarViewMode') && typeof value === 'string') {
+		if (key === 'miniCalendarDailyClickAction' || key === 'miniCalendarWeeklyClickAction' || key === 'miniCalendarViewMode') {
+			if (typeof value !== 'string') return;
 			try {
 				if (key === 'miniCalendarViewMode') await this.storage.saveMiniCalendarViewMode(value);
-				else await this.storage.saveMiniCalendarClickAction(value);
+				else await this.storage.saveMiniCalendarClickAction(key, value);
 				this.notifySettingsChanged();
 			} finally { this.updateNativeSettingsDefinitions(); }
 			return;
@@ -1830,7 +1831,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 			['touchControls', ['calendarTouchDragLongPressMs', 'calendarTouchDragCancelDistancePx', 'calendarTouchTimeGridTaskMoveEnabled'], render, ['DOCS-060 Calendar layout toolbar and sidebar']],
 			['viewPresets', ['calendarDefaultPresetId', 'calendarPresets'], render, ['DOCS-029 Calendar presets and time grid', 'DOCS-060 Calendar layout toolbar and sidebar']],
 			['calendarSidebarSettings', ['calendarSidebarWidthPx', 'calendarSidebarShowWeekNumbers', 'calendarSidebarCalendarsDefaultExpanded', 'calendarSidebarTaskPoolDefaultExpanded'], render, ['DOCS-060 Calendar layout toolbar and sidebar', 'DOCS-095 Calendar Task Pool']],
-			['miniCalendarTitle', ['miniCalendarCompact', 'miniCalendarInfoBar', 'miniCalendarViewMode', 'miniCalendarClickAction'], render],
+			['miniCalendarTitle', ['miniCalendarCompact', 'miniCalendarInfoBar', 'miniCalendarViewMode', 'miniCalendarDailyClickAction', 'miniCalendarWeeklyClickAction'], render],
 			['externalCalendarsTitle', ['externalCalendars'], render, ['DOCS-048 External calendars']],
 		], entries, t('settings', 'tabCalendar'), 'DOCS-028 Calendar overview',
 			key => key === 'externalCalendarsTitle' ? t('settings', key) : t('calendar', key),
@@ -3439,6 +3440,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 	}
 
 	private getRawSettingsSearchValue(key: OperonSettingSearchKey): unknown {
+		if (key === 'miniCalendarDailyClickAction' || key === 'miniCalendarWeeklyClickAction') return resolveMiniCalendarClickAction(this.settings, key);
 		if (isCalendarMobileSourcePresetSettingKey(key) || key === 'calendarMobileDefaultSourcePresetId') {
 			return this.settings[key as keyof OperonSettings]
 				?? this.settings.calendarMobileDefaultSourcePresetId
@@ -3456,7 +3458,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 		if (key === 'miniCalendarCompact' || key === 'statusDockShowSeconds' || key === 'statusDockShowTimerDial') return false;
 		if (key === 'statusDockTimerDialSize') return DEFAULT_STATUS_DOCK_TIMER_DIAL_SIZE;
 		if (key === 'miniCalendarViewMode') return 'continuous';
-		if (key === 'statusDockClickAction' || key === 'miniCalendarClickAction') return 'source-and-editor';
+		if (key === 'statusDockClickAction' || key === 'miniCalendarDailyClickAction' || key === 'miniCalendarWeeklyClickAction') return 'source-and-editor';
 		return (DEFAULT_SETTINGS as unknown as Record<string, unknown>)[key];
 	}
 
@@ -3566,7 +3568,8 @@ export class OperonSettingsTab extends PluginSettingTab {
 		if (key === 'miniCalendarViewMode') return value === 'month' ? 'month' : 'continuous';
 		if (key === 'fileTaskFilenameRule') return normalizeFilenameRule({ preset: value });
 		if (key === 'taskFinderFileResultBehavior' || key === 'taskFinderInlineResultBehavior') return normalizeTaskFinderResultBehavior(value, DEFAULT_SETTINGS[key]);
-		if (key === 'statusDockClickAction' || key === 'miniCalendarClickAction') return normalizeTaskFinderResultBehavior(value, 'source-and-editor');
+		if (key === 'miniCalendarDailyClickAction' || key === 'miniCalendarWeeklyClickAction') return normalizeMiniCalendarClickAction(value) ?? 'source-and-editor';
+		if (key === 'statusDockClickAction') return normalizeTaskFinderResultBehavior(value, 'source-and-editor');
   if (key === 'taskEditorPosition') return value === 'left' ? 'left' : 'right';
 		if (key === 'calendarAutoScrollPastRatio' || key === 'calendarTimeGridScale') {
 			const options: readonly number[] = key === 'calendarAutoScrollPastRatio'
@@ -4189,10 +4192,11 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
   };
 		if (key === 'statusDockTimerDialSize') return Object.fromEntries(STATUS_DOCK_TIMER_DIAL_SIZES.map(size => [`${size}x`, `${size}×`]));
 		if (key === 'miniCalendarViewMode') return { continuous: t('calendar', 'miniCalendarContinuous'), month: t('calendar', 'miniCalendarMonth') };
-		if (key === 'miniCalendarClickAction') return {
+		if (key === 'miniCalendarDailyClickAction' || key === 'miniCalendarWeeklyClickAction') return {
 			source: t('settings', 'taskFinderResultSourceOnly'),
 			'source-and-editor': t('settings', 'workspaceTweaksQuickSwitcherSourceAndEditor'),
 			editor: t('settings', 'workspaceTweaksQuickSwitcherEditorOnly'),
+			'new-tab': t('calendar', 'miniCalendarSourceNewTab'),
 		};
 
 		if (key === 'statusDockClickAction' || key === 'taskFinderFileResultBehavior' || key === 'taskFinderInlineResultBehavior') return {
@@ -8152,10 +8156,10 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 			}), key);
 			return;
 		}
-		if (key === 'miniCalendarClickAction' || key === 'miniCalendarViewMode') {
+		if (key === 'miniCalendarDailyClickAction' || key === 'miniCalendarWeeklyClickAction' || key === 'miniCalendarViewMode') {
 			let control: DropdownComponent | undefined;
 			this.markSettingsSearchTarget(renderDropdownSetting({
-				containerEl, configure: dropdown => { control = dropdown; }, name: t('calendar', key), desc: t('calendar', key === 'miniCalendarViewMode' ? 'miniCalendarViewModeDesc' : 'miniCalendarClickActionDesc'),
+				containerEl, configure: dropdown => { control = dropdown; }, name: t('calendar', key), desc: t('calendar', key + 'Desc'),
 				value: String(this.getControlValue(key)),
 				options: Object.entries(this.getSettingsSearchDropdownOptions(key)).map(([value, label]) => ({ value, label })),
 				onChange: settingsAsyncHandler('Mini Calendar preference save failed', async value => {

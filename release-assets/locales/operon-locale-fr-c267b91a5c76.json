@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3949,
-  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -157,12 +157,12 @@
       "materializationUnsupportedConditions": "Conditions de filtre qui ne peuvent pas être appliquées automatiquement",
       "materializationUnsupportedLogic": "Les conditions à l'intérieur des groupes « {{logic}} » ne peuvent pas être appliquées automatiquement.",
       "materializationUpdates": "Sera modifié",
-      "miniCalendarClickAction": "Comportement au clic",
-      "miniCalendarClickActionDesc": "Choisissez ce qui s’ouvre en cliquant sur un jour ou un numéro de semaine. Les tâches de fichier utilisent l’éditeur de tâches, les autres notes l’éditeur de propriétés. Sur mobile, les notes s’ouvrent dans la vue normale d’Obsidian.",
       "miniCalendarCollapse": "Afficher la semaine compacte",
       "miniCalendarCompact": "Mode compact",
       "miniCalendarCompactDesc": "Affiche une semaine et ses tâches ouvertes dans le mini-calendrier latéral.",
       "miniCalendarContinuous": "Semaines continues",
+      "miniCalendarDailyClickAction": "Comportement au clic sur un jour",
+      "miniCalendarDailyClickActionDesc": "Choisissez ce qui s’ouvre en cliquant sur un jour. Les tâches de fichier utilisent l’éditeur de tâches, les autres notes l’éditeur de propriétés. Sur mobile, les notes s’ouvrent dans la vue normale d’Obsidian.",
       "miniCalendarExpand": "Afficher le calendrier complet",
       "miniCalendarInfoBar": "Barre d’informations",
       "miniCalendarInfoBarDesc": "Affiche la barre de couleur et le nombre de tâches sous le mini-calendrier du panneau latéral.",
@@ -171,9 +171,12 @@
       "miniCalendarMonth": "Mois",
       "miniCalendarOpenWeek": "Ouvrir la semaine {{week}} : {{title}}",
       "miniCalendarSaveFailed": "Impossible d’enregistrer la préférence du mini-calendrier.",
+      "miniCalendarSourceNewTab": "Fichier source (nouvel onglet)",
       "miniCalendarTitle": "Mini calendrier",
       "miniCalendarViewMode": "Mode d’affichage",
       "miniCalendarViewModeDesc": "Afficher des semaines à défilement continu ou un mois fixe. Concerne uniquement le mini-calendrier latéral.",
+      "miniCalendarWeeklyClickAction": "Comportement au clic sur une semaine",
+      "miniCalendarWeeklyClickActionDesc": "Choisissez ce qui s’ouvre en cliquant sur un numéro de semaine. Les tâches de fichier utilisent l’éditeur de tâches, les autres notes l’éditeur de propriétés. Sur mobile, les notes s’ouvrent dans la vue normale d’Obsidian.",
       "mobileAddTask": "Ajouter une tâche au jour sélectionné",
       "mobileAgendaEmptyDay": "Aucun élément",
       "mobileControls": "Commandes du calendrier",
@@ -3994,5 +3997,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "f2ea195d5e79293dea5d301608d81b0a0318c04beeb70298091f95c76633e56b"
+  "sourceVersion": "668e03eafd8cc4cc3f8f719fc52f6ac3183f44e66f97a971ccb0254156a383cb"
 }

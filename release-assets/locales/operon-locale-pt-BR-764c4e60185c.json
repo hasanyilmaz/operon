@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3949,
-  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -157,12 +157,12 @@
       "materializationUnsupportedConditions": "Condições de filtro que não podem ser aplicadas automaticamente",
       "materializationUnsupportedLogic": "As condições dentro dos grupos \"{{logic}}\" não podem ser aplicadas automaticamente.",
       "materializationUpdates": "Mudar",
-      "miniCalendarClickAction": "Comportamento ao clicar",
-      "miniCalendarClickActionDesc": "Escolha o que abrir ao clicar em um dia ou número de semana. Tarefas de arquivo usam o editor de tarefas; outras notas, o editor de propriedades. No celular, as notas abrem na visualização normal do Obsidian.",
       "miniCalendarCollapse": "Mostrar semana compacta",
       "miniCalendarCompact": "Modo compacto",
       "miniCalendarCompactDesc": "Mostra uma semana e suas tarefas abertas no minicalendário lateral.",
       "miniCalendarContinuous": "Semanas contínuas",
+      "miniCalendarDailyClickAction": "Comportamento ao clicar em um dia",
+      "miniCalendarDailyClickActionDesc": "Escolha o que abrir ao clicar em um dia. Tarefas de arquivo usam o editor de tarefas. Outras notas usam o editor de propriedades. No celular, as notas abrem na visualização normal do Obsidian.",
       "miniCalendarExpand": "Mostrar calendário completo",
       "miniCalendarInfoBar": "Barra de informações",
       "miniCalendarInfoBarDesc": "Mostra a barra colorida e as contagens de tarefas abaixo do minicalendário da barra lateral.",
@@ -171,9 +171,12 @@
       "miniCalendarMonth": "Mês",
       "miniCalendarOpenWeek": "Abrir semana {{week}}: {{title}}",
       "miniCalendarSaveFailed": "Não foi possível salvar a preferência do minicalendário.",
+      "miniCalendarSourceNewTab": "Arquivo de origem (nova aba)",
       "miniCalendarTitle": "Mini calendário",
       "miniCalendarViewMode": "Modo de exibição",
       "miniCalendarViewModeDesc": "Mostra semanas com rolagem contínua ou um mês fixo. Aplica-se apenas ao minicalendário da barra lateral.",
+      "miniCalendarWeeklyClickAction": "Comportamento ao clicar em uma semana",
+      "miniCalendarWeeklyClickActionDesc": "Escolha o que abrir ao clicar em um número de semana. Tarefas de arquivo usam o editor de tarefas. Outras notas usam o editor de propriedades. No celular, as notas abrem na visualização normal do Obsidian.",
       "mobileAddTask": "Adicionar tarefa ao dia selecionado",
       "mobileAgendaEmptyDay": "Nenhum item",
       "mobileControls": "Controles de calendário",
@@ -3994,5 +3997,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "626b1edb9725f04a0b79a63eaa0b15ab89c9b9b53c952e64842207a6fed1b710"
+  "sourceVersion": "3889933b95029d5b585cbe6aaf24506cf5423af5a952ad20443a125a72820835"
 }

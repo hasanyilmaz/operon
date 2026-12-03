@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3949,
-  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -157,12 +157,12 @@
       "materializationUnsupportedConditions": "자동 적용할 수 없는 필터 조건",
       "materializationUnsupportedLogic": "\"{{logic}}\" 그룹 안의 조건은 자동 적용할 수 없습니다.",
       "materializationUpdates": "변경 예정",
-      "miniCalendarClickAction": "클릭 동작",
-      "miniCalendarClickActionDesc": "날짜나 주 번호를 클릭할 때 열 화면을 선택합니다. 파일 작업은 작업 편집기를, 다른 노트는 속성 편집기를 사용합니다. 모바일에서는 일반 Obsidian 보기로 노트를 엽니다.",
       "miniCalendarCollapse": "한 주만 표시",
       "miniCalendarCompact": "간결 모드",
       "miniCalendarCompactDesc": "사이드바 미니 캘린더에 한 주와 해당 주의 미완료 작업을 표시합니다.",
       "miniCalendarContinuous": "연속 주 보기",
+      "miniCalendarDailyClickAction": "날짜 클릭 동작",
+      "miniCalendarDailyClickActionDesc": "날짜를 클릭할 때 열 화면을 선택합니다. 파일 작업은 작업 편집기를, 다른 노트는 속성 편집기를 사용합니다. 모바일에서는 일반 Obsidian 보기로 노트를 엽니다.",
       "miniCalendarExpand": "전체 캘린더 표시",
       "miniCalendarInfoBar": "정보 표시줄",
       "miniCalendarInfoBarDesc": "사이드바 미니 캘린더 아래에 색상 막대와 작업 수를 표시합니다.",
@@ -171,9 +171,12 @@
       "miniCalendarMonth": "월",
       "miniCalendarOpenWeek": "{{week}} 주 열기: {{title}}",
       "miniCalendarSaveFailed": "미니 캘린더 설정을 저장하지 못했습니다.",
+      "miniCalendarSourceNewTab": "원본 파일 (새 탭)",
       "miniCalendarTitle": "미니 캘린더",
       "miniCalendarViewMode": "보기 모드",
       "miniCalendarViewModeDesc": "연속으로 스크롤되는 주 또는 고정된 월을 표시합니다. 사이드바 미니 캘린더에만 적용됩니다.",
+      "miniCalendarWeeklyClickAction": "주 번호 클릭 동작",
+      "miniCalendarWeeklyClickActionDesc": "주 번호를 클릭할 때 열 화면을 선택합니다. 파일 작업은 작업 편집기를, 다른 노트는 속성 편집기를 사용합니다. 모바일에서는 일반 Obsidian 보기로 노트를 엽니다.",
       "mobileAddTask": "선택한 날짜에 작업 추가",
       "mobileAgendaEmptyDay": "항목 없음",
       "mobileControls": "캘린더 컨트롤",
@@ -3994,5 +3997,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "bf410fa2e812b60ed8e1b1a07cd891660afd9251fc0e715eb8f23714265f5e13"
+  "sourceVersion": "b959bd46a3e8e22f648a3f96272b435126bd96282c6eff529a109d708ffa0f65"
 }

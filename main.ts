@@ -940,6 +940,7 @@ import {
 	normalizeSpecificFileHeading,
 	normalizeInlineTaskParentFileHeadingKeyword,
 	normalizeStoredFileTaskTemplateId,
+	resolveMiniCalendarClickAction,
 	OperonSettings,
 } from './src/types/settings';
 import {
@@ -21805,7 +21806,7 @@ export default class OperonPlugin extends Plugin {
 	private async openMiniCalendarNote(request: MiniCalendarNoteRequest): Promise<void> {
 		const { kind, dateKey, anchor, isCurrent } = request;
 		if (!isCurrent()) return;
-		const behavior = this.settings.miniCalendarClickAction ?? 'source-and-editor';
+		const behavior = resolveMiniCalendarClickAction(this.settings, kind === 'weekly' ? 'miniCalendarWeeklyClickAction' : 'miniCalendarDailyClickAction');
 		const resolved = await this.resolveOrCreatePeriodicNoteResult(kind, dateKey, undefined, isCurrent, undefined, isCurrent);
 		if (!isCurrent()) return;
 		const file = resolved.file;
@@ -21816,6 +21817,17 @@ export default class OperonPlugin extends Plugin {
 		const path = file.path;
 		let openingReady = false;
 		const canOpen = () => (openingReady || isCurrent()) && this.app.vault.getAbstractFileByPath(path) === file && file.path === path;
+		if (behavior === 'new-tab') {
+			if (!canOpen()) return;
+			const leaf = this.app.workspace.getLeaf('tab');
+			try {
+				await leaf.openFile(file, { active: true });
+			} catch (error) {
+				if (leaf.getViewState().type === 'empty') leaf.detach();
+				throw error;
+			}
+			return;
+		}
 		if (!Platform.isDesktopApp) {
 			if (canOpen()) await this.app.workspace.getLeaf(false).openFile(file);
 			return;

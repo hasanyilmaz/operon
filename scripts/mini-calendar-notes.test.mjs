@@ -17,11 +17,12 @@ const mainMethod = name => mainAst.statements.filter(ts.isClassDeclaration).flat
 const method = mainMethod('openMiniCalendarNote');
 const settingsSource = ts.createSourceFile('settings.ts', readFileSync(path.join(root, 'src/ui/settings-tab.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
 const settingsClass = settingsSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'OperonSettingsTab');
-const settingsMethods = ['isCalendarSidebarDefaultStateSettingKey', 'getDefaultSettingsSearchValue', 'getSettingsSearchDropdownOptions', 'buildCalendarSettingsItems', 'setControlValue', 'refreshMiniCalendarPreference'].map(name => settingsClass.members.find(member => member.name?.getText(settingsSource) === name).getText(settingsSource)).join('\n');
+const settingsMethods = ['isCalendarSidebarDefaultStateSettingKey', 'getDefaultSettingsSearchValue', 'getRawSettingsSearchValue', 'getSettingsSearchDropdownOptions', 'buildCalendarSettingsItems', 'setControlValue', 'refreshMiniCalendarPreference'].map(name => settingsClass.members.find(member => member.name?.getText(settingsSource) === name).getText(settingsSource)).join('\n');
 await build({
  stdin: { contents: `
  import { TFile, Platform, Notice } from './scripts/test-support/obsidian';
  import { resolveFileLightboxOpening } from './src/ui/file-lightbox-opening';
+ import { resolveMiniCalendarClickAction } from './src/types/settings';
  const t = (section, key) => key;
  const isTaskCardSetting = () => false;
  const readTaskEditorMarkdown = async (app, file) => file.content;
@@ -37,13 +38,13 @@ await build({
  export { miniCalendarWeek, MiniCalendarNoteOpener } from './src/ui/calendar/mini-calendar-notes';
  export { SettingsPreservationHarness } from './scripts/test-support/settings-preservation-harness';
  export { buildOperonSettingsBackupSelectedPatchV1 } from './src/core/settings-backup-apply';
- export { migrateSettings, DEFAULT_SETTINGS } from './src/types/settings';
+ export { migrateSettings, DEFAULT_SETTINGS, MINI_CALENDAR_CLICK_ACTION_KEYS, resolveMiniCalendarClickAction } from './src/types/settings';
  `, resolveDir: root, loader: 'ts' },
  outfile: path.join(directory, 'subject.mjs'), bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
  alias: { obsidian: path.join(root, 'scripts/test-support/obsidian.ts') },
 });
 const { Subject, SettingsSubject, OPERON_SETTINGS_SEARCH_REGISTRY, t: translate, TFile, Platform, Notice, moment, miniCalendarWeek, MiniCalendarNoteOpener, SettingsPreservationHarness,
- buildOperonSettingsBackupSelectedPatchV1, migrateSettings, DEFAULT_SETTINGS } = await import(pathToFileURL(path.join(directory, 'subject.mjs')).href);
+ buildOperonSettingsBackupSelectedPatchV1, migrateSettings, DEFAULT_SETTINGS, MINI_CALENDAR_CLICK_ACTION_KEYS, resolveMiniCalendarClickAction } = await import(pathToFileURL(path.join(directory, 'subject.mjs')).href);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
 function anchor() { return { isConnected: true, ownerDocument: { defaultView: { closed: false } } }; }
@@ -53,7 +54,7 @@ function fixture(kind, task, mode, mobile = false) {
  const file = new TFile(`${kind}/Note.md`); file.content = 'Existing content'; file.yamlTask = task ? { operonId: 'file-id' } : null;
  const events = []; const subject = new Subject();
  subject.settings = { miniCalendarClickAction: mode, keyMappings: [] };
- subject.app = { vault: { getAbstractFileByPath: () => file }, workspace: { getLeaf: () => ({ openFile: async candidate => events.push(['native', candidate]) }) } };
+ subject.app = { vault: { getAbstractFileByPath: () => file }, workspace: { getLeaf: (target) => ({ openFile: async (candidate, options) => events.push(['native', candidate, target, options]) }) } };
  subject.resolveOrCreatePeriodicNoteResult = async (requestedKind, date, prepared, canCommit) => {
   events.push(['resolve', requestedKind, date, canCommit()]); return { file, wasCreated: true, noticeShown: false };
  };
@@ -77,9 +78,62 @@ for (const kind of ['daily', 'weekly']) for (const task of [false, true]) for (c
  });
  test(`${kind} ${task ? 'task' : 'note'} ${mode} opens native on mobile`, async () => {
   const f = fixture(kind, task, mode, true); await f.subject.openMiniCalendarNote(f.request);
-  assert.equal(f.events.at(-1)[0], 'native'); assert.equal(f.events.some(e => e[0] === 'indexed'), false);
+  assert.deepEqual(f.events.at(-1), ['native', f.file, false, undefined]); assert.equal(f.events.some(e => e[0] === 'indexed'), false);
  });
 }
+for (const [kind, key] of [['daily', 'miniCalendarDailyClickAction'], ['weekly', 'miniCalendarWeeklyClickAction']]) {
+ for (const mobile of [false, true]) {
+  test(`${kind} opens a focused native tab on ${mobile ? 'mobile' : 'desktop'}`, async () => {
+   const f = fixture(kind, true, 'editor', mobile);
+   f.subject.settings[key] = 'new-tab';
+   await f.subject.openMiniCalendarNote(f.request);
+   assert.deepEqual(f.events, [
+    ['resolve', kind, f.request.dateKey, true],
+    ['native', f.file, 'tab', {active: true}],
+   ]);
+  });
+ }
+}
+for (const viewType of ['empty', 'markdown']) {
+ test(`failed native open ${viewType === 'empty' ? 'detaches the empty tab' : 'preserves a tab with a view'}`, async () => {
+  const f = fixture('daily', false, 'source');
+  f.subject.settings.miniCalendarDailyClickAction = 'new-tab';
+  let detached = false;
+  f.subject.app.workspace.getLeaf = target => {
+   assert.equal(target, 'tab');
+   return {
+    openFile: async () => { throw new Error('open failed'); },
+    getViewState: () => ({type: viewType}),
+    detach: () => { detached = true; },
+   };
+  };
+  await assert.rejects(f.subject.openMiniCalendarNote(f.request), /open failed/);
+  assert.equal(detached, viewType === 'empty');
+  assert.deepEqual(f.events, [['resolve', 'daily', f.request.dateKey, true]]);
+ });
+}
+test('daily and weekly notes use distinct choices and an obsolete new-tab request opens nothing', async () => {
+ const daily = fixture('daily', false, 'source');
+ daily.subject.settings.miniCalendarDailyClickAction = 'new-tab';
+ daily.subject.settings.miniCalendarWeeklyClickAction = 'editor';
+ await daily.subject.openMiniCalendarNote(daily.request);
+ assert.deepEqual(daily.events.at(-1), ['native', daily.file, 'tab', {active: true}]);
+ const weekly = fixture('weekly', false, 'source');
+ Object.assign(weekly.subject.settings, daily.subject.settings);
+ await weekly.subject.openMiniCalendarNote(weekly.request);
+ assert.deepEqual(weekly.events.at(-1), ['properties', false]);
+ const pending = fixture('daily', false, 'editor');
+ pending.subject.settings.miniCalendarDailyClickAction = 'new-tab';
+ const gate = deferred();
+ let current = true;
+ pending.request.isCurrent = () => current;
+ pending.subject.resolveOrCreatePeriodicNoteResult = async () => { await gate.promise; return {file: pending.file}; };
+ const opening = pending.subject.openMiniCalendarNote(pending.request);
+ current = false;
+ gate.resolve();
+ await opening;
+ assert.deepEqual(pending.events, []);
+});
 for (const kind of ['daily', 'weekly']) for (const task of [false, true]) {
  test(`new ${kind} ${task ? 'File Task' : 'note'} opens its editor without a notice while creation indexing settles`, async () => {
   const f = fixture(kind, task, 'source-and-editor'), gate = deferred(), notices = [];
@@ -156,56 +210,82 @@ test('ISO, local and custom formats label the exact Monday, including week-year 
  assert.equal(miniCalendarWeek('2026-11-23', 'GGGG-[W]WW', 'sunday').label, '48');
  assert.equal(miniCalendarWeek('2026-12-28', '[ww] YYYY-MM-DD').label, '53');
 });
-test('optional setting round trips, preserves other data, reloads absence and survives failed saves', async () => {
+test('independent click settings use the legacy value without writes and persist without changing the other choice', async () => {
  const f = new SettingsPreservationHarness();
+ const [daily, weekly] = MINI_CALENDAR_CLICK_ACTION_KEYS;
  try {
   const storage = f.createStorage(); await storage.initialize();
   const read = async () => JSON.parse(await f.adapter.read(f.canonicalPath));
-  const initial = await read(), attempts = f.canonicalAttempts;
+  const legacy = await read();
+  assert.equal(resolveMiniCalendarClickAction(storage.getSettings(), daily), 'source-and-editor');
+  legacy.settings.miniCalendarClickAction = 'editor';
+  f.seed(f.canonicalPath, JSON.stringify(legacy));
+  const attempts = f.canonicalAttempts;
+  await storage.reloadCanonicalSettingsPackage();
+  assert.equal(f.canonicalAttempts, attempts);
+  assert.equal(resolveMiniCalendarClickAction(storage.getSettings(), daily), 'editor');
+  assert.equal(resolveMiniCalendarClickAction(storage.getSettings(), weekly), 'editor');
+  assert.equal(storage.getSettings()[daily], undefined);
+  assert.equal(storage.getSettings()[weekly], undefined);
+  await storage.saveMiniCalendarClickAction(daily, 'new-tab');
+  assert.equal(resolveMiniCalendarClickAction(storage.getSettings(), weekly), 'editor');
+  await storage.saveMiniCalendarClickAction(weekly, 'source');
+  const saved = await read();
+  assert.equal(saved.settings[daily], 'new-tab');
+  assert.equal(saved.settings[weekly], 'source');
+  const unchanged = structuredClone(saved); delete unchanged.settings[daily]; delete unchanged.settings[weekly];
+  assert.deepEqual(unchanged, legacy);
   const restarted = f.createStorage(); await restarted.initialize();
-  assert.equal(f.canonicalAttempts, attempts); assert.equal(storage.getSettings().miniCalendarClickAction, undefined);
-  assert.equal(Object.hasOwn(initial.settings, 'miniCalendarClickAction'), false);
-  for (const value of ['source', 'source-and-editor', 'editor']) {
-   await storage.saveMiniCalendarClickAction(value); const saved = await read();
-   assert.equal(saved.settings.miniCalendarClickAction, value);
-   const unchanged = structuredClone(saved); delete unchanged.settings.miniCalendarClickAction;
-   assert.deepEqual(unchanged, initial);
-   await restarted.reloadCanonicalSettingsPackage(); assert.equal(restarted.getSettings().miniCalendarClickAction, value);
-   assert.equal(buildOperonSettingsBackupSelectedPatchV1({ selectedGroups: ['general'], candidateSettings: restarted.getSettings() }).miniCalendarClickAction, value);
-  }
+  const settings = restarted.getSettings();
+  assert.equal(resolveMiniCalendarClickAction(settings, daily), 'new-tab');
+  assert.equal(resolveMiniCalendarClickAction(settings, weekly), 'source');
+  const patch = buildOperonSettingsBackupSelectedPatchV1({ selectedGroups: ['general'], candidateSettings: settings });
+  assert.equal(patch[daily], 'new-tab');
+  assert.equal(patch[weekly], 'source');
+  await assert.rejects(storage.saveMiniCalendarClickAction(daily, 'invalid'));
   f.writeFault = 'throw-before';
-  await assert.rejects(storage.saveMiniCalendarClickAction('source'));
-  assert.equal(storage.getSettings().miniCalendarClickAction, 'editor'); assert.equal((await read()).settings.miniCalendarClickAction, 'editor');
-  f.writeFault = 'none'; const missing = await read(); delete missing.settings.miniCalendarClickAction;
-  f.seed(f.canonicalPath, JSON.stringify(missing)); await restarted.reloadCanonicalSettingsPackage();
-  assert.equal(restarted.getSettings().miniCalendarClickAction, undefined);
-  assert.equal(Object.hasOwn(buildOperonSettingsBackupSelectedPatchV1({ selectedGroups: ['general'], candidateSettings: restarted.getSettings() }), 'miniCalendarClickAction'), false);
+  await assert.rejects(storage.saveMiniCalendarClickAction(weekly, 'editor'));
+  assert.equal(storage.getSettings()[weekly], 'source');
+  assert.deepEqual(await read(), saved);
+  f.writeFault = 'none';
+  delete saved.settings[daily]; f.seed(f.canonicalPath, JSON.stringify(saved));
+  await restarted.reloadCanonicalSettingsPackage();
+  assert.equal(restarted.getSettings()[daily], undefined);
+  assert.equal(resolveMiniCalendarClickAction(restarted.getSettings(), daily), 'editor');
+  assert.equal(restarted.getSettings()[weekly], 'source');
+  assert.equal(migrateSettings({ ...DEFAULT_SETTINGS, [daily]: 'invalid' })[daily], undefined);
   assert.equal(migrateSettings({ ...DEFAULT_SETTINGS, miniCalendarClickAction: 'invalid' }).miniCalendarClickAction, undefined);
  } finally { await f.dispose(); }
 });
 
-
-test('Settings Search exposes the Mini Calendar group, default, and three editor-aware options', () => {
+test('Settings Search exposes independent daily and weekly controls with four opening choices', () => {
  const ui = new SettingsSubject();
- const entry = OPERON_SETTINGS_SEARCH_REGISTRY.find(entry => entry.key === 'miniCalendarClickAction');
- assert.equal(entry.tabId, 'viewsCalendar'); assert.equal(entry.control, 'dropdown');
+ ui.settings = { miniCalendarClickAction: 'source', miniCalendarDailyClickAction: 'new-tab' };
+ const entries = MINI_CALENDAR_CLICK_ACTION_KEYS.map(key => OPERON_SETTINGS_SEARCH_REGISTRY.find(entry => entry.key === key));
  ui.buildTaskSettingsGroups = sections => sections;
- const groups = ui.buildCalendarSettingsItems([entry]);
- assert.deepEqual(groups.find(group => group[0] === 'miniCalendarTitle')[1], ['miniCalendarCompact', 'miniCalendarInfoBar', 'miniCalendarViewMode', 'miniCalendarClickAction']);
- assert.equal(ui.getDefaultSettingsSearchValue('miniCalendarClickAction'), 'source-and-editor');
- const choices = ui.getSettingsSearchDropdownOptions('miniCalendarClickAction');
- assert.deepEqual(Object.keys(choices), ['source', 'source-and-editor', 'editor']);
- assert.equal(translate('settings', choices.editor), 'Task / Property Editor Only');
- assert.equal(translate('settings', choices['source-and-editor']), 'Source File + Task / Property Editor');
+ const groups = ui.buildCalendarSettingsItems(entries);
+ assert.deepEqual(groups.find(group => group[0] === 'miniCalendarTitle')[1], ['miniCalendarCompact', 'miniCalendarInfoBar', 'miniCalendarViewMode', ...MINI_CALENDAR_CLICK_ACTION_KEYS]);
+ for (const entry of entries) {
+  assert.equal(entry.tabId, 'viewsCalendar'); assert.equal(entry.control, 'dropdown');
+  assert.equal(ui.getDefaultSettingsSearchValue(entry.key), 'source-and-editor');
+  const choices = ui.getSettingsSearchDropdownOptions(entry.key);
+  assert.deepEqual(Object.keys(choices), ['source', 'source-and-editor', 'editor', 'new-tab']);
+  assert.equal(translate('settings', choices.editor), 'Task / Property Editor Only');
+  assert.equal(translate('calendar', choices['new-tab']), 'Source File (New Tab)');
+ }
+ assert.equal(ui.getRawSettingsSearchValue('miniCalendarDailyClickAction'), 'new-tab');
+ assert.equal(ui.getRawSettingsSearchValue('miniCalendarWeeklyClickAction'), 'source');
 });
 test('declarative setting writes use the storage transaction and refresh controls even on failure', async () => {
  const ui = new SettingsSubject(), calls = [];
- ui.storage = { saveMiniCalendarClickAction: async value => calls.push(value) };
+ ui.storage = { saveMiniCalendarClickAction: async (key, value) => calls.push([key, value]) };
  ui.notifySettingsChanged = () => calls.push('changed'); ui.updateNativeSettingsDefinitions = () => calls.push('refresh');
- await ui.setControlValue('miniCalendarClickAction', 'editor');
- assert.deepEqual(calls, ['editor', 'changed', 'refresh']); calls.length = 0;
+ await ui.setControlValue('miniCalendarDailyClickAction', 'editor');
+ assert.deepEqual(calls, [['miniCalendarDailyClickAction', 'editor'], 'changed', 'refresh']); calls.length = 0;
+ await ui.setControlValue('miniCalendarWeeklyClickAction', 'new-tab');
+ assert.deepEqual(calls, [['miniCalendarWeeklyClickAction', 'new-tab'], 'changed', 'refresh']); calls.length = 0;
  ui.storage.saveMiniCalendarClickAction = async () => { throw new Error('write failed'); };
- await assert.rejects(ui.setControlValue('miniCalendarClickAction', 'source'));
+ await assert.rejects(ui.setControlValue('miniCalendarWeeklyClickAction', 'source'));
  assert.deepEqual(calls, ['refresh']);
 });
 
@@ -240,16 +320,16 @@ test('view mode defaults stay in memory; mode and click behavior save independen
   assert.equal(migrateSettings({ ...DEFAULT_SETTINGS, miniCalendarViewMode: 'invalid' }).miniCalendarViewMode, undefined);
   await assert.rejects(storage.saveMiniCalendarViewMode('invalid'));
   assert.equal(f.canonicalAttempts, attempts);
-  await Promise.all([storage.saveMiniCalendarViewMode('month'), storage.saveMiniCalendarClickAction('editor')]);
+  await Promise.all([storage.saveMiniCalendarViewMode('month'), storage.saveMiniCalendarClickAction('miniCalendarDailyClickAction', 'editor')]);
   const saved = await read();
-  assert.equal(saved.settings.miniCalendarViewMode, 'month'); assert.equal(saved.settings.miniCalendarClickAction, 'editor');
+  assert.equal(saved.settings.miniCalendarViewMode, 'month'); assert.equal(saved.settings.miniCalendarDailyClickAction, 'editor');
   assert.equal(Object.hasOwn(initial.settings, 'miniCalendarCompact'),false);
   await storage.saveMiniCalendarCompact(false);
   await restarted.reloadCanonicalSettingsPackage(); assert.equal(restarted.getSettings().miniCalendarCompact,false);
   f.writeFault='throw-before'; await assert.rejects(storage.saveMiniCalendarCompact(true));
   assert.equal(storage.getSettings().miniCalendarCompact,false); assert.equal((await read()).settings.miniCalendarCompact,false);
   f.writeFault='none';
-  const unchanged = structuredClone(saved); delete unchanged.settings.miniCalendarViewMode; delete unchanged.settings.miniCalendarClickAction;
+  const unchanged = structuredClone(saved); delete unchanged.settings.miniCalendarViewMode; delete unchanged.settings.miniCalendarDailyClickAction;
   assert.deepEqual(unchanged, initial);
   await restarted.reloadCanonicalSettingsPackage(); assert.equal(restarted.getSettings().miniCalendarViewMode, 'month');
   f.writeFault = 'throw-before'; await assert.rejects(storage.saveMiniCalendarViewMode('continuous'));

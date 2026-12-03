@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3949,
-  "keyFingerprint": "7a209a298b3ce796c9d7daf796ba383f1724d302e517defbed2c2400a1c8fcbf",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -157,12 +157,12 @@
       "materializationUnsupportedConditions": "Condizioni di filtro che non possono essere applicate automaticamente",
       "materializationUnsupportedLogic": "Le condizioni all'interno dei gruppi \"{{logic}}\" non possono essere applicate automaticamente.",
       "materializationUpdates": "Cambierà",
-      "miniCalendarClickAction": "Comportamento al clic",
-      "miniCalendarClickActionDesc": "Scegli cosa aprire facendo clic su un giorno o un numero di settimana. Le attività di file usano l’editor attività; le altre note, l’editor proprietà. Su mobile le note si aprono nella vista normale di Obsidian.",
       "miniCalendarCollapse": "Mostra settimana compatta",
       "miniCalendarCompact": "Modalità compatta",
       "miniCalendarCompactDesc": "Mostra una settimana e le sue attività aperte nel mini calendario laterale.",
       "miniCalendarContinuous": "Settimane continue",
+      "miniCalendarDailyClickAction": "Comportamento al clic su un giorno",
+      "miniCalendarDailyClickActionDesc": "Scegli cosa aprire facendo clic su un giorno. Le attività di file usano l’editor attività. Le altre note usano l’editor proprietà. Su mobile le note si aprono nella vista normale di Obsidian.",
       "miniCalendarExpand": "Mostra calendario completo",
       "miniCalendarInfoBar": "Barra informativa",
       "miniCalendarInfoBarDesc": "Mostra la barra colorata e il conteggio delle attività sotto il mini calendario laterale.",
@@ -171,9 +171,12 @@
       "miniCalendarMonth": "Mese",
       "miniCalendarOpenWeek": "Apri settimana {{week}}: {{title}}",
       "miniCalendarSaveFailed": "Impossibile salvare la preferenza del mini calendario.",
+      "miniCalendarSourceNewTab": "File sorgente (nuova scheda)",
       "miniCalendarTitle": "Mini calendario",
       "miniCalendarViewMode": "Modalità di visualizzazione",
       "miniCalendarViewModeDesc": "Mostra settimane a scorrimento continuo o un mese fisso. Si applica solo al mini calendario nella barra laterale.",
+      "miniCalendarWeeklyClickAction": "Comportamento al clic su una settimana",
+      "miniCalendarWeeklyClickActionDesc": "Scegli cosa aprire facendo clic su un numero di settimana. Le attività di file usano l’editor attività. Le altre note usano l’editor proprietà. Su mobile le note si aprono nella vista normale di Obsidian.",
       "mobileAddTask": "Aggiungi attività al giorno selezionato",
       "mobileAgendaEmptyDay": "Nessun elemento",
       "mobileControls": "Controlli del calendario",
@@ -3994,5 +3997,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "fb1d7d004389585170af158edf1800e040f7385c56fde92ff255b52aad9d4e2b"
+  "sourceVersion": "100aab94b18b68e5300d539a35f81c56ab557f246029a4b1f7409e6717a677c9"
 }

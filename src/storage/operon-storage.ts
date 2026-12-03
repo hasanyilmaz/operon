@@ -25,7 +25,7 @@ import { editPropertyPoolPreferences, resolvePropertyPoolFavorite, type Property
 import { App } from 'obsidian';
 import { normalizeLightboxSizes, type LightboxSizeProfile, type LightboxSizeAxis } from '../core/lightbox-size';
 import type { LocationPickerDefaultChange } from '../core/location-picker-defaults';
-import { OperonSettings, DEFAULT_SETTINGS, migrateSettings, type KeyMapping } from '../types/settings';
+import { OperonSettings, DEFAULT_SETTINGS, MINI_CALENDAR_CLICK_ACTION_KEYS, MINI_CALENDAR_CLICK_ACTIONS, migrateSettings, type KeyMapping, type MiniCalendarClickActionKey } from '../types/settings';
 import { WriteQueue } from './write-queue';
 import { PinnedCache } from './pinned-cache';
 import { RepeatSeriesStore } from './repeat-series-store';
@@ -1062,8 +1062,8 @@ export class OperonStorage {
 		});
 	}
 
-	async saveMiniCalendarClickAction(value: string): Promise<void> {
-		await this.saveMiniCalendarPreference('miniCalendarClickAction', value);
+	async saveMiniCalendarClickAction(key: MiniCalendarClickActionKey, value: string): Promise<void> {
+		await this.saveMiniCalendarPreference(key, value);
 	}
 	async saveMiniCalendarViewMode(value: string): Promise<void> {
 		await this.saveMiniCalendarPreference('miniCalendarViewMode', value);
@@ -1075,8 +1075,8 @@ export class OperonStorage {
 		await this.saveMiniCalendarPreference('miniCalendarInfoBar', value);
 	}
 	/** Publish a single preference only after its serialized, narrow CAS succeeds. */
-	private async saveMiniCalendarPreference(key: 'miniCalendarClickAction' | 'miniCalendarViewMode' | 'miniCalendarCompact' | 'miniCalendarInfoBar', value: string | boolean): Promise<void> {
-		const allowed: readonly (string | boolean)[] = key === 'miniCalendarCompact' || key === 'miniCalendarInfoBar' ? [true, false] : key === 'miniCalendarViewMode' ? ['continuous', 'month'] : ['source', 'source-and-editor', 'editor'];
+	private async saveMiniCalendarPreference(key: MiniCalendarClickActionKey | 'miniCalendarViewMode' | 'miniCalendarCompact' | 'miniCalendarInfoBar', value: string | boolean): Promise<void> {
+		const allowed: readonly (string | boolean)[] = key === 'miniCalendarCompact' || key === 'miniCalendarInfoBar' ? [true, false] : key === 'miniCalendarViewMode' ? ['continuous', 'month'] : MINI_CALENDAR_CLICK_ACTIONS;
 		if (!allowed.includes(value)) throw new Error('Invalid Mini Calendar preference');
 		await this.enqueueSettingsTransaction(async () => {
 			const expected = this.settings[key];
@@ -1987,6 +1987,11 @@ export class OperonStorage {
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.statusDockClickAction === undefined) delete candidateInput.statusDockClickAction;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.statusDockSections === undefined) delete candidateInput.statusDockSections;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarClickAction === undefined) delete candidateInput.miniCalendarClickAction;
+				if (entry.selectedGroups.includes('general')) {
+					for (const key of MINI_CALENDAR_CLICK_ACTION_KEYS) {
+						if (entry.previousSettings[key] === undefined) delete candidateInput[key];
+					}
+				}
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarCompact === undefined) delete candidateInput.miniCalendarCompact;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarInfoBar === undefined) delete candidateInput.miniCalendarInfoBar;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarViewMode === undefined) delete candidateInput.miniCalendarViewMode;
@@ -2099,6 +2104,9 @@ export class OperonStorage {
 		if (normalized.miniCalendarInfoBar === undefined) delete this.settings.miniCalendarInfoBar;
 		if (normalized.miniCalendarViewMode === undefined) delete this.settings.miniCalendarViewMode;
 		if (normalized.miniCalendarClickAction === undefined) delete this.settings.miniCalendarClickAction;
+		for (const key of MINI_CALENDAR_CLICK_ACTION_KEYS) {
+			if (normalized[key] === undefined) delete this.settings[key];
+		}
 		if (normalized.workspaceTweaksCoreQuickSwitcherOpenBehavior === undefined) delete this.settings.workspaceTweaksCoreQuickSwitcherOpenBehavior;
 		if (!Object.prototype.hasOwnProperty.call(normalized, 'statusDockCreatorStartsTimer')) delete this.settings.statusDockCreatorStartsTimer;
 		if (!Object.prototype.hasOwnProperty.call(normalized, 'statusDockShowSeconds')) delete this.settings.statusDockShowSeconds;
