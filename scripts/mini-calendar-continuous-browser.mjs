@@ -116,7 +116,24 @@ try {
   await assertCompactWeek(page,activityDates,touch);
   await settle(page);
   await assertMiniCalendarGeometry(page, true);
-  if (!touch && width === 320 && height === 480) await assertTaskActivity(page,activityDates);
+  if (!touch && width === 320 && height === 480) {
+   await assertTaskActivity(page,activityDates);
+   const toggle = page.locator('.operon-mini-compact-toggle');
+   await toggle.click();
+   await page.evaluate(() => view.navigate('2026-12-30'));
+   await page.locator('[data-date-key="2027-01-01"]').hover();
+   const year = page.locator('.operon-calendar-year-button');
+   await year.click();
+   assert.equal(await year.evaluate(el => el.firstChild.textContent), '2027');
+   const picker = page.locator('.operon-calendar-month-picker');
+   assert.equal(await picker.locator('.operon-calendar-month-picker-years [aria-pressed="true"]').innerText(), '2027');
+   assert.equal(await picker.locator('.operon-calendar-month-picker-months [aria-pressed="true"]').getAttribute('data-month-label'), 'January');
+   await picker.locator('[data-month-label="February"]').click();
+   assert.equal(await page.evaluate(() => view.navigationDate), '2027-02-01');
+   await toggle.click();
+   await page.evaluate(date => view.navigate(date), activityDates.today);
+   await settle(page);
+  }
   if (!touch && width === 320 && height === 480) {
    const theme = await page.addStyleTag({ content: 'button:not(.clickable-icon){box-shadow:0 2px 3px #aaa,0 1px 2px #bbb}' });
    for (const selector of ['.operon-calendar-sidebar-month-day', '.operon-calendar-sidebar-month-weeknum']) {

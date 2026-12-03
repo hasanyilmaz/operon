@@ -211,19 +211,30 @@ export async function assertCompactWeek(page, dates, touch) {
  const scans = await page.evaluate(()=>taskSource.scans);
  const week = page.locator('[data-week-date]').first();
  const weekLabel = await scope.innerText();
+ const header = page.locator('.operon-calendar-date-button');
+ const headerLabel = () => header.evaluate(el => el.firstChild.textContent);
+ assert.equal(await headerLabel(), weekLabel);
  if (!touch) {
-  const header = page.locator('.operon-calendar-date-button');
-  const headerLabel = () => header.evaluate(el => el.firstChild.textContent);
-  const idleHeader = await headerLabel();
   await week.hover();
   assert.equal(await headerLabel(), weekLabel);
   await moveThroughMiniCalendarGap(page, week, day(dates.monday));
   assert.equal(await headerLabel(), weekLabel);
   assert.equal(await scope.innerText(), weekLabel);
   assert.equal(await week.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(64, 160, 255)');
-  await page.locator('#outside').hover();
-  assert.equal(await headerLabel(), idleHeader);
+  await row.first().hover();
+  assert.equal(await headerLabel(), weekLabel);
   assert.equal(await scope.innerText(), weekLabel);
+  assert.deepEqual(await names(), ['both','today','future-due-only','planned']);
+  await assertMiniCalendarIdleCells(page);
+  assert.equal(await headerLabel(), weekLabel);
+  await day(dates.friday).hover();
+  const fridayLabel = await scope.innerText();
+  assert.notEqual(fridayLabel, weekLabel);
+  await row.first().hover();
+  assert.deepEqual(await names(), ['future-due-only','planned']);
+  assert.equal(await headerLabel(), fridayLabel);
+  await assertMiniCalendarIdleCells(page);
+  assert.equal(await headerLabel(), fridayLabel);
  }
  if (touch) {
   await day(dates.today).tap(); assert.equal(await page.evaluate(()=>opened.length),0);
@@ -238,6 +249,7 @@ export async function assertCompactWeek(page, dates, touch) {
  assert.deepEqual(await names(), ['both','today']);
  assert.equal(await page.locator('.operon-mini-task-metric b.is-today').innerText(),'2');
  assert.notEqual(await scope.innerText(),weekLabel);
+ assert.equal(await headerLabel(), await scope.innerText());
  await row.first().locator('.operon-pinned-sidebar-desc').click();
  await row.first().locator('.operon-pinned-sidebar-desc').dispatchEvent('click',{ctrlKey:true});
  await row.first().locator('.operon-pinned-sidebar-status').click();
@@ -259,10 +271,25 @@ export async function assertCompactWeek(page, dates, touch) {
  const selected = page.locator('[data-date-key][aria-pressed=true]');
  const next = await selected.getAttribute('data-date-key');
  assert.equal((Date.parse(next)-Date.parse(dates.today))/86400000,7);
+ assert.equal(await headerLabel(), await scope.innerText());
  await page.locator('.operon-calendar-sidebar-month-nav-button').first().click();
  assert.deepEqual(await names(),['both','today']);
  if (touch) await week.tap(); else { await page.keyboard.press('Tab'); await week.focus(); }
  assert.deepEqual(await names(),['both','today','future-due-only','planned']);
+ assert.equal(await headerLabel(), weekLabel);
+ await page.locator('.operon-calendar-sidebar-month-nav-button').last().click();
+ assert.equal(await day(dates.today).count(), 0);
+ const openedBeforeToday = await page.evaluate(() => opened.length);
+ if (touch) await header.tap(); else await header.click();
+ assert.equal(await day(dates.today).getAttribute('aria-pressed'), 'true');
+ assert.ok(await day(dates.today).evaluate(el => el === document.activeElement));
+ assert.equal(await week.getAttribute('aria-pressed'), 'false');
+ assert.deepEqual(await names(), ['both','today']);
+ assert.equal(await headerLabel(), await scope.innerText());
+ assert.notEqual(await headerLabel(), weekLabel);
+ assert.equal(await page.evaluate(() => opened.length), openedBeforeToday);
+ await assertMiniCalendarIdleCells(page);
+ if (touch) await week.tap(); else await week.focus();
  await page.evaluate(() => taskSource.move('both', null));
  assert.deepEqual(await names(),['today','future-due-only','planned']);
  await page.evaluate(date => taskSource.move('both', {dateScheduled:date.monday,dateDue:date.today}),dates);

@@ -123,7 +123,12 @@ export class MiniCalendarView extends ItemView {
 			decorateTaskCell: this.taskSummary?.decorate, boundedDates: true, dateKey: this.navigationDate, selectedDate: this.anchorDate, today, locale,
 			dateDisplayFormat: settings.dateDisplayFormat, weekStart: settings.calendarWeekStart,
 			showWeekNumbers: settings.calendarSidebarShowWeekNumbers,
-			onToday: () => { this.compactDay = null; this.navigate(toLocalDate(this.clock())); },
+			onToday: () => {
+				const date = toLocalDate(this.clock());
+				this.compactDay = compact ? date : null;
+				this.navigate(date);
+				if (compact) this.contentEl.querySelector<HTMLButtonElement>(`button[data-date-key="${date}"]`)?.focus({ preventScroll: true });
+			},
 			onShiftMonth: delta => {
 				if (compact) {
 					const target = miniCalendarDate(miniCalendarDay(this.compactDay ?? this.navigationDate) + delta * 7);
@@ -176,7 +181,11 @@ export class MiniCalendarView extends ItemView {
 			if (this.compactDay && miniCalendarWeekStart(miniCalendarDay(this.compactDay), options.weekStart)
 				!== miniCalendarWeekStart(miniCalendarDay(this.navigationDate), options.weekStart)) this.compactDay = null;
 			this.compactWeek = new MiniCalendarCompactWeek(root, options, this.taskSummary, this.compactControls,
-				() => !!this.getSettings().fileTaskDisplayTitleEnabled, date => { this.compactDay = date; }, this.compactDay);
+				() => !!this.getSettings().fileTaskDisplayTitleEnabled, (day, monday) => {
+					this.compactDay = day;
+					if (day) this.dateNavigation?.update(day);
+					else this.showWeekInHeader(monday);
+				}, this.compactDay);
 		} else if (continuous) {
 			this.dateNavigation = renderMiniCalendarHeader(root, options);
 			const position = oldPosition ? { ...oldPosition, week: miniCalendarWeekStart(miniCalendarDay(this.navigationDate), settings.calendarWeekStart) } : undefined;
@@ -207,11 +216,15 @@ export class MiniCalendarView extends ItemView {
 		return miniCalendarWeek(monday, settings.weeklyNoteFormat, settings.calendarWeekStart, this.resolveWeekStart);
 	}
 
+	private showWeekInHeader(monday: string): void {
+		const { label, year } = this.describeWeek(monday);
+		this.dateNavigation?.update(monday, { label: miniCalendarWeekLabel(label), year });
+	}
+
 	private updateDateNavigation(): void {
 		const weekDate = this.hoveredCell?.dataset.weekDate;
 		if (weekDate) {
-			const { label, year } = this.describeWeek(weekDate);
-			this.dateNavigation?.update(weekDate, { label: miniCalendarWeekLabel(label), year });
+			this.showWeekInHeader(weekDate);
 			return;
 		}
 		const day = this.scroller ? this.hoveredCell?.dataset.dateKey : undefined;
@@ -231,6 +244,7 @@ export class MiniCalendarView extends ItemView {
 	}
 
 	private readonly onCellPointer = (event: PointerEvent): void => {
+		if (this.compactWeek) return;
 		if (event.pointerType !== 'mouse') {
 			if (event.type === 'pointerover') this.clearPreview();
 			return;
@@ -270,7 +284,7 @@ export class MiniCalendarView extends ItemView {
 		this.monthPickerAnchor = anchor;
 		anchor.setAttribute('aria-expanded', 'true');
 		this.closeMonthPicker = showCalendarMonthPicker(anchor, {
-			dateKey: this.navigationDate, locale: getAppLocale(this.app),
+			dateKey: this.compactDay ?? this.navigationDate, locale: getAppLocale(this.app),
 			onSelect: date => { this.compactDay = null; this.navigate(date); },
 			onClose: () => {
 				this.closeMonthPicker = null;

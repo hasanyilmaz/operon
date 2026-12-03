@@ -18940,12 +18940,13 @@ body .operon-calendar-month-picker button.operon-calendar-toolbar-button[aria-pr
 	color: var(--operon-calendar-weekend-day-color);
 }
 
-.operon-mini-calendar-view:not(.is-hovering-calendar-cell) .operon-calendar-sidebar-month-day.is-today,
-.operon-mini-calendar-view button.operon-calendar-sidebar-month-weeknum:where(:enabled):is(:hover, .is-pointer-preview),
-.operon-mini-calendar-view .operon-calendar-sidebar-month-day:where(:enabled):is(:hover, .is-pointer-preview),
+.operon-mini-calendar-view:not(.is-compact, .is-hovering-calendar-cell) .operon-calendar-sidebar-month-day.is-today,
+.operon-mini-calendar-view:where(:not(.is-compact)) button.operon-calendar-sidebar-month-weeknum:where(:enabled):is(:hover, .is-pointer-preview),
+.operon-mini-calendar-view:where(:not(.is-compact)) .operon-calendar-sidebar-month-day:where(:enabled):is(:hover, .is-pointer-preview),
+.operon-mini-calendar-view.is-compact .operon-mini-compact-week > button.is-anchor,
 .operon-calendar-root.is-sidebar-mode .operon-calendar-sidebar .operon-calendar-sidebar-month-day:hover,
-.operon-mini-calendar-view:not(.is-hovering-calendar-cell) button.operon-calendar-sidebar-month-weeknum:focus-visible,
-.operon-mini-calendar-view:not(.is-hovering-calendar-cell) .operon-calendar-sidebar-month-day:focus-visible,
+.operon-mini-calendar-view:not(.is-compact, .is-hovering-calendar-cell) button.operon-calendar-sidebar-month-weeknum:focus-visible,
+.operon-mini-calendar-view:not(.is-compact, .is-hovering-calendar-cell) .operon-calendar-sidebar-month-day:focus-visible,
 .operon-calendar-root.is-sidebar-mode .operon-calendar-sidebar .operon-calendar-sidebar-month-day:focus-visible {
 	border-color: var(--interactive-accent);
 	background: color-mix(in srgb, var(--interactive-accent) 9%, transparent);
@@ -18961,12 +18962,13 @@ body .operon-calendar-month-picker button.operon-calendar-toolbar-button[aria-pr
 	color: color-mix(in srgb, var(--text-faint) 75%, var(--operon-calendar-weekend-day-color, var(--text-normal)));
 }
 
-.operon-mini-calendar-view:not(.is-hovering-calendar-cell) .operon-calendar-sidebar-month-day.is-today,
-.operon-mini-calendar-view .operon-calendar-sidebar-month-day.is-today:is(:hover, .is-pointer-preview) {
+.operon-mini-calendar-view:not(.is-compact, .is-hovering-calendar-cell) .operon-calendar-sidebar-month-day.is-today,
+.operon-mini-calendar-view:where(:not(.is-compact)) .operon-calendar-sidebar-month-day.is-today:is(:hover, .is-pointer-preview),
+.operon-mini-calendar-view.is-compact .operon-calendar-sidebar-month-day.is-today.is-anchor {
 	color: var(--text-accent);
 }
 
-.operon-mini-calendar-view.is-hovering-calendar-cell :is(.operon-calendar-sidebar-month-day, button.operon-calendar-sidebar-month-weeknum):focus-visible,
+.operon-mini-calendar-view:is(.is-hovering-calendar-cell, .is-compact) :is(.operon-calendar-sidebar-month-day, button.operon-calendar-sidebar-month-weeknum):focus-visible,
 .operon-mini-calendar-view .operon-calendar-sidebar-month-day.is-today:focus-visible {
 	outline: 1px solid var(--interactive-accent);
 	outline-offset: -3px;

@@ -1,3 +1,4 @@
+import { weekMondayOffset } from '../../core/calendar-row-week';
 import { t } from '../../core/i18n';
 import type { IndexedTask } from '../../types/fields';
 import type { SidebarTaskRows } from '../sidebar-task-rows';
@@ -12,20 +13,23 @@ export interface MiniCalendarCompactControls {
 	cleanupMenus(root: HTMLElement): void;
 }
 
-/** One mounted week. Only its task list changes when a cell gains pointer or keyboard focus. */
+/** One mounted week, with a selection shared by the list, header, and summary. */
 export class MiniCalendarCompactWeek {
 	private readonly grid: HTMLElement;
 	private readonly list: HTMLElement;
 	private readonly first: string;
+	private readonly monday: string;
 	private readonly rows = new Map<string, HTMLElement>();
 	private lastTap: HTMLElement | null = null;
 	private touch = false;
 
 	constructor(container: HTMLElement, options: MiniCalendarOptions,
 		private readonly summary: MiniCalendarTaskSummary, private readonly controls: MiniCalendarCompactControls,
-		private readonly displayFileTitle: () => boolean, private readonly select: (date: string | null) => void,
+		private readonly displayFileTitle: () => boolean, private readonly select: (day: string | null, monday: string) => void,
 		private day: string | null) {
-		this.first = miniCalendarDate(miniCalendarWeekStart(miniCalendarDay(options.dateKey), options.weekStart));
+		const firstDay = miniCalendarWeekStart(miniCalendarDay(options.dateKey), options.weekStart);
+		this.first = miniCalendarDate(firstDay);
+		this.monday = miniCalendarDate(firstDay + weekMondayOffset(options.weekStart));
 		const [year, month, date] = this.first.split('-').map(Number);
 		const start = new Date(0);
 		start.setFullYear(year, month - 1, date);
@@ -76,7 +80,6 @@ export class MiniCalendarCompactWeek {
 		const day = cell.dataset.dateKey ?? null;
 		if (day !== this.day) {
 			this.day = day;
-			this.select(day);
 			this.updateSelection();
 			this.list.scrollTop = 0;
 		}
@@ -89,6 +92,7 @@ export class MiniCalendarCompactWeek {
 			cell.classList.toggle('is-anchor', selected);
 			cell.setAttribute('aria-pressed', String(selected));
 		}
+		this.select(this.day, this.monday);
 		this.summary.selectCompactDay(this.day);
 		this.refresh();
 	}

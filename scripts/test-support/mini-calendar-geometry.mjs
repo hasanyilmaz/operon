@@ -69,6 +69,7 @@ export async function assertMiniCalendarIdleCells(page) {
  const cells = await page.locator('#panel button:is([data-date-key], [data-week-date])').evaluateAll(buttons => buttons.map(button => {
   const style = getComputedStyle(button);
   return {
+   selected: button.closest('.is-compact') ? button.getAttribute('aria-pressed') === 'true' : button.classList.contains('is-today'),
    date: button.dataset.dateKey ?? button.dataset.weekDate,
    today: button.classList.contains('is-today'),
    border: style.borderTopColor,
@@ -77,8 +78,8 @@ export async function assertMiniCalendarIdleCells(page) {
  }));
  assert.equal(cells.filter(cell => cell.today).length, 1);
  for (const cell of cells) {
-  assert.equal(cell.border, cell.today ? 'rgb(64, 160, 255)' : 'rgba(0, 0, 0, 0)', cell.date);
-  if (cell.today) assert.notEqual(cell.fill, 'rgba(0, 0, 0, 0)', cell.date);
+  assert.equal(cell.border, cell.selected ? 'rgb(64, 160, 255)' : 'rgba(0, 0, 0, 0)', cell.date);
+  if (cell.selected) assert.notEqual(cell.fill, 'rgba(0, 0, 0, 0)', cell.date);
  }
 }
 
