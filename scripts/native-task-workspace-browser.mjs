@@ -951,11 +951,14 @@ try {
   assert.equal(await additional.getByRole('option',{name:'Assignees',exact:true}).count(),0,format+' Activity field is omitted from Additional');
   assert.equal(await additional.getByRole('option',{name:'temperature',exact:true}).locator('[data-test-set-icon]').getAttribute('data-test-set-icon'),'compass',format+' Auto property uses its assigned icon in Additional');
   checks+=4;
+  await page.waitForFunction(() => document.activeElement?.matches('.operon-searchable-option-picker-search'));
   await page.keyboard.press('Escape');
+  await additional.waitFor({ state: 'detached' });
   await page.evaluate(()=>layoutEditor.filePropertyRows.get('Calories').action.click());
   await check(()=>typeof layoutEditor.closeFilePropertyPicker,'function',format+' absent header opens the existing native picker');
+  await page.waitForFunction(() => document.activeElement?.matches('.operon-custom-number-picker-input'));
   await page.keyboard.press('Escape');
-  await page.evaluate(()=>layoutEditor.initialFileProperties);
+  await check(()=>layoutEditor.closeFilePropertyPicker,null,format+' Escape dismisses the native picker');
   await check(()=>[layoutEditor.filePropertyRows.get('Calories').action.hidden,layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.getFilePropertyChanges().length,layoutEditor.getInlinePropertyChanges().length],[false,true,0,0,0],format+' cancelling retains the configured header without creating a property');
   await page.evaluate(()=>layoutEditor.setFilePropertyValue('Calories',0));
   await check(()=>[layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.fileBodyContext.format==='yaml'?layoutEditor.getFilePropertyChanges().length:layoutEditor.getInlinePropertyChanges().length],[false,1,1],format+' an explicit zero creates exactly one pending property change');
