@@ -2,7 +2,7 @@
 Notes: Render task chips and actions on a task wikilink, for file and inline tasks
 Icon: link
 Color: "#ca8a04"
-Updated: 2026-10-19T22:28:59+02:00
+Updated: 2026-12-03T23:21:21+03:00
 ---
 
 # Task Wikilink Overlay
@@ -93,7 +93,7 @@ On desktop, supported links **inside the task description** use the [[DOCS-151 L
 
 ## Configure it
 
-The overlay's chips and configurable actions are set in **Settings → Operon → Interface → Task Chips → Task Wikilink Overlay Chips**. There you choose which chips appear and their order, and toggle each configurable action: the checkbox action, the timer, pin, note, subtask, and Source. The desktop **Source action** starts enabled and follows the row's hover/focus visibility; its setting is independent of the optional Source metadata chip. It opens the [[DOCS-151 Lightbox|lightbox]], or a tab with Cmd/Ctrl. The task icon and edit buttons remain part of the overlay. The chips follow the same rules as every other surface, covered in [[DOCS-041 Task chips display and behavior|Task chips: display and behavior]].
+The overlay's chips and configurable actions are set in **Settings → Operon → Interface → Task Chips → Task Wikilink Overlay Chips**. There you choose which chips appear and their order, and toggle each configurable action: the checkbox action, the timer, pin, note, subtask, and Source. The desktop **Source action** starts enabled and follows the row's hover/focus visibility; its setting is independent of the optional Source metadata chip. For Markdown sources, it opens Lightbox, and Cmd/Ctrl-click opens a focused Obsidian tab. An Inline Task stored in Excalidraw opens its drawing in a new tab. See [[DOCS-151 Lightbox#Open a task source|task source opening rules]]. The task icon and edit buttons remain part of the overlay. The chips follow the same rules as every other surface, covered in [[DOCS-041 Task chips display and behavior|Task chips: display and behavior]].
 
 > **MEDIA-DOCS-103-2:** The Task Wikilink Overlay Chips settings, with chip order and the action toggles.
 

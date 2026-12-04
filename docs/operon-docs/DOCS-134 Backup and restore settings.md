@@ -2,7 +2,7 @@
 Notes: Export, preview, restore, and reset portable Operon settings
 Icon: archive-restore
 Color: "#0891b2"
-Updated: 2026-11-18T16:38:41+03:00
+Updated: 2026-12-03T23:15:51+03:00
 ---
 
 # Back up and restore settings
@@ -36,9 +36,11 @@ The backup includes opening, layout, and tracking preferences:
 - **Core Quick Switcher click behavior** under [[DOCS-098 Workspace Tweaks#Core Quick Switcher click behavior|Workspace Tweaks → Lightbox]].
 - The phone's **Use mobile Task Editor on phones** choice and its compact toolbar preferences.
 - The shared **Sections and Order** setup for Task Editor and Property Editor, including custom sections, property assignments, and command order. The backup also contains **Property Visibility & Order** preferences and icons assigned to unmapped Vault Properties.
-- [[DOCS-155 Mini Calendar|Mini Calendar]] **View mode** and desktop **Click behavior**.
+- [[DOCS-155 Mini Calendar|Mini Calendar]] **View mode**, **Compact mode**, **Info bar**, **Daily click behavior**, and **Weekly click behavior**. The **General** group also includes **Week start**.
 - [[DOCS-152 Status Dock|Status Dock]] visibility, section order, and click behavior.
 - Task Creator and timer display preferences, along with the desktop **Stop timer when Obsidian quits** setting under Tracker.
+
+An older backup with a single Mini Calendar click preference applies that choice to both daily and weekly notes when you restore it.
 
 Restored opening preferences apply to new workspaces and subsequent Finder or Quick Switcher selections. An already open workspace keeps its position and opening choices. The backup includes saved preferences, but not open panels, unsaved drafts, selections, scroll positions, or undo history.
 

@@ -2,7 +2,7 @@
 Notes: Review and correct the time sessions you have tracked
 Icon: history
 Color: "#4f46e5"
-Updated: 2026-11-18T16:34:55+03:00
+Updated: 2026-12-03T23:21:21+03:00
 ---
 
 # Time session history
@@ -21,7 +21,7 @@ Run **Open Time Session History panel** from the command palette. It lists your 
 
 **Task description click action**, under **Settings → Operon → Tasks → Tracker**, chooses whether a task description opens Task Editor or its source. The companion button offers the other action: **Open Source** when the description opens the editor, or **Open task editor** when the description opens the source.
 
-On desktop, both Source entry points open the [[DOCS-151 Lightbox|shared lightbox]] for the current task. Inline source navigation uses the current task line and places the caret after the description in the editable Markdown view, with no text selected. To continue in a tab, use the preview's **Open in new tab** control. Opening Source does not edit the recorded session; mobile navigation is unchanged.
+On desktop, both Source entry points open a Markdown task's source in Lightbox. For an Inline Task in Markdown, the caret goes after the description on its current line. Use **Open in new tab** in the preview to continue in a tab. For an Inline Task stored in Excalidraw, both entry points open the drawing directly in a new tab. See [[DOCS-151 Lightbox#Open a task source|task source opening rules]].
 
 ## Edit a session
 

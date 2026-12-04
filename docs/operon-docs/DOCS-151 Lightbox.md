@@ -2,7 +2,7 @@
 Notes: Desktop previews, editable file views, navigation controls, and background dimming
 Icon: panels-top-left
 Color: "#0891b2"
-Updated: 2026-11-25T15:56:12+03:00
+Updated: 2026-12-03T23:21:21+03:00
 ---
 
 # Lightbox
@@ -54,7 +54,9 @@ On desktop, activating a task description in a standalone, embedded, or dynamic 
 
 ## Open a task source
 
-On desktop, the shared preview also opens a task's source from:
+With Excalidraw enabled, **Open Source** for an Inline Task stored in a drawing opens that drawing in a new Obsidian tab. Operon can center a single matching card while preserving the zoom. See [[DOCS-147 Excalidraw Task Cards#Work with a task card|Excalidraw Task Cards]] for the drawing behavior.
+
+On desktop, these controls open a Markdown task's source in Lightbox:
 
 - A **Source** metadata chip or Table Source cell.
 - The **Source action** on Inline Tasks, Filter Tasks, Kanban cards, Task Wikilink Overlays, and Task Cards. Its toggle and hover/focus visibility are separate from the metadata chip; see [[DOCS-041 Task chips display and behavior|Task chips and actions]].
@@ -62,13 +64,13 @@ On desktop, the shared preview also opens a task's source from:
 - Source navigation in [[DOCS-053 Time session history|Time Session History]], through its configured task-description action or the companion Source button.
 - **Open Source** below a selected [[DOCS-141 Canvas Task Cards|Canvas]] or [[DOCS-147 Excalidraw Task Cards|Excalidraw]] task card.
 
-Source chips, Table Source cells, Source actions, and card selection controls support Cmd/Ctrl-click for a focused Obsidian tab. The context-menu **Open Source** action and the Source action in the standalone Time Session History panel open the preview. Use its **Open in new tab** control to continue in a tab. Status Dock task and session cards also offer a direct [[DOCS-152 Status Dock#Open a task source in a new tab|Cmd/Ctrl-click source shortcut]].
+For a Markdown source, use Cmd/Ctrl-click on a Source chip, Table Source cell, Source action, or card selection control to open a focused Obsidian tab directly. You can also move from the preview to a tab with **Open in new tab**. Status Dock task and session cards offer their own [[DOCS-152 Status Dock#Open a task source in a new tab|Cmd/Ctrl-click source shortcut]].
 
-For an Inline task, Operon resolves its current source position. In the editable Markdown view, the caret sits immediately after the description's last character, before trailing metadata, with no text selected. Source opening with Cmd/Ctrl and **Show source** in the [[DOCS-021 Task Editor|Task Editor workspace]] use the same position. A File task opens its source file normally. Opening Source itself does not change the task or create a missing file.
+For an Inline Task in Markdown, Operon resolves its current source position. In the editable Markdown view, the caret sits immediately after the description's last character, before trailing metadata, with no text selected. Source opening with Cmd/Ctrl and **Show source** in the [[DOCS-021 Task Editor|Task Editor workspace]] use the same position. A File Task opens its source file normally.
 
 For a Markdown task, **Open Source** starts with only Markdown, regardless of the Task Editor's source-opening preferences. When a suitable task context is available, **Show task editor** adds its fields alongside the source. Browsing other notes does not open the editor automatically until you choose that button. An explicitly opened Inline task stays selected within its own source; Operon does not choose an arbitrary Inline task from a normal note.
 
-These are specific navigation controls, not a change to every file link or task title. Other task-opening actions and mobile navigation retain their existing behavior.
+File links and task titles follow the navigation rules for their own surface.
 
 ## Open a file from Core Quick Switcher
 
@@ -113,7 +115,7 @@ This applies only to the lightbox view. The same file in a normal Obsidian tab r
 
 The [[DOCS-026 Dynamic file task filter|Dynamic File Task Filter]] retains its top or bottom placement in Reading and Live Preview, including when Properties are hidden. It keeps its normal absence from Source mode.
 
-For existing Markdown tasks on desktop, the [[DOCS-021 Task Editor|Task Editor]] can share the lightbox with the source. Its opening defaults, field synchronization, and task-following rules are described there. Hiding either panel preserves it in the current level, and the remaining panel stays usable. Phone/tablet editors, new-task forms, special recurrence-instance editors, and Excalidraw task sources keep their existing routes.
+For existing Markdown tasks on desktop, the [[DOCS-021 Task Editor|Task Editor]] can share the lightbox with the source. Its opening defaults, field synchronization, and task-following rules are described there. Hiding either panel preserves it in the current level, and the remaining panel stays usable. Phone and tablet editors, new-task forms, and recurrence-instance editors follow their own opening rules. Use **Open Source** to go to an Inline Task's Excalidraw drawing.
 
 For eligible regular Markdown notes, choose **Show property editor** on the rail to edit note properties alongside the source. [[DOCS-154 Property Editor|Property Editor]] explains supported fields, **Add Property**, and automatic saving.
 

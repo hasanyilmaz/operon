@@ -2,7 +2,7 @@
 Notes: How the Calendar works on a phone, its view modes, cycle, and per-mode presets
 Icon: smartphone
 Color: "#0284c7"
-Updated: 2026-11-18T16:29:19+03:00
+Updated: 2026-12-03T23:15:51+03:00
 ---
 
 # Mobile Calendar
@@ -13,7 +13,9 @@ On a phone there is less room for a full grid, so the [[DOCS-028 Calendar overvi
 
 ![MEDIA-DOCS-096-1 - The mobile Calendar Day view](https://raw.githubusercontent.com/hasanyilmaz/operon/main/docs/media/MEDIA-DOCS-096-1.png)
 
-Use **Operon: Open mini calendar** for a separate date sidebar. Tap a day or week number there to open its note in Obsidian's file view. See [[DOCS-155 Mini Calendar|Mini Calendar]].
+Use **Operon: Open mini calendar** for a separate date sidebar. In the full Mini Calendar, tap a day or week number to open its note. In **Compact mode**, the first tap shows the open tasks for that day or week. Tap the same cell again to open its note.
+
+To open a note in a new Obsidian tab, choose **Source File (New Tab)** for the daily or weekly click setting. The other choices open the note in the normal Obsidian file view. See [[DOCS-155 Mini Calendar#Choose what opens|Mini Calendar opening choices]].
 
 ## The four views
 

@@ -2,7 +2,7 @@
 Notes: Task fields, native Markdown alongside the editor, and automatic saving
 Icon: square-pen
 Color: "#ea580c"
-Updated: 2026-11-18T16:26:34+03:00
+Updated: 2026-12-03T23:18:26+03:00
 ---
 
 # Task Editor
@@ -87,11 +87,13 @@ Text and List property controls reuse the shared suggestion pool from task chips
 
 ### Additional properties
 
-**Additional** exposes supported Vault Properties on the current task alongside the mapped fields. It also works in the desktop-style phone layout. Use **Add Property** to choose a supported field and enter its first value. Close the picker without selecting a value to leave the task as it was. Unassigned Automatic types, unsupported values, and conflicts can remain read-only or unavailable; not every frontmatter value is a writable field. See [[DOCS-018 Task properties|Task properties]], [[DOCS-070 Custom field pickers|Custom field pickers]], and [[DOCS-115 File task property columns|Vault Properties]].
+**Additional** exposes supported Vault Properties on the current task alongside the mapped fields. It also works in the desktop-style phone layout. Choose **Add Property** to find a field and enter its first value. Fields already available in another active section stay in that section, even when empty. For example, use the **Assignees** control in **Activity** when it is available there. Closing the picker without entering a value leaves the task unchanged.
 
-**Add existing property** lists eligible custom keys enabled for the editor even before they have been used in a note, alongside supported normal properties used in the vault. An unused property does not return to this list solely because an old type declaration remains after its custom key was deleted. Properties already present on the task or in the current draft remain available. Operon fills missing type declarations for eligible custom keys and uses their configured icons; explicit type conflicts and incompatible values remain protected. See [[DOCS-040 Custom keys|Custom keys]].
+**Add existing property** lists eligible custom keys enabled for the editor even before they have been used in a note, alongside supported Vault Properties used in the vault. Existing properties and draft values remain in the editor. A leftover type declaration alone does not bring an unused deleted custom key back into the picker. See [[DOCS-040 Custom keys|Custom keys]].
 
-Checkbox property icons reflect their value: **true** uses a checked box, **false** an empty box. An unset checkbox uses its configured property icon, whose default is a dashed square. Existing custom icon choices are retained for that unset state; true/false indicators are automatic.
+For a Vault Property left on **Auto**, Task Editor can choose the appropriate control using the field's mapping or source values. Supported types include Text, List, Number, Checkbox, Date, and Date & time. For example, an Auto list opens in the List picker. Explicit type conflicts and unsupported values remain protected. See [[DOCS-115 File task property columns#Types and read-only states|Vault Property types and read-only states]].
+
+An assigned property icon appears in the search result, property row, and header shortcut. The property type supplies the default icon. For a native Checkbox header shortcut, the default icon shows a checked box for **true**, an empty box for **false**, and a dashed box for an unset value.
 
 ## Finish the current task
 

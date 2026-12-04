@@ -2,7 +2,7 @@
 Notes: The compact field badges on tasks, their per-surface order and visibility, and how each behaves on click and hover
 Icon: tags
 Color: "#ca8a04"
-Updated: 2026-10-29T18:31:47+01:00
+Updated: 2026-12-03T23:21:21+03:00
 ---
 
 # Task chips: display and behavior
@@ -51,7 +51,7 @@ Because each is independent, you tune the chip row per place rather than once fo
 Both information chips share the normal visibility and ordering controls, plus Icon Only where the surface supports it. They have no canonical property-key label in Settings and do not add a property to task files.
 
 - **Project Serial** is first, visible, and Detailed when initially added. It shows the existing assigned serial, using the configured operonId icon or the fingerprint fallback and its subtle identity styling. No serial means no chip. It has no independent click action; Icon Only retains the full serial in its tooltip.
-- **Source** is initially last, after Custom Keys, hidden, and Detailed. File tasks show a file icon and `File.md`; Inline tasks show a text-cursor icon and a one-based position such as `File.md:37`. Long labels shorten in the row; the tooltip carries the complete path and position. On interactive desktop surfaces, it opens the current source through the [[DOCS-151 Lightbox|lightbox]], including the Inline task's current line.
+- **Source** is initially last, after Custom Keys, hidden, and Detailed. File tasks show a file icon and `File.md`; Inline tasks show a text-cursor icon and a one-based position such as `File.md:37`. Long labels shorten in the row; the tooltip carries the complete path and position. On interactive desktop surfaces, it opens a Markdown source in [[DOCS-151 Lightbox#Open a task source|Lightbox]], including the Inline Task's current line. An Inline Task stored in an Excalidraw drawing opens that drawing in a new tab.
 
 These are initial choices, not a reset on every opening. Your saved order, visibility, and display mode remain in effect. A Custom Key called Source or Project Serial is still a separate field; on Obsidian 1.14+, the Settings rows also keep separate identities without changing their visible names.
 
@@ -67,7 +67,7 @@ The **Source action** is a separate desktop control from the Source metadata chi
 
 The button follows the row's hover/focus visibility, like other task actions, rather than remaining permanently visible. It sits immediately before **Note** when that control is present; otherwise it is last in the configurable action group, before the fixed **Open editor** control. These visibility toggles do not reorder the other actions.
 
-Its **Open Source** action opens the current source in the [[DOCS-151 Lightbox|lightbox]]; Cmd/Ctrl-click opens a focused Obsidian tab. Inline source opening places the caret at the end of the current description without selecting text. Both controls keep their own visibility setting.
+**Open Source** opens a Markdown source in Lightbox. Use Cmd/Ctrl-click to open it in a focused Obsidian tab. For an Inline Task in Markdown, the caret goes to the end of the description without selecting text. An Inline Task stored in Excalidraw opens its drawing in a new tab. See [[DOCS-151 Lightbox#Open a task source|task source opening rules]].
 
 ## Task Creator Chips
 
