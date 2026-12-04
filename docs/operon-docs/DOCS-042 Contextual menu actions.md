@@ -2,7 +2,7 @@
 Notes: The right-click and hover action menu on tasks
 Icon: menu
 Color: "#ca8a04"
-Updated: 2026-10-29T18:28:32+01:00
+Updated: 2026-12-03T23:21:21+03:00
 ---
 
 # Contextual menu actions
@@ -19,7 +19,7 @@ The menu is **context-aware**: an action only appears when the current task and 
 
 Grouped by what they do:
 
-- **Open and inspect**: **Open editor**, **Open Source** (preview the task's current source on desktop), **Copy operonId**.
+- **Open and inspect**: **Open editor**, **Open Source** (go to the task's current source), **Copy operonId**.
 - **Status and completion**: **Task status**, **Mark done**, **Cancel task**.
 - **Structure**: **Subtasks** (open the task's **Dynamic Subtasks Filter**, a live filtered window of just this task's subtree, locked to its `operonId`; appears only on an open task that has subtasks), **Create subtask**, **Checkboxes** (open or create [[DOCS-017 Plain checkbox lists|plain checkboxes]]). See [[DOCS-059 Dynamic Subtasks Filter|Dynamic Subtasks Filter]].
 - **Convert**: **Convert to file**, **Convert to inline**. See [[DOCS-019 Converting inline and file tasks|Converting inline and file tasks]].
@@ -28,7 +28,7 @@ Grouped by what they do:
 - **Reminders**: **Fixed Reminder** opens the **ReminderDatetimes** picker, **Relative Reminder** opens the **ReminderRules** picker, each icon following its own canonical property. See [[DOCS-116 Reminders|Reminders]].
 - **Remove**: **Delete task**.
 
-On desktop, **Open Source** opens the [[DOCS-151 Lightbox|shared lightbox]]. For a Markdown task, it starts with only the source, independently of the editor's source-opening preferences. For an Inline task, it resolves the current line and places the caret immediately after the description in the editable Markdown view, without selecting text. A File task opens its source file normally. This is navigation, not a task edit; mobile source navigation keeps its existing behavior.
+On desktop, **Open Source** opens a Markdown task's source in [[DOCS-151 Lightbox#Open a task source|Lightbox]], starting with the source panel. For an Inline task in Markdown, the caret goes immediately after the description on its current line. With Excalidraw enabled, **Open Source** for an Inline Task stored in a drawing opens that drawing in a new tab. See [[DOCS-147 Excalidraw Task Cards#Work with a task card|Excalidraw Task Cards]] for how the drawing focuses the card.
 
 **Open editor** follows the normal [[DOCS-021 Task Editor|Task Editor]] opening preferences. Task Finder's separate Result Behavior settings do not change this explicit menu action.
 
@@ -79,7 +79,9 @@ Turning an action off leaves its row in place and hides its matrix column. The u
 
 Rows represent surfaces and columns represent globally enabled actions. A selected cell allows the action on that surface; an unselected cell hides it there. Locked cells mean that the surface does not support that action. No selection bypasses task-specific availability or read-only restrictions.
 
-**Upcoming Tasks** and **Status Dock** are under **Task Lists**; **Task wikilink overlay** is under **Note Surfaces**. **Task Cards** covers the task-icon menus shared by Canvas and embedded cards, separately from Kanban. **Excalidraw** has its own surface selection, so its task-icon actions can be configured independently. Calendar timed items and Calendar task pool tasks appear in the **Calendar** group. **Time Session History** appears under **Time Tracking**.
+**Upcoming Tasks**, **Status Dock**, and **Calendar task pool task** are under **Task Lists**. **Task wikilink overlay** is under **Note Surfaces**. **Task Cards** covers the task-icon menus shared by Canvas and embedded cards. **Kanban card** and **Excalidraw** have their own rows. **Time Session History** and **Calendar timed item** appear under **Time Tracking**.
+
+Under **Calendar**, choose **Sidebar Mini Calendar** to configure the menu on task icons in [[DOCS-155 Mini Calendar#Review open tasks in Compact mode|Compact mode]]. The same group contains **Calendar all-day item**, **Calendar due marker**, and **Calendar finished marker**.
 
 The **Status Dock** row controls hover-menu actions on its Overdue and Happens Today cards and its recent-session card. It is independent of the other task-list rows. It does not control the dock's scope icons or its cards' inline Play/Stop control; task-specific availability still applies.
 

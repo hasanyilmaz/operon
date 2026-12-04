@@ -2,7 +2,7 @@
 Notes: Plan projects on Canvas with connected task cards, a searchable Task Pool, and editable relationships
 Icon: workflow
 Color: "#0284c7"
-Updated: 2026-10-19T22:28:59+02:00
+Updated: 2026-12-03T23:21:21+03:00
 ---
 
 # Canvas Task Cards
@@ -41,7 +41,9 @@ This is useful for breaking a project down as you think: start from the project 
 
 ## Work with a task card
 
-Select a card to reveal its task controls. **Open editor** opens the full [[DOCS-021 Task Editor|Task Editor]], and **Open Source** opens the task's current Markdown in the [[DOCS-151 Lightbox|lightbox]] on desktop. Cmd-click on macOS or Ctrl-click on Windows/Linux opens it in a focused Obsidian tab instead. Clicking the task description outside a supported link opens its compact text editor; dragging the card moves it without editing its title. On desktop, a supported HTTP/HTTPS or existing local link **inside** the description opens the [[DOCS-151 Lightbox|lightbox]] instead, without also editing the title, selecting a new action, or starting a drag. Shared modifier and middle-click rules apply to those links.
+Select a card to reveal its task controls. **Open editor** opens the full [[DOCS-021 Task Editor|Task Editor]]. On desktop, **Open Source** opens a Markdown task's source in Lightbox. Cmd-click on macOS or Ctrl-click on Windows/Linux opens that source in a focused Obsidian tab. If the Inline Task is stored in an Excalidraw drawing, **Open Source** opens the drawing in a new tab. See [[DOCS-151 Lightbox#Open a task source|task source opening rules]].
+
+Clicking the task description outside a supported link opens its compact text editor. Dragging the card moves it. On desktop, a supported HTTP/HTTPS or existing local link **inside** the description opens the [[DOCS-151 Lightbox|lightbox]] instead, without also editing the title, selecting a new action, or starting a drag. Shared modifier and middle-click rules apply to those links.
 
 Cards can show:
 

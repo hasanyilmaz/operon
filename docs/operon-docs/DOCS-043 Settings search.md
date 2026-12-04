@@ -2,7 +2,7 @@
 Notes: Find any Operon setting from Obsidian's settings search
 Icon: search
 Color: "#ca8a04"
-Updated: 2026-11-18T16:38:41+03:00
+Updated: 2026-12-03T23:15:51+03:00
 ---
 
 # Settings search
@@ -38,10 +38,14 @@ Search for these labels to reach the individual controls:
 | Show Status Dock | Interface → Status Dock → General Settings | The saved desktop dock visibility |
 | Sections and Order | Interface → Status Dock | Which dock sections are enabled and where they appear |
 | Use mobile Task Editor on phones | Mobile → Task Editor | The layout for both editors on phones |
-| View mode | Views → Calendar → Mini Calendar | Continuous weeks or Month in the independent sidebar |
-| Click behavior | Views → Calendar → Mini Calendar | What opens on desktop when you select a day or week number |
+| Week start | Core → General → Language & Formats | Monday, Sunday, or Saturday as the first day of the week |
+| View mode | Views → Calendar → Mini Calendar | Continuous weeks or Month in the full sidebar calendar |
+| Compact mode | Views → Calendar → Mini Calendar | One week with its open task list |
+| Info bar | Views → Calendar → Mini Calendar | Whether the task counts and colored line are visible |
+| Daily click behavior | Views → Calendar → Mini Calendar | How a Daily Note opens when you select a day |
+| Weekly click behavior | Views → Calendar → Mini Calendar | How a Weekly Note opens when you select a week number |
 
-When searching **Sections and Order**, choose the result under **Task Editor** for the shared editor layout or the result under **Status Dock** for dock sections. Searching `mini calendar` finds both sidebar settings.
+When searching **Sections and Order**, choose the result under **Task Editor** for the shared editor layout or the result under **Status Dock** for dock sections. Search `mini calendar` to find its layout, task summary, and note opening settings.
 
 Search and direct page navigation edit the same preferences. Opening choices apply to subsequent openings, and dimming can update open surfaces. See [[DOCS-021 Task Editor|Task Editor]], [[DOCS-027 Task Finder|Task Finder]], [[DOCS-098 Workspace Tweaks|Workspace Tweaks]], [[DOCS-152 Status Dock|Status Dock]], [[DOCS-101 Mobile General|Mobile General]], and [[DOCS-155 Mini Calendar|Mini Calendar]] for their respective defaults.
 

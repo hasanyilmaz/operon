@@ -2,7 +2,7 @@
 Notes: Edit properties of regular Markdown notes in the shared editor
 Icon: list-checks
 Color: "#ea580c"
-Updated: 2026-11-18T16:26:34+03:00
+Updated: 2026-12-03T23:18:26+03:00
 ---
 
 # Property Editor
@@ -26,9 +26,11 @@ A regular note's fields save back to that note's YAML. Task-only sections such a
 ## Edit or add a property
 
 - Select a property to edit it. Supported controls include Text, Number, Checkbox, List, Date, and Date & time. Compatible mapped fields use their Operon picker. A legacy single link in a field mapped to **Contexts**, such as `Up: "[[2026-W46]]"`, appears as one selected item.
-- Use **Add Property** in **Additional** to find supported properties. Enter a value to add the field. The first saved property can create frontmatter in a note that has none. Closing a new picker without a value leaves the note intact.
+- Use **Add Property** in **Additional** to find supported properties. If a property is already available in another active section, use its control there. Enter a value to add the field. The first saved property can create frontmatter in a note that has none. Closing a new picker without a value leaves the note intact.
 - Clearing a value keeps an existing property visible as an empty row. Use the separate **Remove property** control on an eligible empty field to remove its key from the note.
-- Values and mappings that cannot be edited safely remain read-only. If the editor is unavailable for the note, open its source in an Obsidian tab to inspect the YAML.
+- Properties left on **Auto** use the matching control when the editor can determine a supported type. A YAML list, for example, opens in the List picker. Unsupported values and type conflicts remain read-only. See [[DOCS-115 File task property columns#Types and read-only states|Vault Property types and read-only states]]. If the editor is unavailable for the note, open its source in an Obsidian tab to inspect the YAML.
+
+Assigned property icons appear in search results, rows, and header shortcuts. With no icon assigned, a native Checkbox header shows whether the checkbox is checked, unchecked, or unset.
 
 Use **Shift+Enter** for a line break in **Notes**. See [[DOCS-063 Date and time picker|Date and time picker]] for date controls.
 

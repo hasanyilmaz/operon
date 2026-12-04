@@ -2,7 +2,7 @@
 Notes: Compare built-in canonical keys, Custom Keys, and Vault Properties, and understand Key Mapping
 Icon: table-properties
 Color: "#7c3aed"
-Updated: 2026-10-29T18:42:56+01:00
+Updated: 2026-12-03T23:18:26+03:00
 ---
 
 # Task properties
@@ -17,7 +17,7 @@ A task can carry all three groups together. They share Operon's persistent task 
 |---|---|---|---|
 | Where do they come from? | Operon's built-in task model | Fields you define in Core → Custom Keys | Additional properties stored on a task, without requiring a Custom Key |
 | What are they for? | Status, priority, dates, relationships, recurrence, time tracking, and bookkeeping | Your own reusable fields with configured names, types, and surface preferences | Working with existing or template-supplied properties directly |
-| What defines the type? | Operon's field definition | The Custom Key definition | A supported property type declared in Obsidian, with compatible inline interpretation where needed |
+| What defines the type? | Operon's field definition | The Custom Key definition | A supported type declared in Obsidian, or a supported Auto type resolved by Task Editor or Property Editor |
 | How are they named? | A stable canonical key, plus a configurable visible name | A stable custom key, plus its visible name | The source property name |
 | Where are values stored? | Inline fields or File Task frontmatter | Inline fields or File Task frontmatter | Inline fields or File Task frontmatter |
 | Where can I use them? | The controls appropriate to each built-in field | Supported surfaces enabled for that field; availability depends on its type | Task Editor Additional, supported template fields in Task Creator, and main and embedded Tables; see the Vault Properties guide for surface limits |
@@ -47,7 +47,7 @@ This does not create a new property or turn an arbitrary Vault Property into a p
 - Use a **Custom Key** when you want an explicitly configured field and its supported surface preferences, such as a client field shown in selected chip surfaces.
 - Use a **Vault Property** for additional data such as `Budget`, `Reviewed`, or `ReviewDate` that you want to manage directly in the supported task surfaces. It does not need a Custom Key just to appear in Additional or a Table.
 
-For native editing, assign a supported type and keep values compatible with it. Automatic, conflicting, and unsupported values remain protected rather than being silently converted.
+Task Editor and Property Editor can edit Vault Properties left on **Auto** when they can determine a supported type. To edit a Vault Property in Table, assign a compatible type in Obsidian. Conflicting and unsupported values remain protected. See [[DOCS-115 File task property columns#Types and read-only states|Vault Property types and read-only states]].
 
 ## Built-in field rules
 
