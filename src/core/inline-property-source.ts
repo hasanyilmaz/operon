@@ -21,6 +21,7 @@ export interface InlinePropertySnapshot {
 }
 export interface InlinePropertyChange {
  mappedKey?: string;
+ allowSpaceDatetime?: boolean;
  sourceName: string;
  type: InlinePropertyType;
  expected: { present: boolean; rawValue?: string };
@@ -37,13 +38,14 @@ export interface InlinePropertyReadPlan {
  type: InlinePropertyType;
  aliases: ReadonlySet<string>;
  encoding?: 'legacy' | 'vault-v1';
+ allowSpaceDatetime?: boolean;
 }
 /** Interpretation depends on settings, not on a task; shared-index hydration can reuse it. */
 export function createInlinePropertyReadPlan(sourceName: string, type: InlinePropertyType,
- mappings: KeyMapping[], definitions?: InlinePropertyDefinitions): InlinePropertyReadPlan {
+ mappings: KeyMapping[], definitions?: InlinePropertyDefinitions, allowSpaceDatetime?: boolean): InlinePropertyReadPlan {
  const mapping = mappings.find(item => item.canonicalKey === sourceName || item.visiblePropertyName === sourceName);
  const aliases = new Set([sourceName, ...(mapping ? [mapping.canonicalKey, mapping.visiblePropertyName] : [])].map(name => name.toLowerCase()));
- try { return { sourceName, type, aliases, encoding: resolveInlinePropertyDefinition(sourceName, type, mappings, definitions).encoding }; }
+ try { return { sourceName, type, aliases, allowSpaceDatetime, encoding: resolveInlinePropertyDefinition(sourceName, type, mappings, definitions).encoding }; }
  catch { return { sourceName, type, aliases }; }
 }
 export function readInlinePropertyProjection(
@@ -76,7 +78,7 @@ export function readParsedInlinePropertyProjection(
    if (!plan.encoding) throw new Error('Invalid property interpretation');
    const value = plan.encoding === 'legacy' && type === 'list'
     ? parseListValue(field.value) : plan.encoding === 'legacy' && type === 'text'
-     ? field.value : decodeVaultPropertyValue(field.rawValue, type);
+     ? field.value : decodeVaultPropertyValue(field.rawValue, type, plan.allowSpaceDatetime);
    return { sourceName, type, present: true, rawValue: field.rawValue, value, state: 'valid' };
   } catch {
    return { sourceName, type, present: true, rawValue: field.rawValue, state: 'unsupported' };
@@ -215,7 +217,7 @@ export function patchInlineProperties(
   const existing = matches[0];
   if (!!existing !== change.expected.present || existing && existing.rawValue !== change.expected.rawValue) throw new Error('Property source conflict');
   const definition = resolveInlinePropertyDefinition(name, change.type, mappings, definitions);
-  if (existing && definition.encoding === 'vault-v1') decodeVaultPropertyValue(existing.rawValue, change.type);
+  if (existing && definition.encoding === 'vault-v1') decodeVaultPropertyValue(existing.rawValue, change.type, change.allowSpaceDatetime);
   if (change.mutation.kind === 'remove') {
    parsed.fields = parsed.fields.filter(field => field !== existing);
    continue;

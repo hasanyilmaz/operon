@@ -29,7 +29,7 @@ import { localToday } from '../src/core/local-time';
 import { REMINDER_RULE_ANCHORS } from '../src/core/reminder-rules';
 import { normalizeListValues } from '../src/ui/editor-property-format';
 import { nativePropertyValueReadOnlyReason } from '../src/core/task-editor-native-properties';
-import { encodeVaultPropertyValue } from '../src/core/vault-property-codec';
+import { encodeVaultPropertyValue, normalizeSpaceDatetime } from '../src/core/vault-property-codec';
 // Execute the production methods without mounting Obsidian DOM. Only UI rendering is stubbed.
 function members(path: string, names: string[]): string {
     const source = readFileSync(path, 'utf8'), ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
@@ -834,7 +834,7 @@ for (const [name, sample, value, type] of [
  type Picker={field:{type:string};onClose:()=>void;onMutation:(mutation:{kind:'set';value:unknown})=>void};
  let chooser:Chooser|null=null, picker:Picker|null=null;
  const globals={DESKTOP_CORE_FIELDS:new Set<string>(),getNativePropertyIndex,editorPropertyCandidateNames,inferVaultPropertyEditorTypes,isEmptyFilePropertyValue,encodeVaultPropertyValue,
-  t:(_group:string,k:string)=>k,resolveSurfaceFloatingHostOptions:()=>({}),requestFloatingPanelCloseForRoot:()=>{},collectNativeFieldValueCandidates:()=>[],
+  normalizeSpaceDatetime, t:(_group:string,k:string)=>k,resolveSurfaceFloatingHostOptions:()=>({}),requestFloatingPanelCloseForRoot:()=>{},collectNativeFieldValueCandidates:()=>[],
   showSearchableFieldPicker:(_anchor:unknown,options:Chooser)=>{chooser=options;return ()=>options.onClose();},
   openTableFilePropertyPicker:(options:Picker)=>{picker=options;return ()=>options.onClose();}};
  const code=members(uiPath,['openAddPicker','openAddition','usesSharedControl','closePicker','getFilePropertyPickerOwner'])+members('src/ui/editor-property-fields.ts',['openFilePropertyPicker','canEditFileProperty','confirmNewFileProperty']);
@@ -863,6 +863,28 @@ test('Auto existing values take precedence over vault inference without removing
  assert.ok(resolvePropertyEditorField('Object',document,[],{}).reason);
  assert.ok(resolvePropertyEditorField('AutoList',document,[],{AutoList:'number'}).reason);
  assert.equal(resolvePropertyEditorField('Blank',{frontmatter:{Blank:null},order:['Blank']},[],{}, {Blank:'number'}).type,'number');
+});
+
+test('Property Editor accepts space and T datetimes without rewriting an untouched value', async () => {
+ const initial = '---\nVisit: 2026-11-17 12:30 # keep\nReminder: 2026-11-17T13:00\nInvalid: 2026-02-31 12:30\nCaption: old\n---\nBody\n';
+ const w = world(initial);
+ getNativePropertyIndex(w.app).setTypes({ Visit: 'datetime', Invalid: 'datetime' });
+ const e = w.editor();
+ for (const name of ['Visit', 'Reminder']) {
+  assert.equal(e.field(name).type, 'datetime');
+  assert.equal(e.field(name).reason, undefined);
+ }
+ assert.equal(e.field('Invalid').reason, 'type-conflict');
+ assert.equal(e.isEdited, false);
+ e.setFilePropertyValue('Caption', 'changed');
+ await w.clock.tick(3000);
+ assert.ok(w.state.disk.includes('Visit: 2026-11-17 12:30 # keep'));
+ assert.ok(w.state.disk.includes('Reminder: 2026-11-17T13:00'));
+ e.setFilePropertyValue('Visit', '2026-11-18T14:15:00');
+ await w.clock.tick(3000);
+ assert.equal(decode(w.state.disk).frontmatter.Visit, '2026-11-18T14:15:00');
+ assert.ok(w.state.disk.includes('# keep'));
+ assert.equal(e.isEdited, false);
 });
 
 test('invalid explicit declarations remain protected instead of being inferred as Auto', async () => {

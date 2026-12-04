@@ -26,7 +26,7 @@ import { deriveCountModeRepeatEndFromFieldValues, splitTaskListValue } from '../
 import { parseTaskMediaReferenceList, serializeTaskMediaReferenceList } from '../core/task-media-reference';
 import { formatUiDate } from '../core/ui-date-format';
 import { formatUiTime } from '../core/ui-time-format';
-import { encodeVaultPropertyValue, type VaultPropertyValue } from '../core/vault-property-codec';
+import { encodeVaultPropertyValue, normalizeSpaceDatetime, type VaultPropertyValue } from '../core/vault-property-codec';
 import { getManagedYamlAliases, getVisiblePropertyName } from '../core/yaml-fields';
 import { OperonIndexer } from '../indexer/indexer';
 import {
@@ -2525,7 +2525,9 @@ export abstract class EditorPropertyFields {
 	protected canEditFileProperty(entry: EditorFileProperty): boolean {
 		if (!entry || this.filePropertyUnavailable || entry.readonly || !entry.baseline) return false;
 		if (isEmptyFilePropertyValue(entry.value)) return true;
-		try { encodeVaultPropertyValue(entry.value as VaultPropertyValue, entry.field.type as InlinePropertyType); return true; }
+		const type = entry.field.type as InlinePropertyType;
+		const value = type === 'datetime' && typeof entry.value === 'string' ? normalizeSpaceDatetime(entry.value) : entry.value;
+		try { encodeVaultPropertyValue(value as VaultPropertyValue, type); return true; }
 		catch { return false; }
 	}
 

@@ -4,6 +4,7 @@ import { isRetiredKeyMapping, type KeyMapping } from '../types/settings';
 import { getManagedYamlAliases } from './yaml-fields';
 import { splitTaskListValue } from './task-field-patch';
 import { hasUnsafePropertyNumber } from './raw-yaml-property';
+import { normalizeSpaceDatetime } from './vault-property-codec';
 import { nativeEditorPropertyType as propertyType, nativeEditorPropertyTypes, inferEditorPropertyType, resolveEditorNativeProperty, nativePropertyReadOnlyReason, nativePropertyValueReadOnlyReason, type NativePropertyReadOnlyReason } from './task-editor-native-properties';
 import { resolveInlinePropertyDefinition, type InlinePropertyDefinitions, type InlinePropertyType } from './inline-property-definitions';
 import type { PropertyEditorDocument } from './property-editor-document';
@@ -25,8 +26,9 @@ export interface PropertyEditorField {
  control?: 'workflow' | 'native';
 }
 
-/** Project a legacy scalar into the picker while keeping the original YAML for conflict checks. */
+/** Project source values into the picker while keeping the original YAML for conflict checks. */
 export function propertyEditorPickerValue(field: PropertyEditorField, value: unknown): unknown {
+ if (field.type === 'datetime' && typeof value === 'string') return normalizeSpaceDatetime(value);
  if (field.mapping?.canonicalKey === 'contexts' && field.type === 'list' && typeof value === 'string'
   && !/[\r\n]/u.test(value) && splitTaskListValue(value)[0] === value) return [value];
  return value;

@@ -1,6 +1,6 @@
 import type { KeyMapping } from '../types/settings';
 import { resolveInlinePropertyDefinition, type InlinePropertyDefinitions, type InlinePropertyType } from './inline-property-definitions';
-import { decodeVaultPropertyValue, encodeVaultPropertyValue, getVaultPropertyDateError, type VaultPropertyValue } from './vault-property-codec';
+import { decodeVaultPropertyValue, encodeVaultPropertyValue, getVaultPropertyDateError, normalizeSpaceDatetime, type VaultPropertyValue } from './vault-property-codec';
 import { hasUnsafePropertyNumber, isEmptyFilePropertyValue, isSupportedRawYamlPropertyValue, isWritableRawYamlPropertyName } from './raw-yaml-property';
 
 export function nativeEditorPropertyType(raw: string): InlinePropertyType | undefined {
@@ -69,7 +69,7 @@ export function inferEditorPropertyType(value: unknown, inline = false): InlineP
  if (typeof value === 'number') return 'number';
  if (typeof value !== 'string') return undefined;
  if (!getVaultPropertyDateError(value, false)) return 'date';
- if (!getVaultPropertyDateError(value, true)) return 'datetime';
+ if (!getVaultPropertyDateError(normalizeSpaceDatetime(value), true)) return 'datetime';
  if (inline) {
   if (value === 'true' || value === 'false') return 'checkbox';
   if (!/^[+-]?0\d/u.test(value)) {
@@ -90,7 +90,8 @@ export function resolveEditorNativeProperty(
  const mapping = mappings.find(item => [item.canonicalKey, item.visiblePropertyName].some(alias => alias.toLowerCase() === identity));
  const aliases = new Set([identity, ...(mapping ? [mapping.canonicalKey.toLowerCase(), mapping.visiblePropertyName.toLowerCase()] : [])]);
  const declared = Object.entries(nativeTypes).find(([alias]) => aliases.has(alias.toLowerCase()))?.[1];
- const reason = nativePropertyReadOnlyReason(name, inline ? undefined : value, declarations, mappings, nativeTypes);
+ const declaredValue = declared === 'datetime' && typeof value === 'string' ? normalizeSpaceDatetime(value) : value;
+ const reason = nativePropertyReadOnlyReason(name, inline ? undefined : declaredValue, declarations, mappings, nativeTypes);
  const sample = Object.entries(samples).find(([alias]) => aliases.has(alias.toLowerCase()))?.[1];
  const defined = definitions?.entries.find(entry => aliases.has(entry.sourceName.toLowerCase()))?.type;
  const ownType = inferEditorPropertyType(value, inline);
@@ -103,5 +104,6 @@ export function resolveEditorNativeProperty(
  if (!mapping && !defined && (inline || !observed) && (sample === 'type-conflict' || sample === 'unsupported')) return { type, reason: sample };
  try { resolveInlinePropertyDefinition(name, type, mappings, definitions); }
  catch { return { type, reason: 'type-conflict' }; }
- return { type, reason: inline ? undefined : nativePropertyValueReadOnlyReason(value, type) };
+ const editorValue = type === 'datetime' && typeof value === 'string' ? normalizeSpaceDatetime(value) : value;
+ return { type, reason: inline ? undefined : nativePropertyValueReadOnlyReason(editorValue, type) };
 }

@@ -2713,6 +2713,7 @@ export class TaskEditorContent extends EditorPropertyFields {
    if (!entry.inline || entry.pending || !entry.baseline || !isSupportedRawYamlPropertyValue(entry.value)
     || !entry.remove && rawYamlPropertyExpectationsEqual(entry.baseline, { present: true, value: entry.value })) return null;
    return { sourceName, type: entry.inline.type, expected: { present: entry.inline.present, rawValue: entry.inline.rawValue },
+    ...(entry.inline.type === 'datetime' && entry.inline.rawValue?.trim()[10] === ' ' ? { allowSpaceDatetime: true } : {}),
     mutation: entry.remove ? { kind: 'remove' } : { kind: 'set', value: (Array.isArray(entry.value) ? [...entry.value] : entry.value) as VaultPropertyValue } };
   }).filter((change): change is InlinePropertyChange => change !== null)];
  }

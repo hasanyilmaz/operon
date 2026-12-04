@@ -448,7 +448,7 @@ export class NativePropertyIndex {
      if (resolved) editorReasons.set(name, resolved.reason);
     }
     const projection = readParsedInlinePropertyProjection(parsed, types, this.settings.keyMappings, this.settings.inlinePropertyDefinitions, (name, type) => {
-     if (editorSamples) return createInlinePropertyReadPlan(name, type, this.settings.keyMappings, this.settings.inlinePropertyDefinitions);
+     if (editorSamples) return createInlinePropertyReadPlan(name, type, this.settings.keyMappings, this.settings.inlinePropertyDefinitions, true);
      let plan = this.readPlans.get(name);
      if (!plan) { plan = createInlinePropertyReadPlan(name, type, this.settings.keyMappings, this.settings.inlinePropertyDefinitions); this.readPlans.set(name, plan); }
      return plan;

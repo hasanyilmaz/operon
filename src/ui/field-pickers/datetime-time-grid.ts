@@ -28,7 +28,7 @@ type TimeFormat = Pick<OperonSettings, 'timeFormat'>['timeFormat'];
 
 const WINDOW_SIZE = 12;
 const TOTAL_SLOTS = 96;
-const FULL_DATETIME_RE = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+const FULL_DATETIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/;
 const TIME_ONLY_RE = /^(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 export const QUARTER_HOUR_SLOTS: QuarterHourSlot[] = Array.from({ length: TOTAL_SLOTS }, (_, index) => {

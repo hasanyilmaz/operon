@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed **Task Editor** and **Property Editor** treating date and time values with a space separator as text or read-only, matching how **Obsidian 1.16** recognizes these values.
 - **Additional → Add Property** now omits fields that are already available in another active section of **Task Editor** or **Property Editor**.
 - `plan apply` now confirms **File Task** creation on the first attempt when the template uses `datetimeCreated: {{datetime}}`. ([#337](https://github.com/hasanyilmaz/operon/issues/337))
 - Fixed a freeze when opening Task Editor with the **Style Manager** plugin enabled. ([#335](https://github.com/hasanyilmaz/operon/issues/335))

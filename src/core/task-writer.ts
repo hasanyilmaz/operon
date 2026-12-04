@@ -13,7 +13,7 @@ import type { TaskMarkdownSource } from './task-markdown-source';
 import { App, normalizePath, parseYaml, stringifyYaml, TFile, TFolder } from 'obsidian';
 import { OperonIndexer } from '../indexer/indexer';
 
-import { findInlinePropertyTask, patchInlineProperties, readInlinePropertyProjection, readParsedInlinePropertyProjection, type InlinePropertyProjection, type InlinePropertyChange } from './inline-property-source';
+import { createInlinePropertyReadPlan, findInlinePropertyTask, patchInlineProperties, readInlinePropertyProjection, readParsedInlinePropertyProjection, type InlinePropertyProjection, type InlinePropertyChange } from './inline-property-source';
 import { resolveInlinePropertyDefinition, type InlinePropertyDefinition, type InlinePropertyDefinitions } from './inline-property-definitions';
 import { parseListValue, parseTaskLine } from './parser';
 import { serializeTask } from './serializer';
@@ -1824,7 +1824,11 @@ export class TaskWriter {
                 if (task.primary.format !== 'inline') return false;
                 const match = findInlinePropertyTask(content, file.path, operonId, this.keyMappings);
                 if (!match?.parsed) return false;
-                const projection = readParsedInlinePropertyProjection(match.parsed, Object.fromEntries(inlinePropertyDraft.map(change => [change.sourceName, change.type])), this.keyMappings, this.hooks.getInlinePropertyDefinitions?.());
+                const definitions = this.hooks.getInlinePropertyDefinitions?.();
+                const types = Object.fromEntries(inlinePropertyDraft.map(change => [change.sourceName, change.type]));
+                const spacedDates = new Set(inlinePropertyDraft.filter(change => change.allowSpaceDatetime).map(change => change.sourceName));
+                const projection = readParsedInlinePropertyProjection(match.parsed, types, this.keyMappings, definitions,
+                    (name, type) => createInlinePropertyReadPlan(name, type, this.keyMappings, definitions, nativeExpectation === 'before' && spacedDates.has(name)));
                 if (!inlinePropertyDraft.every(change => {
                     const actual = projection.properties.find(property => property.sourceName.toLowerCase() === change.sourceName.toLowerCase());
                     if (!actual || !['valid', 'missing'].includes(actual.state)) return false;
