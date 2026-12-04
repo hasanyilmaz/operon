@@ -5,7 +5,7 @@ import {
 	buildOperonDataPackageFromSettings,
 	type OperonDataPackageV1,
 } from '../storage/operon-data-package';
-import type { OperonSettings } from '../types/settings';
+import { isMiniCalendarClickActionKey, type OperonSettings } from '../types/settings';
 import {
 	OPERON_SETTINGS_BACKUP_GROUP_NAMES,
 	canonicalizeOperonSettingsBackupJson,
@@ -213,7 +213,7 @@ export function buildOperonSettingsBackupSelectedPatchV1(
 	for (const group of normalizeSelectedGroups(plan.selectedGroups)) {
 		const definition = SETTINGS_BACKUP_GROUPS.find(item => item.id === group);
 		for (const key of definition?.settingKeys ?? []) {
-			if ((key === 'vaultPropertyIcons' || key === 'miniCalendarViewMode' || key === 'miniCalendarClickAction' || key === 'workspaceTweaksCoreQuickSwitcherOpenBehavior' || key === 'propertyValuePool' || key === 'automationRules' || key === 'statusDockCreatorStartsTimer' || key === 'statusDockShowSeconds' || key === 'statusDockShowTimerDial' || key === 'statusDockTimerDialSize' || key === 'statusDockVisible' || key === 'statusDockSections' || key === 'statusDockClickAction' || key === 'statusDockMode' || key === 'statusDockAlignment') && plan.candidateSettings[key] === undefined) continue;
+			if ((key === 'vaultPropertyIcons' || key === 'miniCalendarInfoBar' || key === 'miniCalendarCompact' || key === 'miniCalendarViewMode' || key === 'miniCalendarClickAction' || isMiniCalendarClickActionKey(key) || key === 'workspaceTweaksCoreQuickSwitcherOpenBehavior' || key === 'propertyValuePool' || key === 'automationRules' || key === 'statusDockCreatorStartsTimer' || key === 'statusDockShowSeconds' || key === 'statusDockShowTimerDial' || key === 'statusDockTimerDialSize' || key === 'statusDockVisible' || key === 'statusDockSections' || key === 'statusDockClickAction' || key === 'statusDockMode' || key === 'statusDockAlignment') && plan.candidateSettings[key] === undefined) continue;
 			if (key === 'contextualMenuActionOrder' && plan.candidateSettings[key] === undefined) {
 				patch.contextualMenuActionOrder = resolveContextualMenuActionOrder(undefined, plan.candidateSettings.contextualMenuActionAllowlist);
 				continue;

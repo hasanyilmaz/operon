@@ -42,6 +42,7 @@ export type ContextualMenuSurface =
 	| 'calendarAllDayScheduledItem'
 	| 'calendarDueMarker'
 	| 'calendarFinishedMarker'
+	| 'sidebarMiniCalendar'
 	| 'calendarSidebarTaskPoolTask'
 	| 'calendarProjectedOccurrence'
 	| 'calendarExternalItem';
@@ -66,6 +67,7 @@ export const CONTEXTUAL_MENU_SURFACES: ContextualMenuSurface[] = [
 	'calendarAllDayScheduledItem',
 	'calendarDueMarker',
 	'calendarFinishedMarker',
+	'sidebarMiniCalendar',
 	'calendarSidebarTaskPoolTask',
 	'calendarProjectedOccurrence',
 	'calendarExternalItem',
@@ -101,7 +103,7 @@ export const CONTEXTUAL_MENU_SURFACE_GROUPS: ContextualMenuSurfaceGroup[] = [
 	{
 		id: 'calendar',
 		labelKey: 'contextualMenuSurfaceGroupCalendar',
-		surfaces: ['calendarAllDayScheduledItem', 'calendarDueMarker', 'calendarFinishedMarker'],
+		surfaces: ['calendarAllDayScheduledItem', 'calendarDueMarker', 'calendarFinishedMarker', 'sidebarMiniCalendar'],
 	},
 	{
 		id: 'recurrence',
@@ -142,6 +144,7 @@ export const CONTEXTUAL_MENU_SURFACE_LABEL_KEYS: Record<ContextualMenuSurface, s
 	calendarAllDayScheduledItem: 'contextualMenuSurfaceCalendarAllDayScheduledItem',
 	calendarDueMarker: 'contextualMenuSurfaceCalendarDueMarker',
 	calendarFinishedMarker: 'contextualMenuSurfaceCalendarFinishedMarker',
+	sidebarMiniCalendar: 'contextualMenuSurfaceSidebarMiniCalendar',
 	calendarSidebarTaskPoolTask: 'contextualMenuSurfaceCalendarSidebarTaskPoolTask',
 	calendarProjectedOccurrence: 'contextualMenuSurfaceCalendarProjectedOccurrence',
 	calendarExternalItem: 'contextualMenuSurfaceCalendarExternalItem',

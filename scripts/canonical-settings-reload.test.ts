@@ -58,6 +58,18 @@ for (const kind of ['setting', 'binding', 'order', 'view', 'filter-return'] as c
  });
 });
 
+test('Saturday week start survives canonical reload', async () => {
+ await withSettingsFixture({ initialRaw: initialRaw(), table: false }, async fixture => {
+  const storage = fixture.createStorage(); await storage.initialize();
+  const data = fixture.package();
+  data.settings.calendarWeekStart = 'saturday';
+  fixture.seed(fixture.canonicalPath, JSON.stringify(data));
+  assert.equal((await storage.reloadCanonicalSettingsPackage()).changed, true);
+  assert.equal(storage.getSettings().calendarWeekStart, 'saturday');
+  assert.equal((await storage.reloadCanonicalSettingsPackage()).changed, false);
+ });
+});
+
 test('temporarily unavailable preset remains absent without repeated reload changes', async () => {
  await withSettingsFixture({ initialRaw: initialRaw(), table: false }, async fixture => {
   const storage = fixture.createStorage(); await storage.initialize(); await bindPreset(storage);

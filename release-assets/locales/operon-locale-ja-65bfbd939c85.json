@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -157,14 +157,26 @@
       "materializationUnsupportedConditions": "自動的に適用できないフィルター条件",
       "materializationUnsupportedLogic": "「{{logic}}」グループ内の条件は自動的に適用できません。",
       "materializationUpdates": "変更されます",
-      "miniCalendarClickAction": "クリック時の動作",
-      "miniCalendarClickActionDesc": "日付や週番号をクリックしたときに開く画面を選択します。ファイルタスクにはタスクエディター、その他のノートにはプロパティエディターを使います。モバイルでは通常のObsidianビューでノートを開きます。",
+      "miniCalendarCollapse": "1週間を表示",
+      "miniCalendarCompact": "コンパクトモード",
+      "miniCalendarCompactDesc": "サイドバーのミニカレンダーに1週間とその未完了タスクを表示します。",
       "miniCalendarContinuous": "連続する週",
+      "miniCalendarDailyClickAction": "日付クリック時の動作",
+      "miniCalendarDailyClickActionDesc": "日付をクリックしたときに開く画面を選択します。ファイルタスクにはタスクエディター、その他のノートにはプロパティエディターを使います。モバイルでは通常のObsidianビューでノートを開きます。",
+      "miniCalendarExpand": "カレンダー全体を表示",
+      "miniCalendarInfoBar": "情報バー",
+      "miniCalendarInfoBarDesc": "サイドバーのミニカレンダーの下に、色付きのバーとタスク件数を表示します。",
+      "miniCalendarLate": "開始時刻超過",
+      "miniCalendarLateDescription": "今日の開始予定時刻を過ぎた未完了のタスク。",
       "miniCalendarMonth": "月",
       "miniCalendarOpenWeek": "週 {{week}} を開く: {{title}}",
+      "miniCalendarSaveFailed": "ミニカレンダーの設定を保存できませんでした。",
+      "miniCalendarSourceNewTab": "ソースファイル（新しいタブ）",
       "miniCalendarTitle": "ミニカレンダー",
       "miniCalendarViewMode": "表示モード",
       "miniCalendarViewModeDesc": "週を連続スクロールで表示するか、固定の月を表示します。サイドバーのミニカレンダーにのみ適用されます。",
+      "miniCalendarWeeklyClickAction": "週番号クリック時の動作",
+      "miniCalendarWeeklyClickActionDesc": "週番号をクリックしたときに開く画面を選択します。ファイルタスクにはタスクエディター、その他のノートにはプロパティエディターを使います。モバイルでは通常のObsidianビューでノートを開きます。",
       "mobileAddTask": "選択した日にタスクを追加",
       "mobileAgendaEmptyDay": "項目なし",
       "mobileControls": "カレンダー操作",
@@ -1449,6 +1461,7 @@
       "contextualMenuSurfaceLivePreviewTask": "ライブプレビューのタスク",
       "contextualMenuSurfacePinnedTask": "ピン留めタスク",
       "contextualMenuSurfaceReadingRow": "閲覧行",
+      "contextualMenuSurfaceSidebarMiniCalendar": "サイドバーのミニカレンダー",
       "contextualMenuSurfaceTableTask": "Table タスク",
       "contextualMenuSurfaceTaskCard": "タスクカード",
       "contextualMenuSurfaceTaskWikilinkOverlay": "タスクウィキリンクオーバーレイ",
@@ -3984,5 +3997,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "6ed828075aa93a376b039e84696c9d99a95e8350175e6a3bd955b66db03f2c2f"
+  "sourceVersion": "93c992ff2251666fd396ff36dce2710bfa93c5c8725259fa9339433bd4aef551"
 }

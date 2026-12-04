@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -157,14 +157,26 @@
       "materializationUnsupportedConditions": "無法自動應用的篩選條件",
       "materializationUnsupportedLogic": "「{{logic}}」分組內的條件無法自動應用。",
       "materializationUpdates": "將被更改",
-      "miniCalendarClickAction": "點擊行為",
-      "miniCalendarClickActionDesc": "選擇點擊日期或週數時開啟的內容。檔案任務使用任務編輯器，其他筆記使用屬性編輯器。在行動裝置上，筆記會在一般 Obsidian 檢視中開啟。",
+      "miniCalendarCollapse": "顯示精簡週視圖",
+      "miniCalendarCompact": "精簡模式",
+      "miniCalendarCompactDesc": "在側邊欄迷你日曆中顯示一週及其未完成的任務。",
       "miniCalendarContinuous": "連續週檢視",
+      "miniCalendarDailyClickAction": "日期點擊行為",
+      "miniCalendarDailyClickActionDesc": "選擇點擊日期時開啟的內容。檔案任務使用任務編輯器，其他筆記使用屬性編輯器。在行動裝置上，筆記會在一般 Obsidian 檢視中開啟。",
+      "miniCalendarExpand": "顯示完整日曆",
+      "miniCalendarInfoBar": "資訊列",
+      "miniCalendarInfoBarDesc": "在側邊欄迷你行事曆下方顯示彩色長條與任務數量。",
+      "miniCalendarLate": "已過開始時間",
+      "miniCalendarLateDescription": "已過今天預定開始時間的未完成任務。",
       "miniCalendarMonth": "月",
       "miniCalendarOpenWeek": "開啟 {{week}} 週：{{title}}",
+      "miniCalendarSaveFailed": "無法儲存迷你日曆偏好設定。",
+      "miniCalendarSourceNewTab": "來源檔案（新分頁）",
       "miniCalendarTitle": "迷你日曆",
       "miniCalendarViewMode": "檢視模式",
       "miniCalendarViewModeDesc": "顯示可連續捲動的週或固定月份。僅適用於側邊欄迷你日曆。",
+      "miniCalendarWeeklyClickAction": "週數點擊行為",
+      "miniCalendarWeeklyClickActionDesc": "選擇點擊週數時開啟的內容。檔案任務使用任務編輯器，其他筆記使用屬性編輯器。在行動裝置上，筆記會在一般 Obsidian 檢視中開啟。",
       "mobileAddTask": "將任務新增到所選日期",
       "mobileAgendaEmptyDay": "沒有專案",
       "mobileControls": "日曆控制元件",
@@ -1449,6 +1461,7 @@
       "contextualMenuSurfaceLivePreviewTask": "即時預覽任務",
       "contextualMenuSurfacePinnedTask": "置頂任務",
       "contextualMenuSurfaceReadingRow": "閱讀行",
+      "contextualMenuSurfaceSidebarMiniCalendar": "側邊欄迷你日曆",
       "contextualMenuSurfaceTableTask": "Table 任務",
       "contextualMenuSurfaceTaskCard": "任務卡片",
       "contextualMenuSurfaceTaskWikilinkOverlay": "任務維基連結覆蓋層",
@@ -3984,5 +3997,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "a820880f71f0a3d597bda6846174a67d5a0e283ff3f1d333b4210c0a604e8c0d"
+  "sourceVersion": "83d20b3771397411a0ea52ab8e71e98826a1aeb07a19cb0666c67342bc5209ed"
 }

@@ -676,6 +676,16 @@ async function run(): Promise<void> {
 	assert.ok(sundayWeek);
 	assertions += 1;
 	equal(formatTableGanttContextHeaderLabel(sundayLayout.axis, sundayWeek, 'en'), 'W35 · 23–29 Aug');
+	for (const [weekNumbering, label] of [[undefined, 'W1'], [{ firstDay: 0, januaryAnchor: 1 }, 'W2']] as const) {
+		const saturdayLayout = buildTableGanttTimelineLayout({
+			items, gantt: gantt({ scale: 'day' }), calendarWeekStart: 'saturday', viewportWidth: 400,
+			today: '2027-01-04', weekNumbering,
+		});
+		const week = saturdayLayout.axis.contextHeaderGroups.find(group => group.startDate === '2027-01-02');
+		assert.ok(week);
+		equal(week.endDate, '2027-01-08');
+		equal(formatTableGanttContextWeekNumber(saturdayLayout.axis, week), label);
+	}
 	const yearBoundaryLayout = buildTableGanttTimelineLayout({
 		items: [{ kind: 'summary' }],
 		gantt: gantt({ scale: 'day' }),

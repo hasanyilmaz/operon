@@ -67,7 +67,7 @@ interface RelativeDatetimeSelection {
 export interface DatetimePickerOptions {
 	relativeDay?: RelativeDatetimeSelection;
 	app?: App;
-	settings: Pick<OperonSettings, 'timeFormat' | 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'>;
+	settings: Pick<OperonSettings, 'timeFormat' | 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'> & Partial<Pick<OperonSettings, 'weeklyNoteFormat'>>;
 	dateDisplayFormat?: DateDisplayFormat;
 	fieldKey?: string;
 	language?: DatePickerLang;
@@ -91,7 +91,7 @@ export type DatetimePickerActionResult = void | {
 export interface DatetimePickerContentOptions {
 	relativeDay?: RelativeDatetimeSelection;
 	app?: App;
-	settings: Pick<OperonSettings, 'timeFormat' | 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'>;
+	settings: Pick<OperonSettings, 'timeFormat' | 'calendarWeekStart' | 'calendarSidebarShowWeekNumbers'> & Partial<Pick<OperonSettings, 'weeklyNoteFormat'>>;
 	dateDisplayFormat?: DateDisplayFormat;
 	fieldKey?: string;
 	language?: DatePickerLang;
@@ -521,6 +521,7 @@ export function renderDatetimePickerContent(
 			value: selectedDate,
 			weekStart: options.settings.calendarWeekStart,
 			showWeekNumbers: options.settings.calendarSidebarShowWeekNumbers,
+			weeklyNoteFormat: options.settings.weeklyNoteFormat,
 			locale: getAppLocale(app),
 			clearLabel: strings.clear,
 			todayLabel: strings.today,

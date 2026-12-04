@@ -1,3 +1,4 @@
+import { calendarRowWeekNumber, daysSinceWeekStart, weekMondayOffset, weekStartDay, type WeekNumbering, type WeekStart } from '../../core/calendar-row-week';
 import { setIcon } from 'obsidian';
 import { t } from '../../core/i18n';
 import type { DateDisplayFormat } from '../../types/settings';
@@ -18,8 +19,12 @@ export interface MiniCalendarOptions extends Omit<CalendarDateNavigationOptions,
 	today: string;
 	selectedDate?: string;
 	boundedDates?: boolean;
-	weekStart: 'monday' | 'sunday';
+	compact?: boolean;
+	onToggleCompact?: () => void;
+	decorateTaskCell?: (button: HTMLButtonElement) => void;
+	weekStart: WeekStart;
 	showWeekNumbers: boolean;
+	weekNumbering?: WeekNumbering;
 	onShiftMonth: (delta: number) => void;
 	onSelectDate: (dateKey: string) => void;
 	weekNote?: { describe: (monday: string) => { label: string; description: string }; select: (monday: string) => void };
@@ -41,7 +46,7 @@ export function shiftCalendarMonth(dateKey: string, delta: number, bounded = fal
 	return formatDateKey(target);
 }
 
-export function renderCalendarDateNavigation(container: HTMLElement, options: CalendarDateNavigationOptions): { update(dateKey: string): void } {
+export function renderCalendarDateNavigation(container: HTMLElement, options: CalendarDateNavigationOptions) {
 	const labels = calendarNavigationLabels(options.dateKey, options.dateDisplayFormat, options.locale);
 	const group = container.createDiv('operon-calendar-date-navigation');
 	group.classList.toggle('is-year-first', labels.yearFirst);
@@ -58,18 +63,22 @@ export function renderCalendarDateNavigation(container: HTMLElement, options: Ca
 		event.stopPropagation();
 		options.onChooseMonth(year);
 	});
-	return { update(dateKey) {
+	return { update(dateKey: string, week?: { label: string; year: string }) {
 		const next = calendarNavigationLabels(dateKey, options.dateDisplayFormat, options.locale);
-		year.textContent = next.year;
-		date.textContent = next.date;
-		setAccessibleLabelWithoutTooltip(year, `${t('buttons', 'choose')}: ${next.full}`);
-		setAccessibleLabelWithoutTooltip(date, next.full);
-		bindOperonHoverTooltip(year, { content: next.full, taskColor: null });
+		year.textContent = week?.year ?? next.year;
+		date.textContent = week?.label ?? next.date;
+		const yearDescription = week ? week.label + ', ' + week.year : next.full;
+		setAccessibleLabelWithoutTooltip(year, `${t('buttons', 'choose')}: ${yearDescription}`);
+		setAccessibleLabelWithoutTooltip(date, week?.label ?? next.full);
+		bindOperonHoverTooltip(year, { content: yearDescription, taskColor: null });
 	} };
 }
 
 export function renderMiniCalendar(container: HTMLElement, options: MiniCalendarOptions): void {
-	const monthCard = container.createDiv('operon-calendar-sidebar-month');
+	renderMiniCalendarMonth(container.createDiv('operon-calendar-sidebar-month'), options);
+}
+
+export function renderMiniCalendarMonth(container: HTMLElement, options: MiniCalendarOptions) {
 	const anchorDate = options.dateKey;
 	const anchorDateObject = parseDateKey(anchorDate) ?? parseDateKey(options.today);
 	if (!anchorDateObject) return;
@@ -77,16 +86,14 @@ export function renderMiniCalendar(container: HTMLElement, options: MiniCalendar
 		const [year, month, day] = anchorDate.split('-').map(Number);
 		anchorDateObject.setFullYear(year, month - 1, day);
 	}
-	renderMiniCalendarHeader(monthCard, options);
+	const navigation = renderMiniCalendarHeader(container, options);
 	const showWeekNumbers = options.showWeekNumbers;
-	const grid = monthCard.createDiv('operon-calendar-sidebar-month-grid');
+	const grid = container.createDiv('operon-calendar-sidebar-month-grid');
 	grid.classList.toggle('has-week-numbers', showWeekNumbers);
 	const monthStart = new Date(anchorDateObject.getFullYear(), anchorDateObject.getMonth(), 1, 12, 0, 0, 0);
 	if (options.boundedDates) monthStart.setFullYear(anchorDateObject.getFullYear(), anchorDateObject.getMonth(), 1);
 	const monthStartWeekday = monthStart.getDay();
-	const weekStartOffset = options.weekStart === 'sunday'
-		? monthStartWeekday
-		: (monthStartWeekday + 6) % 7;
+	const weekStartOffset = daysSinceWeekStart(monthStartWeekday, options.weekStart);
 	const gridStart = new Date(monthStart);
 	gridStart.setDate(gridStart.getDate() - weekStartOffset);
 
@@ -95,13 +102,23 @@ export function renderMiniCalendar(container: HTMLElement, options: MiniCalendar
 		weekStartDate.setDate(gridStart.getDate() + weekIndex * 7);
 		renderMiniCalendarWeek(grid, weekStartDate, options);
 	}
+	return navigation;
 }
 
-export function renderMiniCalendarHeader(container: HTMLElement, options: MiniCalendarOptions): { update(dateKey: string): void } {
+export function renderMiniCalendarHeader(container: HTMLElement, options: MiniCalendarOptions) {
 	const navRow = container.createDiv('operon-calendar-sidebar-month-nav');
-	createToolbarIconButton(navRow, ['step-back'], () => options.onShiftMonth(-1), t('calendar', 'previousMonth'), t('calendar', 'previousMonth'), 'operon-calendar-sidebar-month-nav-button');
+	const previous = options.compact ? t('calendar', 'previousWeek') : t('calendar', 'previousMonth');
+	const next = options.compact ? t('calendar', 'nextWeek') : t('calendar', 'nextMonth');
+	createToolbarIconButton(navRow, ['step-back'], () => options.onShiftMonth(-1), previous, previous, 'operon-calendar-sidebar-month-nav-button');
 	const navigation = renderCalendarDateNavigation(navRow, { ...options, sidebar: true });
-	createToolbarIconButton(navRow, ['step-forward'], () => options.onShiftMonth(1), t('calendar', 'nextMonth'), t('calendar', 'nextMonth'), 'operon-calendar-sidebar-month-nav-button');
+	if (options.onToggleCompact) {
+		navRow.addClass('has-compact-toggle');
+		const label = options.compact ? t('calendar', 'miniCalendarExpand') : t('calendar', 'miniCalendarCollapse');
+		const button = createToolbarIconButton(navRow, [options.compact ? 'calendar-days' : 'calendar-range'],
+			options.onToggleCompact, label, label, 'operon-calendar-sidebar-month-nav-button operon-mini-compact-toggle');
+		button.setAttribute('aria-pressed', String(!!options.compact));
+	}
+	createToolbarIconButton(navRow, ['step-forward'], () => options.onShiftMonth(1), next, next, 'operon-calendar-sidebar-month-nav-button');
 	const showWeekNumbers = options.showWeekNumbers;
 	const weekdayRow = container.createDiv('operon-calendar-sidebar-month-weekdays');
 	weekdayRow.classList.toggle('has-week-numbers', showWeekNumbers);
@@ -112,10 +129,9 @@ export function renderMiniCalendarHeader(container: HTMLElement, options: MiniCa
 		});
 	}
 	const weekdayFormatter = new Intl.DateTimeFormat(options.locale, { weekday: 'short' });
-	const weekdayOrder = options.weekStart === 'sunday'
-		? [0, 1, 2, 3, 4, 5, 6]
-		: [1, 2, 3, 4, 5, 6, 0];
-	for (const weekdayIndex of weekdayOrder) {
+	const firstWeekday = weekStartDay(options.weekStart);
+	for (let offset = 0; offset < 7; offset++) {
+		const weekdayIndex = (firstWeekday + offset) % 7;
 		const weekdayDate = new Date(2026, 2, 1 + weekdayIndex);
 		const weekdayLabel = weekdayFormatter.format(weekdayDate).replace('.', '');
 		const normalizedWeekdayLabel = weekdayLabel
@@ -131,25 +147,22 @@ export function renderMiniCalendarHeader(container: HTMLElement, options: MiniCa
 	return navigation;
 }
 
-export function isMutedMiniCalendarMonth(dateKey: string, today: string): boolean {
-	return dateKey.slice(0, 7) !== today.slice(0, 7);
-}
-
 export function renderMiniCalendarWeek(container: HTMLElement, weekStartDate: Date, options: MiniCalendarOptions, continuous = false): void {
 	const fullDate = continuous ? new Intl.DateTimeFormat(options.locale, { dateStyle: 'full' }) : null;
 	const monthLabel = continuous ? new Intl.DateTimeFormat(options.locale, { month: 'short' }) : null;
 	if (options.showWeekNumbers) {
 		if (options.weekNote) {
 			const monday = new Date(weekStartDate);
-			if (options.weekStart === 'sunday') monday.setDate(monday.getDate() + 1);
+			monday.setDate(monday.getDate() + weekMondayOffset(options.weekStart));
 			const dateKey = (continuous || options.boundedDates) ? formatDateKey(monday).padStart(10, '0') : formatDateKey(monday);
 			const note = options.weekNote.describe(dateKey);
 			const button = container.createEl('button', { text: note.label, cls: 'operon-calendar-sidebar-month-weeknum',
 				attr: { type: 'button', 'data-week-date': dateKey, 'data-mini-calendar-focus': `week-${dateKey}` } });
 			setAccessibleLabelWithoutTooltip(button, note.description);
+			options.decorateTaskCell?.(button);
 			button.addEventListener('click', () => options.weekNote?.select(dateKey));
 		} else {
-			container.createDiv({ text: String(calendarWeekNumber(weekStartDate, options.weekStart)), cls: 'operon-calendar-sidebar-month-weeknum' });
+			container.createDiv({ text: String(calendarWeekNumber(weekStartDate, options.weekStart, options.weekNumbering)), cls: 'operon-calendar-sidebar-month-weeknum' });
 		}
 	}
 	for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
@@ -170,14 +183,15 @@ export function renderMiniCalendarWeek(container: HTMLElement, weekStartDate: Da
 		if (continuous || options.boundedDates) button.disabled = current.getFullYear() < 1 || current.getFullYear() > 9999;
 		button.classList.toggle('is-weekend', current.getDay() === 0 || current.getDay() === 6);
 		button.classList.toggle('is-outside-month', !continuous && current.getMonth() !== parseDateKey(options.dateKey)?.getMonth());
-		button.classList.toggle('is-muted-month', continuous && isMutedMiniCalendarMonth(dateKey, options.today));
 		button.classList.toggle('is-anchor', dateKey === (options.selectedDate ?? options.dateKey));
 		button.classList.toggle('is-today', dateKey === options.today);
+		if (!button.disabled) options.decorateTaskCell?.(button);
 		button.addEventListener('click', () => options.onSelectDate(dateKey));
 	}
 }
 
-export function calendarWeekNumber(date: Date, weekStart: 'monday' | 'sunday'): number {
+export function calendarWeekNumber(date: Date, weekStart: WeekStart, weekNumbering?: WeekNumbering): number {
+	if (weekStart === 'saturday') return calendarRowWeekNumber(formatDateKey(date).padStart(10, '0'), weekStart, weekNumbering);
 	if (weekStart === 'monday') {
 		const current = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
 		const day = current.getUTCDay() || 7;

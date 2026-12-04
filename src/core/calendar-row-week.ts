@@ -1,5 +1,25 @@
 import type { FilterNode } from '../types/settings';
 
+const WEEK_START_DAYS = { monday: 1, sunday: 0, saturday: 6 } as const;
+
+export type WeekStart = keyof typeof WEEK_START_DAYS;
+
+export function normalizeWeekStart(value: unknown): WeekStart {
+	return value === 'sunday' || value === 'saturday' ? value : 'monday';
+}
+
+export function weekStartDay(weekStart: WeekStart): number {
+	return WEEK_START_DAYS[weekStart];
+}
+
+export function daysSinceWeekStart(weekday: number, weekStart: WeekStart): number {
+	return (weekday - weekStartDay(weekStart) + 7) % 7;
+}
+
+export function weekMondayOffset(weekStart: WeekStart): number {
+	return daysSinceWeekStart(1, weekStart);
+}
+
 export interface WeekNumbering {
 	firstDay: number;
 	januaryAnchor: number;
@@ -14,11 +34,10 @@ function firstWeekStart(year: number, rules: WeekNumbering): number {
 	return anchor.getTime() - ((anchor.getUTCDay() - rules.firstDay + 7) % 7) * DAY;
 }
 
-/** The sidebar labels the whole row by its Monday, even when Sunday is first. */
-export function calendarRowWeekNumber(day: string, weekStart: 'monday' | 'sunday', rules = ISO_WEEK): number {
+/** Use the Monday within the configured calendar row for its week number. */
+export function calendarRowWeekNumber(day: string, weekStart: WeekStart, rules = ISO_WEEK): number {
 	const monday = new Date(day + 'T00:00:00Z');
-	const weekday = monday.getUTCDay();
-	const offset = weekStart === 'sunday' ? 1 - weekday : -((weekday + 6) % 7);
+	const offset = weekMondayOffset(weekStart) - daysSinceWeekStart(monday.getUTCDay(), weekStart);
 	monday.setUTCDate(monday.getUTCDate() + offset);
 	const year = monday.getUTCFullYear();
 	let start = firstWeekStart(year, rules);

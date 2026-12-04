@@ -1,3 +1,4 @@
+import { daysSinceWeekStart, weekStartDay, type WeekStart } from '../../core/calendar-row-week';
 import { localWeekNumbering } from '../../core/periodic-note-path';
 import { renderMiniCalendar, renderCalendarDateNavigation, shiftCalendarMonth, calendarWeekNumber, createToolbarIconButton } from './mini-calendar';
 import { taskDescriptionOpening } from '../task-text-link-opening';
@@ -7690,6 +7691,7 @@ export class CalendarView extends ItemView {
 			locale: getAppLocale(this.app),
 			dateDisplayFormat: settings.dateDisplayFormat,
 			weekStart: settings.calendarWeekStart,
+			weekNumbering: localWeekNumbering(settings.weeklyNoteFormat),
 			showWeekNumbers: settings.calendarSidebarShowWeekNumbers,
 			onToday: () => { void this.handleTodayButtonClick(this.ensureState(), preset); },
 			onChooseMonth: anchor => this.openCalendarMonthPicker(anchor),
@@ -7707,13 +7709,13 @@ export class CalendarView extends ItemView {
 		const date = this.parseDateKey(dateKey);
 		if (!date || !this.isCalendarWeekStartDate(date, settings.calendarWeekStart)) return;
 		container.createDiv({
-			text: `W${calendarWeekNumber(date, settings.calendarWeekStart)}`,
+			text: `W${calendarWeekNumber(date, settings.calendarWeekStart, localWeekNumbering(settings.weeklyNoteFormat))}`,
 			cls: 'operon-calendar-day-header-week-label',
 		});
 	}
 
-	private isCalendarWeekStartDate(date: Date, weekStart: 'monday' | 'sunday'): boolean {
-		return weekStart === 'sunday' ? date.getDay() === 0 : date.getDay() === 1;
+	private isCalendarWeekStartDate(date: Date, weekStart: WeekStart): boolean {
+		return date.getDay() === weekStartDay(weekStart);
 	}
 
 	private createCalendarDragGhost(sourceEl: HTMLElement, extraClass: string): HTMLElement {
@@ -12284,13 +12286,10 @@ export class CalendarView extends ItemView {
 		return Math.max(1, Math.min(safeWeekCount, focused)) as 1 | 2 | 3 | 4 | 5 | 6;
 	}
 
-	private alignCalendarDateToWeekStart(dateKey: string, weekStart: 'monday' | 'sunday'): string {
+	private alignCalendarDateToWeekStart(dateKey: string, weekStart: WeekStart): string {
 		const parsed = this.parseDateKey(dateKey);
 		if (!parsed) return dateKey;
-		const currentDay = parsed.getDay();
-		const offset = weekStart === 'sunday'
-			? currentDay
-			: (currentDay + 6) % 7;
+		const offset = daysSinceWeekStart(parsed.getDay(), weekStart);
 		const aligned = new Date(parsed);
 		aligned.setDate(aligned.getDate() - offset);
 		return this.formatDateKey(aligned);
@@ -12299,7 +12298,7 @@ export class CalendarView extends ItemView {
 	private resolveMultiWeekRangeStart(
 		anchorDate: string,
 		preset: CalendarRenderPreset,
-		weekStart: 'monday' | 'sunday',
+		weekStart: WeekStart,
 	): string {
 		const focusedWeekStart = this.alignCalendarDateToWeekStart(anchorDate, weekStart);
 		const weeksBefore = this.getMultiWeekFocusedWeekNumber(preset) - 1;

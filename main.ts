@@ -4,6 +4,8 @@ import { isEmptyFilePropertyValue } from './src/core/raw-yaml-property';
 import { editorMappedProperties } from './src/core/file-task-property-draft';
 import type { MiniCalendarNoteRequest } from './src/ui/calendar/mini-calendar-notes';
 import { resolveFileLightboxOpening } from './src/ui/file-lightbox-opening';
+import { cleanupTaskContextualHoverMenus } from './src/ui/contextual-hover-menu';
+import { SidebarTaskRows } from './src/ui/sidebar-task-rows';
 import { MiniCalendarView, MINI_CALENDAR_VIEW_TYPE, openMiniCalendar } from './src/ui/calendar/mini-calendar-view';
 import { resolveStatusValue, resolvePriorityValue } from './src/agent-runtime/runtime/task-creation-adapter';
 import { createRoutedCreationMutationGatewayV1 } from './src/agent-runtime/extensions/task-creation-v1/mutation-gateway';
@@ -52,6 +54,7 @@ import { TasksConversionRecoveryStore } from './src/storage/tasks-conversion-rec
 import { pauseExcalidrawTaskPresentation } from './src/ui/excalidraw-task-auto-height';
 import { splitTaskCreationText } from './src/ui/task-creation-text';
 import { ExcalidrawSourceError, rebaseExcalidrawTaskSource, withExcalidrawMarkdownSources, createExcalidrawMarkdownSource, insertExcalidrawInlineTask, readExcalidrawMarkdownSections, type InlineMarkdownSource } from './src/ui/excalidraw-markdown-source';
+import { openExcalidrawTaskSource } from './src/ui/excalidraw-task-source-opening';
 import { readExcalidrawTaskView, type ExcalidrawTaskView } from './src/ui/excalidraw-task-bridge';
 import { prepareDefaultInlineTemplateTask } from './src/core/default-inline-template';
 import { CreationTemplateSession } from './src/core/task-creation-template-session';
@@ -71,12 +74,12 @@ import { prepareAutomationWork } from './src/systems/automation-task-writes';
 import { automationApprovalModal, showAutomationResult } from './src/ui/manual-automation-feedback';
 import { projectIndexedNativeProperties, writeTableNativeProperty } from './src/ui/table/table-native-property';
 import type { TableFilePropertyUpdateRequest } from './src/ui/table/table-file-property-editor';
-import { nativeEditorPropertyTypes } from './src/core/task-editor-native-properties';
+import { nativeEditorPropertyTypes, nativePropertyValueReadOnlyReason, resolveEditorNativeProperty } from './src/core/task-editor-native-properties';
 import { decodeVaultPropertyValue, encodeVaultPropertyValue, type VaultPropertyValue } from './src/core/vault-property-codec';
 import { hasFileTaskDisplayTitleMapping, readRawYamlPropertyExpectation } from './src/core/raw-yaml-property';
 import { readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches } from './src/core/file-task-property-draft';
-import { planPropertyEditorWrite, propertyEditorPreservesBody, readPropertyEditorDocument, type PropertyEditorChange } from './src/core/property-editor-document';
-import { resolvePropertyEditorField } from './src/core/property-editor-fields';
+import { planPropertyEditorWrite, propertyEditorPreservesBody, readPropertyEditorDocument, type PropertyEditorChange, type PropertyEditorDocument } from './src/core/property-editor-document';
+import { inferVaultPropertyEditorTypes, resolvePropertyEditorField } from './src/core/property-editor-fields';
 import { resolveInlinePropertyDefinition } from './src/core/inline-property-definitions';
 import { findInlinePropertyTask, mergeInlineEditorSource, patchInlineProperties, readParsedInlinePropertyProjection, readInlinePropertyProjection, prepareMappedInlineProperties, type InlinePropertyChange } from './src/core/inline-property-source';
 import { rankInlineTaskTargets, type InlineTargetDestination } from './src/core/inline-task-targets';
@@ -937,6 +940,7 @@ import {
 	normalizeSpecificFileHeading,
 	normalizeInlineTaskParentFileHeadingKeyword,
 	normalizeStoredFileTaskTemplateId,
+	resolveMiniCalendarClickAction,
 	OperonSettings,
 } from './src/types/settings';
 import {
@@ -17900,13 +17904,38 @@ export default class OperonPlugin extends Plugin {
 	/**
 	 * Register workspace views and floating dock.
 	 */
+	private async setMiniCalendarCompact(value: boolean): Promise<void> {
+		try {
+			await this.storage.saveMiniCalendarCompact(value);
+		} catch (error) {
+			console.error('Operon: Mini Calendar preference save failed', error);
+			new Notice(t('calendar', 'miniCalendarSaveFailed'));
+			return;
+		}
+		this.settingsTab?.refreshMiniCalendarPreference();
+		for (const leaf of this.app.workspace.getLeavesOfType(MINI_CALENDAR_VIEW_TYPE)) {
+			callUnknownMethod(leaf.view, 'render');
+		}
+	}
+
 	private registerViews(): void {
 		this.registerView(MINI_CALENDAR_VIEW_TYPE, leaf => new MiniCalendarView(leaf, () => this.settings, undefined, request => this.openMiniCalendarNote(request), error => {
 			console.error('Operon: Mini Calendar note opening failed', error);
 			new Notice(t('notifications', 'miniCalendarOpenFailed'));
 		}, monday => this.uiPeriodicNoteRequest('weekly', monday, {
 			folder: this.settings.weeklyNoteFolder, format: this.settings.weeklyNoteFormat,
-		}).config.weekStart ?? 'monday'));
+		}).config.weekStart ?? 'monday', this.indexer, {
+			saveMode: value => this.setMiniCalendarCompact(value),
+			rows: new SidebarTaskRows(this.settings, 'sidebarMiniCalendar', {
+				openTaskEditor: openEditorForId, openTaskSource: openTaskSourceInNewTab,
+				cycleStatus: id => this.handleTaskIconClick(id),
+				onContextualAction: (id, action, context, invocation) => this.handleContextualMenuAction(id, action, context, invocation),
+				hasSubtasks: id => this.indexer.secondary.getChildIds(id).size > 0,
+				toggleTimer: id => this.toggleTimerForTask(id, 'command'),
+			}, id => this.indexer.getTask(id), id => this.storage.pinned.isPinned(id), id => this.timeTracker.isTimerRunning(id)),
+			activeTracker: () => this.timeTracker.getActiveOperonId(),
+			cleanupMenus: cleanupTaskContextualHoverMenus,
+		}));
 		const openEditorForId = (operonId: string) => this.openEditorForId(operonId);
 		const openTaskSourceInNewTab = (operonId: string): void => { void this.openMaterializedTaskSourceInNewTab(operonId); };
 		const replaceActiveManualOrder = async (orderedTaskIds: string[]): Promise<void> => {
@@ -18420,10 +18449,14 @@ export default class OperonPlugin extends Plugin {
 	private async openTaskSourcePreview(operonId: string, anchor?: HTMLElement, event?: MouseEvent): Promise<void> {
 		const task = this.indexer.getTask(operonId);
 		if (!task) return;
-		if (!Platform.isDesktopApp) { this.navigateToTask(task); return; }
 		const document = getActiveDocument();
 		const focused = asHTMLElement(document.activeElement);
 		const target = anchor ?? (focused && focused !== document.body ? focused : getActiveLightboxShell(document) ?? document.body);
+		if (!Platform.isDesktopApp) {
+			if (!await openExcalidrawTaskSource(this.app, target, task, this.settings.keyMappings,
+				() => this.indexer.getTask(operonId)?.primary.filePath === task.primary.filePath)) this.navigateToTask(task);
+			return;
+		}
 		const openingContext = {
 			app: this.app, getSettings: () => this.settings,
 			getTask: () => this.indexer.getTask(operonId),
@@ -18508,6 +18541,10 @@ export default class OperonPlugin extends Plugin {
 		const file = this.app.vault.getAbstractFileByPath(task.primary.filePath);
 		if (!(file instanceof TFile)) return;
 		try {
+			const document = getActiveDocument();
+			const anchor = asHTMLElement(document.activeElement) ?? document.body;
+			if (await openExcalidrawTaskSource(this.app, anchor, task, this.settings.keyMappings,
+				() => this.indexer.getTask(taskId)?.primary.filePath === task.primary.filePath)) return;
 			const leaf = this.app.workspace.getLeaf('tab');
 			await leaf.openFile(file);
 			await this.app.workspace.revealLeaf(leaf);
@@ -21769,7 +21806,7 @@ export default class OperonPlugin extends Plugin {
 	private async openMiniCalendarNote(request: MiniCalendarNoteRequest): Promise<void> {
 		const { kind, dateKey, anchor, isCurrent } = request;
 		if (!isCurrent()) return;
-		const behavior = this.settings.miniCalendarClickAction ?? 'source-and-editor';
+		const behavior = resolveMiniCalendarClickAction(this.settings, kind === 'weekly' ? 'miniCalendarWeeklyClickAction' : 'miniCalendarDailyClickAction');
 		const resolved = await this.resolveOrCreatePeriodicNoteResult(kind, dateKey, undefined, isCurrent, undefined, isCurrent);
 		if (!isCurrent()) return;
 		const file = resolved.file;
@@ -21780,6 +21817,17 @@ export default class OperonPlugin extends Plugin {
 		const path = file.path;
 		let openingReady = false;
 		const canOpen = () => (openingReady || isCurrent()) && this.app.vault.getAbstractFileByPath(path) === file && file.path === path;
+		if (behavior === 'new-tab') {
+			if (!canOpen()) return;
+			const leaf = this.app.workspace.getLeaf('tab');
+			try {
+				await leaf.openFile(file, { active: true });
+			} catch (error) {
+				if (leaf.getViewState().type === 'empty') leaf.detach();
+				throw error;
+			}
+			return;
+		}
 		if (!Platform.isDesktopApp) {
 			if (canOpen()) await this.app.workspace.getLeaf(false).openFile(file);
 			return;
@@ -21926,17 +21974,18 @@ export default class OperonPlugin extends Plugin {
 	private uiPeriodicNoteRequest<T extends PeriodicNotePathConfig>(
 		kind: PeriodicNoteKind, dateKey: string, config: T,
 	): { kind: PeriodicNoteKind; dateKey: string; config: T & PeriodicNotePathConfig; existingOnly?: true } {
-		if (kind === 'weekly' && this.settings.calendarWeekStart === 'sunday') {
-			const sundayConfig = { ...config, weekStart: 'sunday' as const };
-			const path = resolvePeriodicNotePathFromDateKey(kind, dateKey, sundayConfig);
-			const monday = weeklyRowMonday(dateKey, 'sunday');
+		const weekStart = this.settings.calendarWeekStart;
+		if (kind === 'weekly' && weekStart && weekStart !== 'monday') {
+			const weekConfig = { ...config, weekStart };
+			const path = resolvePeriodicNotePathFromDateKey(kind, dateKey, weekConfig);
+			const monday = weeklyRowMonday(dateKey, weekStart);
 			if (path && monday && !this.app.vault.getAbstractFileByPath(path)) {
 				const legacy = resolvePeriodicNotePathFromDateKey(kind, monday, config);
 				if (legacy && legacy !== path && this.app.vault.getAbstractFileByPath(legacy) instanceof TFile) {
 					return { kind, dateKey: monday, config, existingOnly: true };
 				}
 			}
-			return { kind, dateKey, config: sundayConfig };
+			return { kind, dateKey, config: weekConfig };
 		}
 		return { kind, dateKey, config };
 	}
@@ -22035,9 +22084,9 @@ export default class OperonPlugin extends Plugin {
 				noticeShown: false,
 			};
 			// A template can create a File Task even when automatic parenting is off.
-			// Date-named Sunday containers need a durable identity for pipeline protection.
+			// Date-named non-Monday containers need a durable identity for pipeline protection.
 			const registerContainer = request.config.createAsOperonTask
-				|| (request.config.weekStart === 'sunday' && isValidOperonId(operonParentTaskId ?? ''));
+				|| (request.config.weekStart && request.config.weekStart !== 'monday' && isValidOperonId(operonParentTaskId ?? ''));
 			const createdSnapshot = registerContainer
 				? createPeriodicNoteCreatedFileSnapshot(result.path, result.operationOwnedContent)
 				: null;
@@ -22196,8 +22245,8 @@ export default class OperonPlugin extends Plugin {
 			) {
 				throw new Error('Periodic File Task indexing did not establish one exact container identity.');
 			}
-			// Registry identities use the ISO Monday even when the UI creates the note on Sunday.
-			const anchorDateKey = config.weekStart === 'sunday' ? weeklyRowMonday(dateKey, 'sunday') : dateKey;
+			// Registry identities use the Monday of the row when the UI selects a different start day.
+			const anchorDateKey = config.weekStart ? weeklyRowMonday(dateKey, config.weekStart) : dateKey;
 			if (!anchorDateKey) throw new Error('Invalid periodic note container date.');
 			const entry: PeriodicNoteContainerRegistryEntryV1 = {
 				operonId: indexed.operonId,
@@ -25561,17 +25610,27 @@ export default class OperonPlugin extends Plugin {
    if (request.inlineProperties?.length || request.fileProperties?.length) {
     try {
      const rawTypes = await loadTableFilePropertyTypesFromConfig(this.app);
-     const types = nativeEditorPropertyTypes(rawTypes, this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions());
-     for (const change of [...(request.inlineProperties ?? []).map(item => ({ name: item.sourceName, mappedKey: item.mappedKey, type: item.type, value: item.mutation.kind === 'set' ? item.mutation.value : null })), ...(request.fileProperties ?? []).map(item => ({ name: item.propertyName, mappedKey: item.mappedKey, type: item.nativeType, value: item.value }))]) {
+     const definitions = this.storage.getCommittedInlinePropertyDefinitions();
+     const mappings = this.settings.keyMappings;
+     const types = nativeEditorPropertyTypes(rawTypes, mappings, definitions);
+     const samples = inferVaultPropertyEditorTypes(this.app);
+     for (const change of request.inlineProperties ?? []) {
       if (change.mappedKey) {
-       if (!isEmptyFilePropertyValue(change.value) || editorMappedProperties({ [change.name]: null }, this.settings.keyMappings, rawTypes, this.settings.inlinePropertyDefinitions)[change.mappedKey]?.name !== change.name) return false;
+       if (change.mutation.kind !== 'remove' || editorMappedProperties({ [change.sourceName]: null }, mappings, rawTypes, definitions)[change.mappedKey]?.name !== change.sourceName) return false;
        continue;
       }
-      const mapping = this.settings.keyMappings.find(item => [item.canonicalKey, item.visiblePropertyName].some(alias => alias.toLowerCase() === change.name.toLowerCase()));
-      const aliases = [change.name, ...(mapping ? [mapping.canonicalKey, mapping.visiblePropertyName] : [])].map(name => name.toLowerCase());
-      const name = Object.keys(types).find(key => aliases.includes(key.toLowerCase()));
-      if (!name || change.type && types[name] !== change.type) return false;
-      encodeVaultPropertyValue(change.value as VaultPropertyValue, types[name]);
+      const field = resolveEditorNativeProperty(change.sourceName, change.expected.rawValue?.trim(), rawTypes, mappings, types, definitions, samples, true);
+      if (field.reason || field.type !== change.type) return false;
+      if (change.mutation.kind === 'set') encodeVaultPropertyValue(change.mutation.value, field.type);
+     }
+     for (const change of request.fileProperties ?? []) {
+      if (change.mappedKey) {
+       if (!isEmptyFilePropertyValue(change.value) || editorMappedProperties({ [change.propertyName]: null }, mappings, rawTypes, definitions)[change.mappedKey]?.name !== change.propertyName) return false;
+       continue;
+      }
+      const field = resolveEditorNativeProperty(change.propertyName, change.expected.value, rawTypes, mappings, types, definitions, samples);
+      if (field.reason || change.nativeType && field.type !== change.nativeType) return false;
+      if (!change.remove && !isEmptyFilePropertyValue(change.value)) encodeVaultPropertyValue(change.value as VaultPropertyValue, field.type);
      }
     } catch { return false; }
    }
@@ -27751,6 +27810,9 @@ export default class OperonPlugin extends Plugin {
 	}
 
 	private refreshTimerStateSurfaces(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(MINI_CALENDAR_VIEW_TYPE)) {
+			callUnknownMethod(leaf.view, 'refreshCompactTasks');
+		}
   this.taskCardEmbeds?.refresh({ kind: 'full', reason: 'timer-state' });
 		this.pinnedDock?.render();
 		this.refreshUpcomingTasksSidebar();
@@ -38592,14 +38654,21 @@ export default class OperonPlugin extends Plugin {
     const mappings = this.settings.keyMappings;
     const types = getNativePropertyIndex(this.app).getTypes();
     const definitions = this.settings.inlinePropertyDefinitions;
+    const samples = inferVaultPropertyEditorTypes(this.app);
+    const canEdit = (baseline: PropertyEditorDocument, next: PropertyEditorDocument): boolean => changes.every(({ name, remove, value }) => {
+     const before = resolvePropertyEditorField(name, baseline, mappings, types, samples, definitions);
+     if (before.reason || remove) return !before.reason;
+     const after = resolvePropertyEditorField(name, next, mappings, types, samples, definitions);
+     if (after.reason) return false;
+     if (before.control !== 'native' || isEmptyFilePropertyValue(value)) return true;
+     return !nativePropertyValueReadOnlyReason(value, before.type);
+    });
     const canCommit = (): boolean => validTarget() && this.settings.keyMappings === mappings && this.settings.inlinePropertyDefinitions === definitions && getNativePropertyIndex(this.app).getTypes() === types;
     const ownWrite: { settle?: (committed: boolean) => void } = {};
     const source = await capturePropertyEditorMarkdown(this.app, file, () => this.getMarkdownViewsForPath(path), text => {
      const rebased = planPropertyEditorWrite(text, mappings, changes);
      const baseline = readPropertyEditorDocument(text, mappings);
-     return rebased.status === 'ready' && baseline && !changes.some(({ name }) =>
-      resolvePropertyEditorField(name, baseline, mappings, types, {}, definitions).reason
-      || resolvePropertyEditorField(name, rebased.properties, mappings, types, {}, definitions).reason) ? rebased.text : null;
+     return rebased.status === 'ready' && baseline && canEdit(baseline, rebased.properties) ? rebased.text : null;
     }, canCommit, (stored, next) => {
      // A YAML-only edit is not a raw task edit. Protect only these exact bytes;
      // dirty native body changes and subsequently diverging sources still normalize.
@@ -38625,8 +38694,7 @@ export default class OperonPlugin extends Plugin {
     const plan = planPropertyEditorWrite(before, mappings, changes);
     if (plan.status !== 'ready') return { status: plan.status };
     const baseline = readPropertyEditorDocument(before, mappings);
-    if (!baseline || changes.some(({ name }) => resolvePropertyEditorField(name, baseline, mappings, types, {}, definitions).reason
-     || resolvePropertyEditorField(name, plan.properties, mappings, types, {}, definitions).reason)) return { status: 'unsupported' };
+    if (!baseline || !canEdit(baseline, plan.properties)) return { status: 'unsupported' };
     if (!canCommit()) return { status: 'conflict' };
     // Even an idempotent disk result may need to update an open native buffer.
     const result = await this.writer.withMarkdownSource(source, () =>

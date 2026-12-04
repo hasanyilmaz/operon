@@ -7,7 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### New
+
+- The sidebar Mini Calendar’s **Compact mode** shows one week and its open tasks, ordered by their earliest scheduled or due date. Hover over a day or week number to update the header, task list, and Info bar. The selection stays active after the pointer leaves the grid. On touch screens, tap once to select and again to open the note. Use the arrows to browse weeks or **Go to today** to select today’s date. Compact mode is off by default. Toggle it in the header or Mini Calendar settings. Operon remembers the mode and keeps the header and Info bar in place when switching. Choose task row actions under **Action Visibility by Surface → Calendar → Sidebar Mini Calendar**.
+- The **sidebar Mini Calendar** uses colored dots to mark overdue or late tasks, today’s tasks, and future scheduled tasks on days and week numbers. The **Info bar** shows totals for the displayed day or week, with finished tasks in the default pipeline’s completion color. Open timed tasks whose start time has passed today appear as **Late**. The Info bar is on by default and can be hidden in Mini Calendar settings.
+- Choose **Saturday** under **Core → General → Language & Formats → Week start** to plan Saturday–Friday weeks in calendars, date pickers, Gantt, weekly filters, and weekly notes.
+
+### Improved
+
+- The full **sidebar Mini Calendar** removes idle cell borders and uses week numbers that are 15% smaller, with the underline removed. The outline marks today at rest and moves to the hovered day or week number. In **Continuous weeks**, the current week is brighter at rest. Hover over a day or week number to brighten its week, even across month boundaries. Hovering a week number shows its label in the header. The outline, header, and Info bar hold their preview across cell gaps. Leaving the grid restores the current week’s highlight without scrolling.
+- Set separate **Daily click behavior** and **Weekly click behavior** in the **sidebar Mini Calendar** settings. Both offer **Source File (New Tab)** to open the note directly in an Obsidian tab. The previous single click setting applies to both on upgrade or when restoring an older settings backup.
+
+- For tasks stored in an **Excalidraw** drawing, **Open Source** opens that drawing in a new tab. When it contains one matching Operon task card, the view centers on the card at its original zoom.
+
+- Edit **Auto** properties in **Task Editor** and **Property Editor** with the matching picker for text, lists, numbers, checkboxes, dates, and datetimes. Both editors use your assigned property icons in search, rows, and headers. By default, checkbox headers show whether the value is checked, unchecked, or empty.
+
+### Fixed
+
+- Fixed **Task Editor** and **Property Editor** treating date and time values with a space separator as text or read-only, matching how **Obsidian 1.16** recognizes these values.
+- **Additional → Add Property** now omits fields that are already available in another active section of **Task Editor** or **Property Editor**.
+- `plan apply` now confirms **File Task** creation on the first attempt when the template uses `datetimeCreated: {{datetime}}`. ([#337](https://github.com/hasanyilmaz/operon/issues/337))
+- Fixed a freeze when opening Task Editor with the **Style Manager** plugin enabled. ([#335](https://github.com/hasanyilmaz/operon/issues/335))
+
 ### Validation
+
+- Passed **5,326/5,326** local regression tests.
 
 ## [4.9.0] - 2026-11-26
 

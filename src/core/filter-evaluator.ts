@@ -1,4 +1,4 @@
-import { calendarRowWeekNumber, hasInvalidWeekNumber, isWeekNumberOperator, type WeekNumbering } from './calendar-row-week';
+import { calendarRowWeekNumber, daysSinceWeekStart, hasInvalidWeekNumber, isWeekNumberOperator, type WeekNumbering } from './calendar-row-week';
 import { getTaskOccurrenceDate, type RepeatSkipDateResolver } from './task-occurrence-date';
 import { getTimeScopedFieldValues, getTaskTimeScope, withTaskTimeScope } from './time-scope-values';
 /**
@@ -1681,7 +1681,7 @@ function offsetDate(dateStr: string, days: number): string {
 
 function getWeekRange(today: string, weekStart: OperonSettings['calendarWeekStart'], weekOffset: number): { start: string; end: string } {
 	const weekday = new Date(today + 'T00:00:00').getDay();
-	const daysSinceStart = (weekday + (weekStart === 'sunday' ? 0 : 6)) % 7;
+	const daysSinceStart = daysSinceWeekStart(weekday, weekStart);
 	const start = offsetDate(today, weekOffset * 7 - daysSinceStart);
 	return { start, end: offsetDate(start, 6) };
 }

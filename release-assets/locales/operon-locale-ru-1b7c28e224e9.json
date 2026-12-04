@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -157,14 +157,26 @@
       "materializationUnsupportedConditions": "Условия фильтра, которые нельзя применить автоматически",
       "materializationUnsupportedLogic": "Условия внутри групп «{{logic}}» нельзя применить автоматически.",
       "materializationUpdates": "Будет изменено",
-      "miniCalendarClickAction": "Действие при нажатии",
-      "miniCalendarClickActionDesc": "Выберите, что открывать при нажатии на день или номер недели. Для файлов-задач используется редактор задач, для остальных заметок — редактор свойств. На мобильном устройстве заметки открываются в обычном представлении Obsidian.",
+      "miniCalendarCollapse": "Показать одну неделю",
+      "miniCalendarCompact": "Компактный режим",
+      "miniCalendarCompactDesc": "Показывает одну неделю и её открытые задачи в боковом мини-календаре.",
       "miniCalendarContinuous": "Непрерывные недели",
+      "miniCalendarDailyClickAction": "Действие при нажатии на день",
+      "miniCalendarDailyClickActionDesc": "Выберите, что открывать при нажатии на день. Для файлов-задач используется редактор задач, для остальных заметок — редактор свойств. На мобильном устройстве заметки открываются в обычном представлении Obsidian.",
+      "miniCalendarExpand": "Показать полный календарь",
+      "miniCalendarInfoBar": "Информационная строка",
+      "miniCalendarInfoBarDesc": "Показывает цветную полосу и количество задач под мини-календарём на боковой панели.",
+      "miniCalendarLate": "Старт пропущен",
+      "miniCalendarLateDescription": "Открытые задачи, у которых уже прошло запланированное на сегодня время начала.",
       "miniCalendarMonth": "Месяц",
       "miniCalendarOpenWeek": "Открыть неделю {{week}}: {{title}}",
+      "miniCalendarSaveFailed": "Не удалось сохранить настройку мини-календаря.",
+      "miniCalendarSourceNewTab": "Исходный файл (новая вкладка)",
       "miniCalendarTitle": "Мини-календарь",
       "miniCalendarViewMode": "Режим отображения",
       "miniCalendarViewModeDesc": "Показывать непрерывно прокручиваемые недели или фиксированный месяц. Только для мини-календаря на боковой панели.",
+      "miniCalendarWeeklyClickAction": "Действие при нажатии на неделю",
+      "miniCalendarWeeklyClickActionDesc": "Выберите, что открывать при нажатии на номер недели. Для файлов-задач используется редактор задач, для остальных заметок — редактор свойств. На мобильном устройстве заметки открываются в обычном представлении Obsidian.",
       "mobileAddTask": "Добавить задачу к выбранному дню",
       "mobileAgendaEmptyDay": "Нет элементов",
       "mobileControls": "Управление календарём",
@@ -1449,6 +1461,7 @@
       "contextualMenuSurfaceLivePreviewTask": "Задача Live Preview",
       "contextualMenuSurfacePinnedTask": "Закреплённая задача",
       "contextualMenuSurfaceReadingRow": "Строка режима чтения",
+      "contextualMenuSurfaceSidebarMiniCalendar": "Мини-календарь боковой панели",
       "contextualMenuSurfaceTableTask": "Задача Table",
       "contextualMenuSurfaceTaskCard": "Карточки задач",
       "contextualMenuSurfaceTaskWikilinkOverlay": "Оверлей вики-ссылки задачи",
@@ -3984,5 +3997,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "9b83c7781e75c0a5dfe4b54a3b90aa6662855fe1e9c5be4ebaf9090f17f1afa8"
+  "sourceVersion": "83fb0f243f5550e67f71434725fb55bc09f8a81c2a26c9b8a13a13fd375c3aa0"
 }

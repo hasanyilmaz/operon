@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -157,14 +157,26 @@
       "materializationUnsupportedConditions": "Filterbedingungen, die nicht automatisch angewendet werden können",
       "materializationUnsupportedLogic": "Bedingungen innerhalb von „{{logic}}“-Gruppen können nicht automatisch angewendet werden.",
       "materializationUpdates": "Wird geändert",
-      "miniCalendarClickAction": "Klickverhalten",
-      "miniCalendarClickActionDesc": "Wähle, was beim Klick auf einen Tag oder eine Wochennummer geöffnet wird. Datei-Aufgaben verwenden den Aufgaben-Editor, andere Notizen den Eigenschaften-Editor. Mobil öffnen sich Notizen in der normalen Obsidian-Ansicht.",
+      "miniCalendarCollapse": "Kompakte Woche anzeigen",
+      "miniCalendarCompact": "Kompaktmodus",
+      "miniCalendarCompactDesc": "Zeigt im Mini-Kalender der Seitenleiste eine Woche und ihre offenen Aufgaben.",
       "miniCalendarContinuous": "Fortlaufende Wochen",
+      "miniCalendarDailyClickAction": "Klickverhalten für Tage",
+      "miniCalendarDailyClickActionDesc": "Wähle, was beim Klick auf einen Tag geöffnet wird. Datei-Aufgaben verwenden den Aufgaben-Editor, andere Notizen den Eigenschaften-Editor. Mobil öffnen sich Notizen in der normalen Obsidian-Ansicht.",
+      "miniCalendarExpand": "Vollständigen Kalender anzeigen",
+      "miniCalendarInfoBar": "Infoleiste",
+      "miniCalendarInfoBarDesc": "Zeigt die farbige Leiste und die Aufgabenanzahl unter dem Mini-Kalender in der Seitenleiste an.",
+      "miniCalendarLate": "Verspätet",
+      "miniCalendarLateDescription": "Offene Aufgaben, deren geplante Startzeit heute bereits verstrichen ist.",
       "miniCalendarMonth": "Monat",
       "miniCalendarOpenWeek": "Woche {{week}} öffnen: {{title}}",
+      "miniCalendarSaveFailed": "Die Mini-Kalender-Einstellung konnte nicht gespeichert werden.",
+      "miniCalendarSourceNewTab": "Quelldatei (neuer Tab)",
       "miniCalendarTitle": "Mini-Kalender",
       "miniCalendarViewMode": "Ansichtsmodus",
       "miniCalendarViewModeDesc": "Eine fortlaufende Wochenansicht oder einen festen Monat anzeigen. Gilt nur für die Mini-Kalender-Seitenleiste.",
+      "miniCalendarWeeklyClickAction": "Klickverhalten für Wochen",
+      "miniCalendarWeeklyClickActionDesc": "Wähle, was beim Klick auf eine Wochennummer geöffnet wird. Datei-Aufgaben verwenden den Aufgaben-Editor, andere Notizen den Eigenschaften-Editor. Mobil öffnen sich Notizen in der normalen Obsidian-Ansicht.",
       "mobileAddTask": "Aufgabe zum ausgewählten Tag hinzufügen",
       "mobileAgendaEmptyDay": "Keine Elemente",
       "mobileControls": "Kalender-Steuerung",
@@ -1449,6 +1461,7 @@
       "contextualMenuSurfaceLivePreviewTask": "Live-Vorschau-Aufgabe",
       "contextualMenuSurfacePinnedTask": "Angeheftete Aufgabe",
       "contextualMenuSurfaceReadingRow": "Lesezeile",
+      "contextualMenuSurfaceSidebarMiniCalendar": "Mini-Kalender der Seitenleiste",
       "contextualMenuSurfaceTableTask": "Table-Aufgabe",
       "contextualMenuSurfaceTaskCard": "Aufgabenkarten",
       "contextualMenuSurfaceTaskWikilinkOverlay": "Aufgaben-Wikilink-Overlay",
@@ -3984,5 +3997,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "5252add461179dcf79bb9930cc41ac96eff875819b1d67dac09cf9585b49db3c"
+  "sourceVersion": "82651ea1e74a6310358bbc11d9fc3467ab0f9654f3239603077ba05b5b7adcbb"
 }

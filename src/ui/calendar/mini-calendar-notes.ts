@@ -1,9 +1,9 @@
-import { calendarRowWeekNumber } from '../../core/calendar-row-week';
+import { calendarRowWeekNumber, type WeekStart } from '../../core/calendar-row-week';
 import { moment } from 'obsidian';
 import { t } from '../../core/i18n';
 import { localWeekNumbering, formatPeriodicNoteTitleFromDateKey, normalizePeriodicNoteFormat, type PeriodicNoteKind } from '../../core/periodic-note-path';
 
-export function miniCalendarWeek(monday: string, format: string, weekStart: 'monday' | 'sunday' = 'monday', resolveWeekStart?: (monday: string) => 'monday' | 'sunday'): { label: string; description: string } {
+export function miniCalendarWeek(monday: string, format: string, weekStart: WeekStart = 'monday', resolveWeekStart?: (monday: string) => WeekStart): { label: string; year: string; description: string } {
 	const normalized = normalizePeriodicNoteFormat('weekly', format);
 	const local = localWeekNumbering(normalized);
 	const parse = moment as unknown as (value: string, format: string, strict: boolean) => { format: (pattern: string) => string };
@@ -11,11 +11,15 @@ export function miniCalendarWeek(monday: string, format: string, weekStart: 'mon
 	const label = moment.localeData().postformat(String(calendarRowWeekNumber(monday, 'monday', local)));
 	const mondayTitle = formatPeriodicNoteTitleFromDateKey('weekly', monday, normalized) ?? monday;
 	let title = mondayTitle;
-	if (weekStart === 'sunday') {
-		const sundayTitle = formatPeriodicNoteTitleFromDateKey('weekly', monday, normalized, 'sunday') ?? monday;
-		if (sundayTitle !== mondayTitle && resolveWeekStart?.(monday) !== 'monday') title = sundayTitle;
+	if (weekStart !== 'monday') {
+		const configuredTitle = formatPeriodicNoteTitleFromDateKey('weekly', monday, normalized, weekStart) ?? monday;
+		if (configuredTitle !== mondayTitle && resolveWeekStart?.(monday) !== 'monday') title = configuredTitle;
 	}
-	return { label, description: t('calendar', 'miniCalendarOpenWeek', { week: date.format(local ? 'gggg-[W]ww' : 'GGGG-[W]WW'), title }) };
+	return { label, year: date.format(local ? 'gggg' : 'GGGG'), description: t('calendar', 'miniCalendarOpenWeek', { week: date.format(local ? 'gggg-[W]ww' : 'GGGG-[W]WW'), title }) };
+}
+
+export function miniCalendarWeekLabel(number: string | number): string {
+	return t('taskEditor', 'repeatFreqWeek') + ' ' + number;
 }
 
 export interface MiniCalendarNoteRequest {

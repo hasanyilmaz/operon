@@ -773,7 +773,7 @@ export class FilterConditionEditor {
 			fieldKey: cond.field,
 			value: normalizeFilterDateInput(inputEl.value) ?? undefined,
 			dateDisplayFormat: settings.dateDisplayFormat,
-			manualDatePicker: { weekStart: settings.calendarWeekStart, showWeekNumbers: settings.calendarSidebarShowWeekNumbers },
+			manualDatePicker: { weekStart: settings.calendarWeekStart, showWeekNumbers: settings.calendarSidebarShowWeekNumbers, weeklyNoteFormat: settings.weeklyNoteFormat },
 			canRemove: !!inputEl.value,
 			onSelect: update,
 			onRemove: () => update(''),

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { Platform, WorkspaceTabs, TFile, Notice } from 'obsidian';
 import { readFileSync } from 'node:fs';
 import { lightboxFixture } from './test-support/lightbox-dom';
+import { TFile as TestFile, type WorkspaceTabs as TestTabs } from './test-support/obsidian';
 import { pickerCalls } from './test-support/chip-opening-picker';
 import { bindDesktopChipOpening, handleLinksChipClick, resolveChipOpening, isDesktopOpeningChip, activateResolvedOpening } from '../src/ui/links-chip-action';
 import { buildInlineTaskCompactChipEntries } from '../src/ui/compact-task-layout';
@@ -418,4 +419,147 @@ test('Source action pointer and keyboard preserve editing, native activation and
   f.files.delete('A.md');f.fireSource('click');await tick();assert.deepEqual(f.notices,['Link target not found.']);assert.equal(f.calls.length,0);
   f.allowed(false);f.fireSource('click');await tick();assert.equal(f.notices.length,1);assert.equal(f.writes(),0);
  }finally{f.cleanup();}
+});
+
+function drawingSourceFixture() {
+ const f = fixture();
+ const drawing = new TestFile('Diagram.excalidraw.md');
+ const existing = f.app.workspace.getMostRecentLeaf();
+ const workspace = f.app.workspace;
+ const plugin = { _loaded: true, ea: { getAPI() {} } };
+ f.app.plugins = { plugins: { 'obsidian-excalidraw-plugin': plugin } };
+ f.app.metadataCache.getFileCache = () => ({});
+ f.files.set(drawing.path, drawing);
+ f.task().primary = { filePath: drawing.path, format: 'inline', lineNumber: 0 };
+ const card = { id: 'card', type: 'embeddable', link: '[[Diagram.excalidraw.md#Operon task abcdefg]]' };
+ const content = [
+  '- [ ] Point of work {{operonId:: abcdefg}}',
+  '# Operon task abcdefg', '', '```operon', 'view: card', 'taskId: abcdefg', '```', '',
+  '%%', '# Excalidraw Data', '## Drawing', '```json', '{}', '```', '%%',
+ ].join('\n');
+ f.content(content);
+ const calls: unknown[] = [];
+ const elements = [card];
+ const viewports: unknown[] = [];
+ const viewportActions: string[] = [];
+ const listeners = new Set<(leaf: unknown) => void>();
+ const timers: (() => void)[] = [];
+ f.doc.defaultView.setTimeout = (callback: () => void) => timers.push(callback);
+ const api = {
+  getSceneElements: () => elements,
+  getAppState: () => ({ width: 900, height: 600, zoom: { value: 0.65 } }),
+  onChange: () => () => {},
+  selectElements: () => assert.fail('Pan should not select the card'),
+  setViewport: (options: unknown) => { viewportActions.push('pan'); viewports.push(options); },
+ };
+ const view = {
+  containerEl: f.doc.body.createDiv(), contentEl: f.doc.body.createDiv(), getViewType: () => 'excalidraw',
+  file: drawing, data: content, plugin, _loaded: true, isLoaded: false, excalidrawAPI: api,
+  preventAutozoom: () => viewportActions.push('suppress initial fit'),
+  forceSave: () => assert.fail('Navigation should not save the drawing'), getEmbeddableLeafElementById: () => null,
+ };
+ const leaf = {
+  containerEl: f.doc.body.createDiv(), view,
+  async setViewState(state: unknown) { calls.push(state); },
+  async loadIfDeferred() {},
+ };
+ leaf.containerEl.appendChild(view.containerEl);
+ const group = existing.parent;
+ group.insertChild(-1, existing);
+ Object.assign(workspace, {
+  activeLeaf: existing, containerEl: f.doc.body,
+  getMostRecentLeaf: () => existing,
+  getActiveViewOfType: () => workspace.activeLeaf?.view,
+  createLeafInParent: (parent: TestTabs) => { parent.insertChild(-1, leaf); return leaf; },
+  setActiveLeaf: (active: unknown) => { workspace.activeLeaf = active; for (const listener of listeners) listener(active); },
+  on: (event: string, listener: (active: unknown) => void) => { assert.equal(event, 'active-leaf-change'); listeners.add(listener); return listener; },
+  offref: (listener: (active: unknown) => void) => listeners.delete(listener),
+ });
+ return { ...f, drawing, existing, group, leaf, view, api, elements, card, calls, viewports, viewportActions, listeners, timers, workspace,
+  settleScene: async () => { view.isLoaded = true; timers.shift()?.(); await tick(); },
+  openSource: (event = mouse()) => activateResolvedOpening(f.anchor, {
+   ...f.context, resolve: () => resolveChipOpening(entry('taskInfo.source'), f.context),
+  }, event),
+ };
+}
+
+test('Table Source opens a fresh drawing tab and pans to the unique card after the scene is ready', async () => {
+ const f = drawingSourceFixture();
+ try {
+  f.existing.view.file = f.drawing;
+  assert.ok(bindTableTaskOpening(f.anchor, 'source', '', f.context));
+  f.fire('click');
+  await tick();
+  assert.deepEqual(f.calls, [{ type: 'excalidraw', state: { file: f.drawing.path }, active: false }]);
+  assert.equal(f.group.children.length, 2);
+  assert.equal(f.workspace.activeLeaf, f.leaf);
+  assert.deepEqual(f.viewports, []);
+  await f.settleScene();
+  assert.deepEqual(f.viewports, [{ target: f.card, fit: 'none' }]);
+  assert.deepEqual(f.viewportActions, ['suppress initial fit', 'pan']);
+  assert.equal(f.listeners.size, 0);
+ } finally { f.cleanup(); }
+});
+
+for (const scenario of ['missing', 'deleted', 'multiple', 'legacy', 'no viewport API', 'switch away', 'closed', 'retargeted', 'deadline']) {
+ test(`Drawing Source keeps the viewport safe with ${scenario}`, async () => {
+  const f = drawingSourceFixture();
+  try {
+   if (scenario === 'missing') f.elements.length = 0;
+   if (scenario === 'deleted') Object.assign(f.card, { isDeleted: true });
+   if (scenario === 'multiple') f.elements.push({ ...f.card, id: 'other' });
+   if (scenario === 'legacy' || scenario === 'no viewport API') Reflect.deleteProperty(f.api, 'setViewport');
+   if (scenario === 'legacy') Object.assign(f.api, { scrollToContent: (element: unknown, options: unknown) => f.viewports.push({ element, options }) });
+   await f.openSource(mouse({ metaKey: true }));
+   assert.equal(f.workspace.activeLeaf, f.leaf);
+   if (scenario === 'switch away') { f.workspace.setActiveLeaf(f.existing); f.workspace.setActiveLeaf(f.leaf); }
+   if (scenario === 'closed') f.view.containerEl.remove();
+   if (scenario === 'retargeted') f.view.file = new TestFile('Other.excalidraw.md');
+   if (scenario === 'deadline') {
+    const originalNow = Date.now;
+    try { Date.now = () => originalNow() + 6000; await f.settleScene(); }
+    finally { Date.now = originalNow; }
+   } else await f.settleScene();
+   assert.deepEqual(f.viewports, scenario === 'legacy' ? [{ element: f.card, options: { fitToContent: false } }] : []);
+   assert.deepEqual(f.viewportActions, scenario === 'legacy' ? ['suppress initial fit'] : []);
+   assert.equal(f.listeners.size, 0);
+  } finally { f.cleanup(); }
+ });
+}
+
+test('Drawing Source rejects a stale inline identity before opening its tab', async () => {
+ const f = drawingSourceFixture();
+ try {
+  f.content(f.view.data.replace('operonId:: abcdefg', 'operonId:: missing'));
+  await f.openSource();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.notices.length, 1);
+ } finally { f.cleanup(); }
+});
+
+test('Drawing Source stops if its control loses activation while reading the source', async () => {
+ const f = drawingSourceFixture();
+ try {
+  const read = f.app.vault.read;
+  f.app.vault.read = async () => {
+   const text = await read();
+   f.allowed(false);
+   return text;
+  };
+  await f.openSource();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.notices.length, 0);
+ } finally { f.cleanup(); }
+});
+
+test('mobile Source creates and centers a drawing tab from the current tab group', async () => {
+ const f = drawingSourceFixture();
+ try {
+  Platform.isDesktopApp = false;
+  await f.openSource();
+  assert.equal(f.group.children.length, 2);
+  assert.equal(f.workspace.activeLeaf, f.leaf);
+  await f.settleScene();
+  assert.deepEqual(f.viewports, [{ target: f.card, fit: 'none' }]);
+ } finally { f.cleanup(); }
 });

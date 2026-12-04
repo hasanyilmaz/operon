@@ -61,11 +61,14 @@ export function getVaultPropertyDateError(value: string, datetime: boolean): str
  if (offset && (Number(offset[1]) > 23 || Number(offset[2]) > 59)) return 'Invalid property timezone';
  return null;
 }
+export function normalizeSpaceDatetime(value: string): string {
+ return value.replace(/^(\d{4}-\d{2}-\d{2}) (?=\d{2}:)/u, '$1T');
+}
 function validateDate(value: string, datetime: boolean): void {
  const error = getVaultPropertyDateError(value, datetime);
  if (error) throw new Error(error);
 }
-export function decodeVaultPropertyValue(raw: string, type: InlinePropertyType): VaultPropertyValue {
+export function decodeVaultPropertyValue(raw: string, type: InlinePropertyType, allowSpaceDatetime = false): VaultPropertyValue {
  if (type === 'list') return decodeVaultPropertyList(raw);
  if (type === 'text') return decodeTaskDataInlineValue(raw, true);
  if (!raw.trim()) return null;
@@ -75,8 +78,9 @@ export function decodeVaultPropertyValue(raw: string, type: InlinePropertyType):
   if (value !== 'true' && value !== 'false') throw new Error('Invalid property checkbox');
   return value === 'true';
  }
- validateDate(value, type === 'datetime');
- return value;
+ const dateValue = type === 'datetime' && allowSpaceDatetime ? normalizeSpaceDatetime(value) : value;
+ validateDate(dateValue, type === 'datetime');
+ return dateValue;
 }
 export function encodeVaultPropertyValue(value: VaultPropertyValue, type: InlinePropertyType): string {
  if (value === null && type !== 'text' && type !== 'list') return '';

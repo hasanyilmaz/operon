@@ -11,6 +11,7 @@ import { isOperonExcludedPath } from '../src/core/operon-path-exclusions';
 import { localNow } from '../src/core/local-time';
 import { TaskWriter, type TaskWriterIndexerPort } from '../src/core/task-writer';
 import { loadPropertyTypeRegistry } from '../src/core/property-type-registry';
+import { changeTaskEditorLayout, resolveTaskEditorLayout } from '../src/core/task-editor-layout';
 import { PropertyEditorAdapter } from '../src/core/property-editor-adapter';
 import { PropertyEditorDraft } from '../src/core/property-editor-draft';
 import { planPropertyEditorWrite, propertyEditorPreservesBody, readPropertyEditorDocument } from '../src/core/property-editor-document';
@@ -27,7 +28,8 @@ import { deriveCountModeRepeatEndFromFieldValues, splitTaskListValue } from '../
 import { localToday } from '../src/core/local-time';
 import { REMINDER_RULE_ANCHORS } from '../src/core/reminder-rules';
 import { normalizeListValues } from '../src/ui/editor-property-format';
-import { encodeVaultPropertyValue } from '../src/core/vault-property-codec';
+import { nativePropertyValueReadOnlyReason } from '../src/core/task-editor-native-properties';
+import { encodeVaultPropertyValue, normalizeSpaceDatetime } from '../src/core/vault-property-codec';
 // Execute the production methods without mounting Obsidian DOM. Only UI rendering is stubbed.
 function members(path: string, names: string[]): string {
     const source = readFileSync(path, 'utf8'), ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
@@ -151,7 +153,7 @@ function world(source = base, keyMappings = DEFAULT_SETTINGS.keyMappings) {
     getNativePropertyIndex(app).setTypes(types);
     const indexer = { resolveFileTaskIdForOpening: () => state.task ? 'new-task' : null, scheduleReindex: () => { state.reindexes++; } };
     const writer = new TaskWriter(app, indexer as unknown as TaskWriterIndexerPort, settings.keyMappings);
-    const globals = { capturePropertyEditorMarkdown, PropertyEditorSourceConflict, planPropertyEditorWrite, propertyEditorPreservesBody, readPropertyEditorDocument, resolvePropertyEditorField, getNativePropertyIndex,
+    const globals = { capturePropertyEditorMarkdown, PropertyEditorSourceConflict, planPropertyEditorWrite, propertyEditorPreservesBody, readPropertyEditorDocument, resolvePropertyEditorField, getNativePropertyIndex, inferVaultPropertyEditorTypes, nativePropertyValueReadOnlyReason, isEmptyFilePropertyValue,
         executePluginUiConversionTransaction, parseFrontmatterDocument, isOperonExcludedPath,
         findFileTaskTemplateOptionById: (options: {id:string}[], id: string) => options.find(value => value.id === id) };
     const Plugin = new Function(...Object.keys(globals), ts.transpile(`class Plugin {${pluginCode}};return Plugin;`, { target: ts.ScriptTarget.ES2022 }))(...Object.values(globals));
@@ -163,7 +165,7 @@ function world(source = base, keyMappings = DEFAULT_SETTINGS.keyMappings) {
             planPropertyEditorWrite, TASK_EDITOR_AUTOSAVE_DELAY_MS, Date: { now: () => clock.now } };
         const Host = new Function(...Object.keys(globals), ts.transpile(`class Host {${fieldCode}\n${hostCode}};return Host;`, { target: ts.ScriptTarget.ES2022 }))(...Object.values(globals));
         const e = new Host();
-        Object.assign(e, { app, settings, options: { save: (changes: unknown, current: () => boolean, expected?: string) => plugin.saveLightboxNoteProperties(file, changes, current, expected) },
+        Object.assign(e, { app, settings, sectionLayout: resolveTaskEditorLayout(settings.taskEditorSections, settings.keyMappings), options: { save: (changes: unknown, current: () => boolean, expected?: string) => plugin.saveLightboxNoteProperties(file, changes, current, expected) },
             draft: new PropertyEditorDraft(decode(state.disk)), submitted: new Set(), disposed: false, rendering: false, adding: null, fieldValues: {}, tags: [], checkbox: 'open', surfaces: new Map(), add: { focus() { } },
             timer: null, nextSaveAt: 0, saving: null, pendingRefresh: false, win: clock, message: { hidden: true, textContent: '' }, interaction: false,
             hasActiveInteraction: () => e.interaction, render() { }, closePicker() { e.interaction = false; },
@@ -660,6 +662,7 @@ test('Add Property chooser and actual value-picker lifecycle cancel without crea
         e[name] = Add.prototype[name];
     const element = () => ({ addClass() { }, removeClass() { }, querySelectorAll: () => [], focus() { }, isConnected: true });
     Object.assign(e, { propertyInteractionEpoch: 0, fileProperties: new Map(), filePropertyRows: new Map(),
+        headerActions: new Map(), isPropertyAvailableOutsideAdditional: () => false,
         usesSharedControl:()=>true,getWorkflowPickerLabel: (key:string) => key, resolveWorkflowPickerIcon: () => 'text', nativePropertyField: () => ({ icon: 'text', type: 'text' }), indexer: { getAllTasks: () => [] }, closeActiveWorkflowActionPicker() { },
         refreshFilePropertyValue() { }, refreshDesktopFileProperties() { },
         add: { ...element(), ownerDocument: { win: { createDiv: element, createEl: element } } }, root: element(),
@@ -814,11 +817,14 @@ for (const [name, sample, value, type] of [
  ['Genre', ['Drama'], ['Comedy', 0], 'list'],
  ['Amount', 2, 0, 'number'],
  ['Enabled', true, false, 'checkbox'],
+ ['StartDay', '2026-11-17', '2026-11-18', 'date'],
+ ['StartsAt', '2026-11-17T12:30', '2026-11-18T13:30', 'datetime'],
  ['CustomVault', ['old'], ['02', 2, 'a; b'], 'list'],
 ] as const) test(`${name} uses a single-line chooser, typed ${type} picker and safe save`, async () => {
  const w=world('# Body\n');
- getNativePropertyIndex(w.app).setTypes({[name]:type === 'list' ? 'multitext' : type});
- if (name.startsWith('Custom')) {
+ const custom = name === 'CustomVault';
+ getNativePropertyIndex(w.app).setTypes(custom ? {[name]:'multitext'} : {});
+ if (custom) {
   w.settings.keyMappings.push({canonicalKey:name,visiblePropertyName:name,type:'list',enabled:true,isSystem:false,sync:'yes'});
   w.settings.inlinePropertyDefinitions={version:1,entries:[{sourceName:name,type:'list',encoding:'vault-v1'}]};
  }
@@ -828,7 +834,7 @@ for (const [name, sample, value, type] of [
  type Picker={field:{type:string};onClose:()=>void;onMutation:(mutation:{kind:'set';value:unknown})=>void};
  let chooser:Chooser|null=null, picker:Picker|null=null;
  const globals={DESKTOP_CORE_FIELDS:new Set<string>(),getNativePropertyIndex,editorPropertyCandidateNames,inferVaultPropertyEditorTypes,isEmptyFilePropertyValue,encodeVaultPropertyValue,
-  t:(_group:string,k:string)=>k,resolveSurfaceFloatingHostOptions:()=>({}),requestFloatingPanelCloseForRoot:()=>{},collectNativeFieldValueCandidates:()=>[],
+  normalizeSpaceDatetime, t:(_group:string,k:string)=>k,resolveSurfaceFloatingHostOptions:()=>({}),requestFloatingPanelCloseForRoot:()=>{},collectNativeFieldValueCandidates:()=>[],
   showSearchableFieldPicker:(_anchor:unknown,options:Chooser)=>{chooser=options;return ()=>options.onClose();},
   openTableFilePropertyPicker:(options:Picker)=>{picker=options;return ()=>options.onClose();}};
  const code=members(uiPath,['openAddPicker','openAddition','usesSharedControl','closePicker','getFilePropertyPickerOwner'])+members('src/ui/editor-property-fields.ts',['openFilePropertyPicker','canEditFileProperty','confirmNewFileProperty']);
@@ -836,27 +842,49 @@ for (const [name, sample, value, type] of [
  for(const method of ['openAddPicker','openAddition','usesSharedControl','closePicker','confirmNewFileProperty','getFilePropertyPickerOwner','openFilePropertyPicker','canEditFileProperty']) e[method]=Add.prototype[method];
  const element=()=>({addClass(){},removeClass(){},querySelectorAll:()=>[],focus(){},isConnected:true});
  Object.assign(e,{propertyInteractionEpoch:0,fileProperties:new Map(),filePropertyRows:new Map(),
-  nativePropertyField:(name:string,type:string)=>({name,icon:type,type}),canRenderWorkflowPickerKey:()=>true,getWorkflowPickerLabel:(key:string)=>key,resolveWorkflowPickerIcon:()=> 'link-2',openWorkflowPickerFromAction:()=>{throw Error('Related must use the standard list picker');},indexer:{getAllTasks:()=>[]},closeActiveWorkflowActionPicker(){},refreshFilePropertyValue(){},refreshDesktopFileProperties(){},
+  headerActions: new Map(), isPropertyAvailableOutsideAdditional: () => false, nativePropertyField:(name:string,type:string)=>({name,icon:type,type}),canRenderWorkflowPickerKey:()=>true,getWorkflowPickerLabel:(key:string)=>key,resolveWorkflowPickerIcon:()=> 'link-2',openWorkflowPickerFromAction:()=>{throw Error('Related must use the standard list picker');},indexer:{getAllTasks:()=>[]},closeActiveWorkflowActionPicker(){},refreshFilePropertyValue(){},refreshDesktopFileProperties(){},
   add:{...element(),ownerDocument:{win:{createDiv:element,createEl:element}}},root:element()});
  Object.assign(w.app.vault,{getMarkdownFiles:()=>[w.file]});
  Object.assign(w.app,{metadataCache:{getFileCache:()=>({frontmatter:{[name]:sample,operonId:'protected',StructuredOnly:{nested:true},BlankAuto:null}})}});
- const choose=async()=>{e.openAddPicker();const c=chooser as unknown as Chooser;const option=c.fields.find(f=>f.field===name);assert.ok(option);assert.equal(option.secondaryLabel,undefined);assert.notEqual(option.icon,'shield-alert');assert.ok(!c.fields.some(f=>f.field==='operonId'||f.field==='StructuredOnly'));assert.equal(c.fields.find(f=>f.field==='BlankAuto')?.icon,'shield-alert');c.onSelect(option);c.onClose();await flush();};
+ const choose=async()=>{e.openAddPicker();const c=chooser as unknown as Chooser;const option=c.fields.find(f=>f.field===name);assert.ok(option);assert.equal(option.secondaryLabel,undefined);assert.notEqual(option.icon,'shield-alert');assert.ok(!c.fields.some(f=>f.field==='operonId'||f.field==='StructuredOnly'));assert.equal(c.fields.find(f=>f.field==='BlankAuto')?.icon,'text');c.onSelect(option);c.onClose();await flush();};
  await choose();assert.ok(picker);assert.equal(e.fileProperties.get(name).field.type,type);
  e.closePicker();await w.clock.tick(3000);assert.equal(w.state.writes,0);assert.deepEqual(e.draft.properties.order,[]);
  await choose();(picker as unknown as Picker).onMutation({kind:'set',value});e.closePicker();await w.clock.tick(2000);
  assert.equal(w.state.writes,1);assert.deepEqual(decode(w.state.disk).frontmatter[name],value);assert.equal(e.isEdited,false);
  const reopened=w.editor();assert.equal(reopened.field(name).type,type);assert.equal(reopened.field(name).reason,undefined);
- assert.equal(getNativePropertyIndex(w.app).getTypes()[name],type === 'list' ? 'multitext' : type);
+ assert.equal(getNativePropertyIndex(w.app).getTypes()[name],custom ? 'multitext' : undefined);
 
 });
 test('Auto existing values take precedence over vault inference without removing real type protections', () => {
- const document={frontmatter:{AutoList:[0,"zero"],AutoNumber:0,AutoFlag:false,AutoText:'text',Object:{nested:true}},order:['AutoList','AutoNumber','AutoFlag','AutoText','Object']};
- for (const [name,type] of [['AutoList','list'],['AutoNumber','number'],['AutoFlag','checkbox'],['AutoText','text']]) {
-  const field=resolvePropertyEditorField(name,document,[],{}, {[name]:'text'});assert.equal(field.type,type);assert.equal(field.reason,'automatic');
+ const document={frontmatter:{AutoList:[0,"zero"],AutoNumber:0,AutoFlag:false,AutoText:'text',EmptyList:[],Object:{nested:true}},order:['AutoList','AutoNumber','AutoFlag','AutoText','EmptyList','Object']};
+ for (const [name,type] of [['AutoList','list'],['AutoNumber','number'],['AutoFlag','checkbox'],['AutoText','text'],['EmptyList','list']]) {
+  const field=resolvePropertyEditorField(name,document,[],{}, {[name]:'text'});assert.equal(field.type,type);assert.equal(field.reason,undefined);
  }
  assert.ok(resolvePropertyEditorField('Object',document,[],{}).reason);
  assert.ok(resolvePropertyEditorField('AutoList',document,[],{AutoList:'number'}).reason);
  assert.equal(resolvePropertyEditorField('Blank',{frontmatter:{Blank:null},order:['Blank']},[],{}, {Blank:'number'}).type,'number');
+});
+
+test('Property Editor accepts space and T datetimes without rewriting an untouched value', async () => {
+ const initial = '---\nVisit: 2026-11-17 12:30 # keep\nReminder: 2026-11-17T13:00\nInvalid: 2026-02-31 12:30\nCaption: old\n---\nBody\n';
+ const w = world(initial);
+ getNativePropertyIndex(w.app).setTypes({ Visit: 'datetime', Invalid: 'datetime' });
+ const e = w.editor();
+ for (const name of ['Visit', 'Reminder']) {
+  assert.equal(e.field(name).type, 'datetime');
+  assert.equal(e.field(name).reason, undefined);
+ }
+ assert.equal(e.field('Invalid').reason, 'type-conflict');
+ assert.equal(e.isEdited, false);
+ e.setFilePropertyValue('Caption', 'changed');
+ await w.clock.tick(3000);
+ assert.ok(w.state.disk.includes('Visit: 2026-11-17 12:30 # keep'));
+ assert.ok(w.state.disk.includes('Reminder: 2026-11-17T13:00'));
+ e.setFilePropertyValue('Visit', '2026-11-18T14:15:00');
+ await w.clock.tick(3000);
+ assert.equal(decode(w.state.disk).frontmatter.Visit, '2026-11-18T14:15:00');
+ assert.ok(w.state.disk.includes('# keep'));
+ assert.equal(e.isEdited, false);
 });
 
 test('invalid explicit declarations remain protected instead of being inferred as Auto', async () => {
@@ -872,11 +900,24 @@ test('opening Add refreshes an existing blank Auto row after vault inference cha
  assert.equal(e.field('Flexible').type,'text');
  Object.assign(w.app.vault,{getMarkdownFiles:()=>[w.file]});
  Object.assign(w.app,{metadataCache:{getFileCache:()=>({frontmatter:{Flexible:42}})}});
- e.usesSharedControl=()=>true;e.getWorkflowPickerLabel=(key:string)=>key;e.resolveWorkflowPickerIcon=()=> 'text';e.nativePropertyField=(_name:string,type:string)=>({icon:type});
+ e.headerActions=new Map();e.isPropertyAvailableOutsideAdditional=()=>false;e.usesSharedControl=()=>true;e.getWorkflowPickerLabel=(key:string)=>key;e.resolveWorkflowPickerIcon=()=> 'text';e.nativePropertyField=(_name:string,type:string)=>({icon:type});
  const rendered:string[]=[];e.render=()=>rendered.push(e.field('Flexible').type);
- const globals={DESKTOP_CORE_FIELDS:new Set<string>(),getNativePropertyIndex,editorPropertyCandidateNames,inferVaultPropertyEditorTypes,isEmptyFilePropertyValue,resolveSurfaceFloatingHostOptions:()=>({}),t:()=>'',showSearchableFieldPicker:()=>()=>{}};
+ let fields: { field: string }[] = [];
+ const globals={DESKTOP_CORE_FIELDS:new Set<string>(),getNativePropertyIndex,editorPropertyCandidateNames,inferVaultPropertyEditorTypes,isEmptyFilePropertyValue,resolveSurfaceFloatingHostOptions:()=>({}),t:()=>'',showSearchableFieldPicker:(_anchor: unknown, options: { fields: typeof fields })=>{fields=options.fields;return ()=>{};}};
  const Add=new Function(...Object.keys(globals),ts.transpile(`class Add {${members(uiPath,['openAddPicker'])}};return Add;`,{target:ts.ScriptTarget.ES2022}))(...Object.values(globals));
  Add.prototype.openAddPicker.call(e);assert.equal(rendered.at(-1),'number');
+ assert.ok(fields.some(field=>field.field==='Flexible'));
+ const section = 'custom:metadata';
+ let layout = changeTaskEditorLayout(w.settings.taskEditorSections, w.settings.keyMappings, {type:'add', id:section, name:'Metadata'});
+ layout = changeTaskEditorLayout(layout, w.settings.keyMappings, {type:'assign', field:{kind:'vault', name:'flexible'}, section});
+ e.sectionLayout=resolveTaskEditorLayout(layout,w.settings.keyMappings);
+ e.headerActions.set('flexible',{});
+ e.isPropertyAvailableOutsideAdditional=()=>true;
+ Add.prototype.openAddPicker.call(e);
+ assert.ok(!fields.some(field=>field.field==='Flexible'));
+ e.isPropertyAvailableOutsideAdditional=()=>false;
+ Add.prototype.openAddPicker.call(e);
+ assert.ok(fields.some(field=>field.field==='Flexible'));
 });
 
 test('full save preserves block-scalar YAML comments', async () => {

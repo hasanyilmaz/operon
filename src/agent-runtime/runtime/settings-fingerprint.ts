@@ -137,7 +137,7 @@ export function savedFilterQueryDigestV1(
 	return sha256HexV1(canonicalJsonV1(toJsonValueV1(compactJson({
 		filterSet,
 		scope: scope ?? null,
-		weekStart: weekStart === 'sunday' ? weekStart : undefined,
+		weekStart: weekStart === 'monday' ? undefined : weekStart,
 		weekNumbering,
 	}))));
 }

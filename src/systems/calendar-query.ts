@@ -1,3 +1,4 @@
+import { daysSinceWeekStart, type WeekStart } from '../core/calendar-row-week';
 import { deriveDatetimeEnd, extractDatePart, parseEstimateSeconds } from '../core/scheduling-rules';
 import {
 	CalendarItem,
@@ -24,7 +25,7 @@ export type CalendarRangeQueryPreset = Partial<Pick<CalendarPreset, 'showProject
 
 export interface CalendarQueryOptions {
 	todayKey?: string;
-	weekStart?: 'monday' | 'sunday';
+	weekStart?: WeekStart;
 }
 
 export function queryCalendarItems(
@@ -148,11 +149,11 @@ function normalizeVisibleDates(visibleDates: string[]): string[] {
 }
 
 /** Week boundaries are computed before hiding weekend columns. */
-export function buildPresetCalendarDates(anchorDate: string, preset: CalendarQueryPreset, weekStart: 'monday' | 'sunday' = 'monday'): string[] {
+export function buildPresetCalendarDates(anchorDate: string, preset: CalendarQueryPreset, weekStart: WeekStart = 'monday'): string[] {
 	if (preset.rangeMode !== 'calendarWeek' || preset.surfaceType === 'multiWeek') return buildVisibleCalendarDates(anchorDate, preset.dayCount, preset.showWeekends, preset.todayPosition);
 	const start = parseDateKey(anchorDate);
 	if (!start) return [];
-	start.setDate(start.getDate() - ((start.getDay() - (weekStart === 'sunday' ? 0 : 1) + 7) % 7));
+	start.setDate(start.getDate() - daysSinceWeekStart(start.getDay(), weekStart));
 	return buildVisibleCalendarDates(formatDateKey(start), 7, true, 1).filter(key => preset.showWeekends || !isWeekend(parseDateKey(key)!));
 }
 

@@ -55,6 +55,7 @@ export interface TaskFieldPickerDispatchOptions {
 		| 'dateDisplayFormat'
 		| 'keyMappings'
 		| 'calendarWeekStart'
+		| 'weeklyNoteFormat'
 		| 'calendarSidebarShowWeekNumbers'
 		| 'colorPalette'
 		| 'locationMapsAlwaysLightMode'
@@ -217,6 +218,7 @@ export function openTaskFieldPicker(options: TaskFieldPickerDispatchOptions): ((
 				dayPickerPopover: {
 					weekStart: options.settings.calendarWeekStart,
 					showWeekNumbers: options.settings.calendarSidebarShowWeekNumbers,
+					weeklyNoteFormat: options.settings.weeklyNoteFormat,
 				},
 				onSave: payload => {
 					void options.onRepeatInlineCompletionModeChange?.(payload.inlineCompletionMode);
@@ -525,6 +527,7 @@ function getCustomDateFieldManualDatePickerOptions(options: TaskFieldPickerDispa
 	return options.manualDatePicker ?? {
 		weekStart: options.settings.calendarWeekStart,
 		showWeekNumbers: options.settings.calendarSidebarShowWeekNumbers,
+		weeklyNoteFormat: options.settings.weeklyNoteFormat,
 	};
 }
 

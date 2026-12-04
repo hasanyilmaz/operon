@@ -293,7 +293,7 @@ export class AutomationActionRow {
 						},
 					},
 					dateDisplayFormat: settings.dateDisplayFormat,
-					manualDatePicker: { weekStart: settings.calendarWeekStart, showWeekNumbers: settings.calendarSidebarShowWeekNumbers },
+					manualDatePicker: { weekStart: settings.calendarWeekStart, showWeekNumbers: settings.calendarSidebarShowWeekNumbers, weeklyNoteFormat: settings.weeklyNoteFormat },
 					canRemove: !!input.value, onRemove: () => update(''), onSelect: update, onClose });
 				else showDatetimePicker(input, { app: ctx.app, settings, fieldKey: action.field, dateDisplayFormat: settings.dateDisplayFormat,
 					value: action.valueEncoding === 'relative-day-v1' ? undefined : String(action.value),

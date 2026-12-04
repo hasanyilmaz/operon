@@ -27,7 +27,7 @@ import { getTableNativePropertySnapshot, writeTableNativeProperty } from '../src
 import { SettingsPreservationHarness } from './test-support/settings-preservation-harness';
 import * as rawProperties from '../src/core/raw-yaml-property';
 import { encodeVaultPropertyValue } from '../src/core/vault-property-codec';
-import { nativePropertyReadOnlyReason } from '../src/core/task-editor-native-properties';
+import { inferVaultPropertyEditorTypes } from '../src/core/property-editor-fields';
 
 // Execute the production coordinator bodies. Only the Obsidian modal shell and
 // filesystem boundary are synthetic; no writer, serializer or index is replaced.
@@ -138,8 +138,8 @@ async function fixture() {
  const snapshot=()=>getTableNativePropertySnapshot({},app,{signature:'base',revision:1,fields:[],getCell:()=>({present:false,rawValue:undefined,normalizedValue:''}),getCandidates:()=>[]},indexer.getAllTasks(),1,settings,()=>{});
  async function editor(id:string) {
   const e:any={mappedPropertyBaselines:{},removedMappedProperties:new Map(),removedInlineProperties:new Map(),app,indexer,settings,filePropertyRoot:{children:[{}],setAttribute(){},removeAttribute(){},querySelector(){return null;},closest(){return null;}},filePropertyGeneration:0,fileProperties:new Map(),submittedFileProperties:new Map(),filePropertyRows:new Map(),
-   getCurrentIndexedTask:()=>indexer.getTask(id),filePropertyTypeResolver:createCachedTableFilePropertyTypeResolver(types),renderDesktopFileProperties(){},refreshFilePropertyValue(){},markEdited(){},isNativeCustomProperty:()=>false};
-  const deps={...rawProperties,getNativePropertyIndex,nativePropertyReadOnlyReason,encodeVaultPropertyValue,t};
+   getCurrentIndexedTask:()=>indexer.getTask(id),renderDesktopFileProperties(){},refreshFilePropertyValue(){},markEdited(){},isNativeCustomProperty:()=>false};
+  const deps={...rawProperties,getNativePropertyIndex,inferVaultPropertyEditorTypes,encodeVaultPropertyValue,t};
   for(const [name,args] of [['refreshDesktopFileProperties',''],['loadDesktopFileProperties',''],['refreshDesktopPropertyGroupState','container'],['canEditFileProperty','entry'],['setFilePropertyValue','name,value'],['getFilePropertyChanges',''],['getInlinePropertyChanges','']])e[name]=method(name,args,deps,name === 'canEditFileProperty' ? 'src/ui/editor-property-fields.ts' : 'src/ui/task-editor-content.ts',name === 'canEditFileProperty' ? 'EditorPropertyFields' : 'TaskEditorContent');
   e.nativePropertyField=(name:string,type:string)=>({propertyName:name,type});
   await e.refreshDesktopFileProperties();assert.equal(e.filePropertyUnavailable,false);return e;

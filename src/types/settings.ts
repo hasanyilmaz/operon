@@ -1,3 +1,4 @@
+import { normalizeWeekStart, type WeekStart } from '../core/calendar-row-week';
 import { cloneKanbanAxesPayload, decodeKanbanAxes, projectKanbanLegacyAxes } from '../core/kanban-axis-model';
 import { normalizeLightboxSizes, type LightboxSizes } from '../core/lightbox-size';
 import { DEFAULT_FILENAME_RULE, normalizeFilenameRule, type FilenameRule, type FileTaskTitleChangeMode } from '../core/filename-rule';
@@ -1083,6 +1084,27 @@ export function normalizeTaskAfterCreateAction(value: unknown): TaskAfterCreateA
 
 export type TaskFinderResultBehavior = 'source' | 'source-and-editor' | 'editor';
 
+export const MINI_CALENDAR_CLICK_ACTION_KEYS = ['miniCalendarDailyClickAction', 'miniCalendarWeeklyClickAction'] as const;
+export type MiniCalendarClickActionKey = typeof MINI_CALENDAR_CLICK_ACTION_KEYS[number];
+export const MINI_CALENDAR_CLICK_ACTIONS = ['source', 'source-and-editor', 'editor', 'new-tab'] as const;
+export type MiniCalendarClickAction = typeof MINI_CALENDAR_CLICK_ACTIONS[number];
+
+export function isMiniCalendarClickActionKey(key: string): key is MiniCalendarClickActionKey {
+	return MINI_CALENDAR_CLICK_ACTION_KEYS.some(candidate => candidate === key);
+}
+
+export function normalizeMiniCalendarClickAction(value: unknown): MiniCalendarClickAction | undefined {
+	return MINI_CALENDAR_CLICK_ACTIONS.find(action => action === value);
+}
+
+/** Use the shared preference for older settings until an individual choice is saved. */
+export function resolveMiniCalendarClickAction(
+	settings: Pick<OperonSettings, MiniCalendarClickActionKey | 'miniCalendarClickAction'>,
+	key: MiniCalendarClickActionKey,
+): MiniCalendarClickAction {
+	return settings[key] ?? settings.miniCalendarClickAction ?? 'source-and-editor';
+}
+
 export type CoreQuickSwitcherOpenBehavior = 'default' | TaskFinderResultBehavior;
 export function normalizeCoreQuickSwitcherOpenBehavior(value: unknown): CoreQuickSwitcherOpenBehavior | undefined {
 	return value === 'default' || value === 'source' || value === 'source-and-editor' || value === 'editor' ? value : undefined;
@@ -1681,6 +1703,10 @@ export interface OperonSettings extends TaskCardSettings {
 	statusDockSections?: StatusDockSection[];
 	statusDockClickAction?: TaskFinderResultBehavior;
 	miniCalendarClickAction?: TaskFinderResultBehavior;
+	miniCalendarDailyClickAction?: MiniCalendarClickAction;
+	miniCalendarWeeklyClickAction?: MiniCalendarClickAction;
+	miniCalendarCompact?: boolean;
+	miniCalendarInfoBar?: boolean;
 	miniCalendarViewMode?: 'continuous' | 'month';
 	/** Legacy choices remain readable for backup compatibility; the dock has one mode. */
 	statusDockMode?: StatusDockMode;
@@ -1995,7 +2021,7 @@ export interface OperonSettings extends TaskCardSettings {
 	// Calendar
 	calendarPresets: CalendarPreset[];
 	calendarDefaultPresetId: string | null;
-	calendarWeekStart: 'monday' | 'sunday';
+	calendarWeekStart: WeekStart;
 	externalCalendars: ExternalCalendarSource[];
 	contextualMenuActionAllowlist: ContextualMenuActionId[];
 	contextualMenuActionOrder?: ContextualMenuActionId[];
@@ -3664,6 +3690,7 @@ export function buildDefaultContextualMenuSurfaceActionMatrix(): ContextualMenuS
 		livePreviewTask: [...DEFAULT_CONTEXTUAL_MENU_COMMON_SURFACE_ACTIONS],
 		taskWikilinkOverlay: [...DEFAULT_CONTEXTUAL_MENU_COMMON_SURFACE_ACTIONS],
 		pinnedTask: [...DEFAULT_CONTEXTUAL_MENU_WITH_CANCEL_ACTIONS],
+		sidebarMiniCalendar: [...DEFAULT_CONTEXTUAL_MENU_WITH_CANCEL_ACTIONS],
 		upcomingTask: [...DEFAULT_CONTEXTUAL_MENU_WITH_CANCEL_ACTIONS],
 		trackerTask: [...DEFAULT_CONTEXTUAL_MENU_TRACKER_ACTIONS],
 		flowTimeTask: [...DEFAULT_CONTEXTUAL_MENU_COMMON_SURFACE_ACTIONS],
@@ -4334,9 +4361,7 @@ export function migrateSettings(raw: unknown): OperonSettings {
 	out.mobileGlobalTaskFabHideInCalendar = src.mobileGlobalTaskFabHideInCalendar === true;
 	out.mobileGlobalTaskFabHideInKanban = src.mobileGlobalTaskFabHideInKanban === true;
 	out.mobileGlobalTaskFabPosition = normalizeMobileGlobalTaskFabPosition(src.mobileGlobalTaskFabPosition);
-	if (!['monday', 'sunday'].includes(out.calendarWeekStart)) {
-		out.calendarWeekStart = DEFAULT_SETTINGS.calendarWeekStart;
-	}
+	out.calendarWeekStart = normalizeWeekStart(out.calendarWeekStart);
 	if (!['above', 'below'].includes(out.newOccurrencePosition)) {
 		out.newOccurrencePosition = DEFAULT_SETTINGS.newOccurrencePosition;
 	}
@@ -4566,6 +4591,15 @@ export function migrateSettings(raw: unknown): OperonSettings {
 	else delete out.statusDockClickAction;
 	if (src.miniCalendarClickAction === 'source' || src.miniCalendarClickAction === 'source-and-editor' || src.miniCalendarClickAction === 'editor') out.miniCalendarClickAction = src.miniCalendarClickAction;
 	else delete out.miniCalendarClickAction;
+	for (const key of MINI_CALENDAR_CLICK_ACTION_KEYS) {
+		const action = normalizeMiniCalendarClickAction(src[key]);
+		if (action === undefined) delete out[key];
+		else out[key] = action;
+	}
+	if (typeof src.miniCalendarCompact === 'boolean') out.miniCalendarCompact = src.miniCalendarCompact;
+	else delete out.miniCalendarCompact;
+	if (typeof src.miniCalendarInfoBar === 'boolean') out.miniCalendarInfoBar = src.miniCalendarInfoBar;
+	else delete out.miniCalendarInfoBar;
 	if (src.miniCalendarViewMode === 'continuous' || src.miniCalendarViewMode === 'month') out.miniCalendarViewMode = src.miniCalendarViewMode;
 	else delete out.miniCalendarViewMode;
 	if (src.statusDockMode === 'compact' || src.statusDockMode === 'detailed') out.statusDockMode = src.statusDockMode;

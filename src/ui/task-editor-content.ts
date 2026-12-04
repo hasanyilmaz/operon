@@ -1,10 +1,11 @@
-import { editorPropertyCandidateNames } from '../core/property-editor-fields';
+import type { DayPickerWeekOptions } from './field-pickers/day-picker';
+import { inferVaultPropertyEditorTypes, editorPropertyCandidateNames } from '../core/property-editor-fields';
 import { editorMappedProperties, type EditorMappedProperty } from '../core/file-task-property-draft';
 import { isWideEditorSourceViewport } from './editor-source-layout';
 import type { FileTaskRenameSuggestion } from '../core/filename-rule';
 import { type InlinePropertyType } from '../core/inline-property-definitions';
 import { type InlinePropertyChange, type InlinePropertySnapshot } from '../core/inline-property-source';
-import { nativePropertyReadOnlyReason } from '../core/task-editor-native-properties';
+import { resolveEditorNativeProperty } from '../core/task-editor-native-properties';
 import type { TaskMarkdownSource } from '../core/task-markdown-source';
 import { type VaultPropertyValue } from '../core/vault-property-codec';
 import { getNativePropertyIndex } from '../indexer/native-property-index';
@@ -35,7 +36,7 @@ import { isEmptyFilePropertyValue, isSupportedRawYamlPropertyValue, rawYamlPrope
 import { OperonIndexer } from '../indexer/indexer';
 import { PinnedCache } from '../storage/pinned-cache';
 import { showSearchableFieldPicker } from './field-pickers/searchable-field-picker';
-import { createCachedTableFilePropertyTypeResolver, createVaultFilePropertySnapshot, type TableFilePropertyField } from './table/table-file-property';
+import { type TableFilePropertyField } from './table/table-file-property';
 
 import { asyncHandler, runAsyncAction } from '../core/async-action';
 import {
@@ -508,7 +509,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 	private desktopSessionsExpanded = false;
  private draftPropertiesCleanup?: () => void;
  protected fileProperties: Map<string, EditorFileProperty> = new Map();
- private nativePropertyTypes: Record<string, InlinePropertyType> = {};
+ private editorPropertySamples: Readonly<Record<string, string>> | undefined;
  protected filePropertyRows: Map<string, { row: HTMLElement; value: HTMLElement; action: HTMLButtonElement }> = new Map();
  private filePropertyRoot: HTMLElement | null = null;
  private desktopLayout: TaskEditorLayout | null = null;
@@ -520,7 +521,6 @@ export class TaskEditorContent extends EditorPropertyFields {
  private filePropertyCleanup: (() => void) | null = null;
  protected closeFilePropertyPicker: (() => void) | null = null;
  private closeFilePropertyAddPicker: (() => void) | null = null;
- private filePropertyTypeResolver = createCachedTableFilePropertyTypeResolver();
  protected filePropertyPickerName: string | null = null;
  protected filePropertyPickerValue: string | null = null;
  protected propertyInteractionEpoch = 0;
@@ -2713,6 +2713,7 @@ export class TaskEditorContent extends EditorPropertyFields {
    if (!entry.inline || entry.pending || !entry.baseline || !isSupportedRawYamlPropertyValue(entry.value)
     || !entry.remove && rawYamlPropertyExpectationsEqual(entry.baseline, { present: true, value: entry.value })) return null;
    return { sourceName, type: entry.inline.type, expected: { present: entry.inline.present, rawValue: entry.inline.rawValue },
+    ...(entry.inline.type === 'datetime' && entry.inline.rawValue?.trim()[10] === ' ' ? { allowSpaceDatetime: true } : {}),
     mutation: entry.remove ? { kind: 'remove' } : { kind: 'set', value: (Array.isArray(entry.value) ? [...entry.value] : entry.value) as VaultPropertyValue } };
   }).filter((change): change is InlinePropertyChange => change !== null)];
  }
@@ -2727,9 +2728,9 @@ export class TaskEditorContent extends EditorPropertyFields {
     mapped.push({ propertyName: property.name, mappedKey: key, expected: property.expected, value: isEmptyFilePropertyValue(property.expected.value) ? property.expected.value ?? null : null });
    }
   }
-  return [...mapped, ...Array.from(this.fileProperties, ([propertyName, entry]) => {
+  return [...mapped, ...Array.from(this.fileProperties, ([propertyName, entry]): FileTaskPropertyChange | null => {
    if (entry.inline || entry.pending || !entry.baseline || !isSupportedRawYamlPropertyValue(entry.value) || !entry.remove && rawYamlPropertyExpectationsEqual(entry.baseline, { present: true, value: entry.value })) return null;
-   return { propertyName, ...(entry.remove ? { remove: true, preserveSource: true } : {}), expected: { ...entry.baseline, value: Array.isArray(entry.baseline.value) ? [...entry.baseline.value] : entry.baseline.value }, value: Array.isArray(entry.value) ? [...entry.value] : entry.value, ...(this.isNativeCustomProperty(this.settings.keyMappings.find(mapping => [mapping.visiblePropertyName, mapping.canonicalKey].some(alias => alias.toLowerCase() === propertyName.toLowerCase()))?.canonicalKey ?? '') ? { nativeType: entry.field.type as InlinePropertyType } : {}) };
+   return { propertyName, preserveSource: true, ...(entry.remove ? { remove: true } : {}), expected: { ...entry.baseline, value: Array.isArray(entry.baseline.value) ? [...entry.baseline.value] : entry.baseline.value }, value: Array.isArray(entry.value) ? [...entry.value] : entry.value, nativeType: entry.field.type as InlinePropertyType };
   }).filter((change): change is FileTaskPropertyChange => change !== null)];
  }
 
@@ -2765,16 +2766,14 @@ export class TaskEditorContent extends EditorPropertyFields {
    await index.ensure([task]);
    if (generation !== this.filePropertyGeneration || this.disposed || root !== this.filePropertyRoot) return;
    root.removeAttribute('aria-busy');
-   this.nativePropertyTypes = { ...index.getNativeTypes() };
-   this.filePropertyTypeResolver.replaceTypes(index.getTypes());
-   const snapshot = index.getTask(task);
+   const snapshot = index.getTask(task, this.editorPropertySamples ??= inferVaultPropertyEditorTypes(this.app));
    if (!snapshot.available) throw new Error('unverified-task-properties');
    root.querySelector('.operon-editor-desktop-file-loading')?.remove();
    const next = new Map<string, EditorFileProperty>();
    for (const property of snapshot.properties.values()) {
     const name = property.sourceName;
-    const type = property.type ?? this.filePropertyTypeResolver.resolve(name, [property.value]).tableType;
-    next.set(name, { field: this.nativePropertyField(name, type as InlinePropertyType),
+    const type = property.type ?? 'text';
+    next.set(name, { field: this.nativePropertyField(name, type),
      ...(property.inline ? { inline: property.inline } : {}),
      baseline: isSupportedRawYamlPropertyValue(property.value) ? { present: property.present, value: property.value } : null, value: property.value,
      readonly: !!property.reason, readOnlyReason: property.reason });
@@ -2782,10 +2781,9 @@ export class TaskEditorContent extends EditorPropertyFields {
    // Preserve dirty baselines, active input, and submitted versions across source refreshes.
    for (const [name, previous] of this.fileProperties) {
     if (previous.pending && previous.headerSelected && !next.has(name)) {
-     const reason = nativePropertyReadOnlyReason(name, previous.value, index.getTypes(), this.settings.keyMappings, this.nativePropertyTypes);
-     const type = Object.entries(this.nativePropertyTypes).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
+     const { type, reason } = this.resolveNativeEditorCandidate(name, previous.value);
      next.set(name, { ...previous, readonly: !!reason, readOnlyReason: reason,
-      ...(type ? { field: this.nativePropertyField(name, type), ...(previous.inline ? { inline: { ...previous.inline, type } } : {}) } : {}) });
+      field: this.nativePropertyField(name, type), ...(previous.inline ? { inline: { ...previous.inline, type } } : {}) });
      continue;
     }
     const dirty = previous.remove || previous.pending || this.filePropertyPickerName === name || this.submittedFileProperties.has(name)
@@ -2798,8 +2796,7 @@ export class TaskEditorContent extends EditorPropertyFields {
     const key = reference.kind === 'mapped' ? reference.key : name;
     if (this.workflowActionButtons.has(key) || reference.kind === 'mapped' && !this.isNativeCustomProperty(key)) continue;
     if ([...next.keys()].some(existing => this.desktopLayout!.identify(this.desktopLayout!.referenceForName(existing)) === this.desktopLayout!.identify(reference))) continue;
-    const type = this.nativePropertyType(name) ?? this.settings.keyMappings.find(mapping => mapping.canonicalKey === key)?.type ?? 'text';
-    const reason = nativePropertyReadOnlyReason(name, null, index.getTypes(), this.settings.keyMappings, this.nativePropertyTypes);
+    const { type, reason } = this.resolveNativeEditorCandidate(name);
     next.set(name, { field: this.nativePropertyField(name, type), value: null, baseline: { present: false, value: undefined },
      pending: true, headerSelected: true, readonly: !!reason, readOnlyReason: reason,
      ...(this.fileBodyContext?.format === 'inline' ? { inline: { sourceName: name, type, present: false, state: 'missing' as const } } : {}) });
@@ -2835,11 +2832,10 @@ export class TaskEditorContent extends EditorPropertyFields {
   this.refreshDesktopPropertyGroupState(root);
  }
 
- private nativePropertyType(name: string): InlinePropertyType | undefined {
-  const mapping = this.settings.keyMappings.find(item => [item.canonicalKey, item.visiblePropertyName].some(alias => alias.toLowerCase() === name.toLowerCase()));
-  const aliases = [name, ...(mapping ? [mapping.canonicalKey, mapping.visiblePropertyName] : [])].map(alias => alias.toLowerCase());
-  const known = Object.keys(this.nativePropertyTypes).find(key => aliases.includes(key.toLowerCase()));
-  return known ? this.nativePropertyTypes[known] : undefined;
+ private resolveNativeEditorCandidate(name: string, value?: unknown) {
+  const index = getNativePropertyIndex(this.app);
+  return resolveEditorNativeProperty(name, value, index.getTypes(), this.settings.keyMappings, index.getNativeTypes(),
+   this.settings.inlinePropertyDefinitions, this.editorPropertySamples ??= inferVaultPropertyEditorTypes(this.app));
  }
 
  protected removeFileProperty(name: string): void {
@@ -2918,34 +2914,28 @@ export class TaskEditorContent extends EditorPropertyFields {
   this.refreshFilePropertyValue(name); this.markEdited();
  }
 
- private getVaultFilePropertySnapshot() {
-  const snapshot = createVaultFilePropertySnapshot(this.app, this.filePropertyTypeResolver, { keyMappings: this.settings.keyMappings, nativeListCandidates: true });
+ private getVaultFilePropertyFields(): TableFilePropertyField[] {
   const index = getNativePropertyIndex(this.app);
-  const fields = new Map<string, TableFilePropertyField>();
-  if (index.typesAvailable()) {
-   const names = editorPropertyCandidateNames(this.settings.keyMappings, index.getTypes(), [...snapshot.fields.map(field => field.propertyName), ...index.usedPropertyNames()], [...this.fileProperties.keys()]);
-   for (const name of names) {
-    if (name.toLowerCase() === 'tags') continue;
-    const mapping = this.settings.keyMappings.find(item => [item.canonicalKey, item.visiblePropertyName].some(alias => alias.toLowerCase() === name.toLowerCase()));
-    if (mapping && !this.isNativeCustomProperty(mapping.canonicalKey)) continue;
-    const aliases = [name, ...(mapping ? [mapping.canonicalKey, mapping.visiblePropertyName] : [])].map(alias => alias.toLowerCase());
-    const type = Object.entries(this.nativePropertyTypes).find(([alias]) => aliases.includes(alias.toLowerCase()))?.[1]
-     ?? mapping?.type ?? snapshot.fields.find(field => aliases.includes(field.propertyName.toLowerCase()))?.type ?? 'text';
-    const reason = nativePropertyReadOnlyReason(name, undefined, index.getTypes(), this.settings.keyMappings, this.nativePropertyTypes);
-    if (reason && reason !== 'automatic') continue;
-    fields.set((mapping?.canonicalKey ?? name).toLowerCase(), { ...this.nativePropertyField(name, type as InlinePropertyType), readonly: !!reason, readOnlyReason: reason, ...(reason === 'automatic' ? { icon: 'shield-alert' } : {}) });
-   }
-  }
-  return { ...snapshot, fields: [...fields.values()] };
+  if (!index.typesAvailable()) return [];
+  const samples = this.editorPropertySamples ??= inferVaultPropertyEditorTypes(this.app);
+  const names = editorPropertyCandidateNames(this.settings.keyMappings, index.getTypes(),
+   [...Object.keys(samples), ...index.usedPropertyNames()], [...this.fileProperties.keys()]);
+  return names.flatMap(name => {
+   if (name.toLowerCase() === 'tags') return [];
+   const mapping = this.settings.keyMappings.find(item => [item.canonicalKey, item.visiblePropertyName].some(alias => alias.toLowerCase() === name.toLowerCase()));
+   if (mapping && !this.isNativeCustomProperty(mapping.canonicalKey)) return [];
+   const { type, reason } = this.resolveNativeEditorCandidate(name);
+   return reason ? [] : [this.nativePropertyField(name, type)];
+  });
  }
 
  private addFileProperty(name: string): boolean {
   if (this.disposed || this.filePropertyUnavailable || !this.filePropertyRoot || this.fileProperties.has(name)) return false;
-  const field = this.getVaultFilePropertySnapshot().fields.find(candidate => candidate.propertyName === name);
+  const field = this.getVaultFilePropertyFields().find(candidate => candidate.propertyName === name);
   if (!field) return false;
-  const value = field.readOnlyReason === 'automatic' ? null : field.type === 'checkbox' ? false : field.type === 'list' ? [] : field.type === 'text' ? '' : null;
+  const value = field.type === 'checkbox' ? false : field.type === 'list' ? [] : field.type === 'text' ? '' : null;
   this.closeFilePropertyAddPicker?.();
-  this.fileProperties.set(name, { field, baseline: { present: false, value: undefined }, value, pending: true, readonly: field.readonly, readOnlyReason: field.readOnlyReason, headerSelected: field.readOnlyReason === 'automatic',
+  this.fileProperties.set(name, { field, baseline: { present: false, value: undefined }, value, pending: true,
    ...(this.fileBodyContext?.format === 'inline' ? { inline: { sourceName: name, type: field.type as InlinePropertyType, present: false, state: 'missing' as const } } : {}) });
   this.renderDesktopFileProperties(this.filePropertyRoot);
   return true;
@@ -2956,18 +2946,22 @@ export class TaskEditorContent extends EditorPropertyFields {
   this.closeActiveWorkflowActionPicker();
   this.closeFilePropertyPicker?.();
   const epoch = ++this.propertyInteractionEpoch;
+  this.editorPropertySamples = inferVaultPropertyEditorTypes(this.app);
   const fields = editorPropertyCandidateNames(this.settings.keyMappings, {}, [], [])
    .map(name => this.settings.keyMappings.find(mapping => [mapping.visiblePropertyName, mapping.canonicalKey].some(alias => alias.toLowerCase() === name.toLowerCase()))?.canonicalKey ?? name)
-   .filter(key => (DESKTOP_CORE_FIELDS.has(key) || this.canRenderWorkflowPickerKey(key)) && !this.isNativeCustomProperty(key) && !this.workflowFieldReadOnlyReason(key) && !this.hasWorkflowPickerValue(key))
+   .filter(key => (DESKTOP_CORE_FIELDS.has(key) || this.canRenderWorkflowPickerKey(key)) && !this.isNativeCustomProperty(key) && !this.workflowFieldReadOnlyReason(key) && !this.hasWorkflowPickerValue(key)
+    && !this.isPropertyAvailableOutsideAdditional(this.workflowActionButtons.get(key)))
    .map(key => ({ field: key, label: this.getWorkflowPickerLabel(key), icon: this.resolveWorkflowPickerIcon(key), source: 'workflow' as const }));
   const fileFields = this.filePropertyRoot && !this.filePropertyUnavailable
-   ? this.getVaultFilePropertySnapshot().fields
+   ? this.getVaultFilePropertyFields()
+    .filter(field => !this.isPropertyAvailableOutsideAdditional(this.filePropertyRows.get(field.propertyName)?.action))
     .filter(field => !Array.from(this.fileProperties).some(([name, entry]) => name.toLowerCase() === field.propertyName.toLowerCase() && !isEmptyFilePropertyValue(entry.value)))
-    .map(field => ({ field: field.propertyName, label: field.propertyName, icon: field.icon, iconColor: field.readOnlyReason === 'automatic' ? 'var(--text-error)' : undefined, source: 'file' as const })) : [];
+    .map(field => ({ field: field.propertyName, label: field.propertyName, icon: field.icon, source: 'file' as const })) : [];
   // Include empty task-local properties even if the vault pool has no candidate for them.
   if (this.filePropertyRoot && !this.filePropertyUnavailable) for (const [name, entry] of this.fileProperties) {
-   if (isEmptyFilePropertyValue(entry.value) && this.canEditFileProperty(entry) && !fileFields.some(field => field.field === name)) {
-    fileFields.push({ field: name, label: name, icon: entry.field.icon, iconColor: undefined, source: 'file' });
+   if (isEmptyFilePropertyValue(entry.value) && this.canEditFileProperty(entry) && !fileFields.some(field => field.field === name)
+    && !this.isPropertyAvailableOutsideAdditional(this.filePropertyRows.get(name)?.action)) {
+    fileFields.push({ field: name, label: name, icon: entry.field.icon, source: 'file' });
    }
   }
   let selected: { field: string; source: 'workflow' | 'file' } | null = null;
@@ -3671,18 +3665,20 @@ export class TaskEditorContent extends EditorPropertyFields {
 		refresh(expanded);
 	}
 
-	protected getManualDatePickerOptions(key: string): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } | undefined {
+	protected getManualDatePickerOptions(key: string): DayPickerWeekOptions | undefined {
 		if (!TASK_EDITOR_DAY_PICKER_DATE_KEYS.has(key)) return undefined;
 		return {
 			weekStart: this.settings.calendarWeekStart,
 			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
+			weeklyNoteFormat: this.settings.weeklyNoteFormat,
 		};
 	}
 
-	protected getRepeatDayPickerPopoverOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } {
+	protected getRepeatDayPickerPopoverOptions(): DayPickerWeekOptions {
 		return {
 			weekStart: this.settings.calendarWeekStart,
 			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
+			weeklyNoteFormat: this.settings.weeklyNoteFormat,
 		};
 	}
 

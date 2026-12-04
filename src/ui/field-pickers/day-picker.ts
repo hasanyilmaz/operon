@@ -1,14 +1,20 @@
+import { calendarRowWeekNumber, daysSinceWeekStart, weekStartDay, type WeekNumbering, type WeekStart } from '../../core/calendar-row-week';
 import { setIcon } from 'obsidian';
 import { localToday } from '../../core/local-time';
+import { localWeekNumbering } from '../../core/periodic-note-path';
 import { setAccessibleLabelWithoutTooltip } from '../accessibility-label';
 import { createButton } from './common';
 
-export type DayPickerWeekStart = 'monday' | 'sunday';
+export type DayPickerWeekStart = WeekStart;
 
-export interface OperonDayPickerOptions {
-	value?: string;
+export interface DayPickerWeekOptions {
 	weekStart: DayPickerWeekStart;
 	showWeekNumbers: boolean;
+	weeklyNoteFormat?: string;
+}
+
+export interface OperonDayPickerOptions extends DayPickerWeekOptions {
+	value?: string;
 	locale?: string;
 	clearLabel: string;
 	todayLabel: string;
@@ -108,7 +114,9 @@ function renderWeekdays(root: HTMLElement, options: OperonDayPickerOptions): voi
 	}
 
 	const formatter = new Intl.DateTimeFormat(options.locale, { weekday: 'short' });
-	for (const weekdayIndex of getWeekdayOrder(options.weekStart)) {
+	const firstWeekday = weekStartDay(options.weekStart);
+	for (let offset = 0; offset < 7; offset++) {
+		const weekdayIndex = (firstWeekday + offset) % 7;
 		const weekdayDate = new Date(2026, 2, 1 + weekdayIndex, 12, 0, 0, 0);
 		const rawLabel = formatter.format(weekdayDate).replace('.', '');
 		const label = rawLabel
@@ -133,6 +141,7 @@ function renderGrid(
 	const gridStart = getGridStart(focusedDate, options.weekStart);
 	const today = localToday();
 	const focusedMonth = focusedDate.getMonth();
+	const weekNumbering = options.showWeekNumbers && options.weekStart === 'saturday' ? localWeekNumbering(options.weeklyNoteFormat) : undefined;
 
 	for (let weekIndex = 0; weekIndex < 6; weekIndex += 1) {
 		const weekStartDate = new Date(gridStart);
@@ -140,7 +149,7 @@ function renderGrid(
 
 		if (options.showWeekNumbers) {
 			grid.createDiv({
-				text: String(getCalendarWeekNumber(weekStartDate, options.weekStart)),
+				text: String(getCalendarWeekNumber(weekStartDate, options.weekStart, weekNumbering)),
 				cls: 'operon-day-picker-weeknum',
 			});
 		}
@@ -202,18 +211,10 @@ function createIconButton(owner: HTMLElement, icon: string, label: string): HTML
 	return button;
 }
 
-function getWeekdayOrder(weekStart: DayPickerWeekStart): number[] {
-	return weekStart === 'sunday'
-		? [0, 1, 2, 3, 4, 5, 6]
-		: [1, 2, 3, 4, 5, 6, 0];
-}
-
 function getGridStart(focusedDate: Date, weekStart: DayPickerWeekStart): Date {
 	const monthStart = new Date(focusedDate.getFullYear(), focusedDate.getMonth(), 1, 12, 0, 0, 0);
 	const monthStartWeekday = monthStart.getDay();
-	const weekStartOffset = weekStart === 'sunday'
-		? monthStartWeekday
-		: (monthStartWeekday + 6) % 7;
+	const weekStartOffset = daysSinceWeekStart(monthStartWeekday, weekStart);
 	const gridStart = new Date(monthStart);
 	gridStart.setDate(monthStart.getDate() - weekStartOffset);
 	return gridStart;
@@ -244,7 +245,8 @@ function shiftMonth(date: Date, deltaMonths: number): Date {
 	);
 }
 
-function getCalendarWeekNumber(date: Date, weekStart: DayPickerWeekStart): number {
+function getCalendarWeekNumber(date: Date, weekStart: DayPickerWeekStart, weekNumbering?: WeekNumbering): number {
+	if (weekStart === 'saturday') return calendarRowWeekNumber(formatDateKey(date).padStart(10, '0'), weekStart, weekNumbering);
 	if (weekStart === 'monday') {
 		const current = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
 		const day = current.getUTCDay() || 7;

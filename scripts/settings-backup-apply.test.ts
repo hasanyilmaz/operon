@@ -1637,12 +1637,16 @@ test('Mini Calendar preference follows other view preferences in General backup 
  const harness = await createHarness(canonicalPackage(clone(DEFAULT_SETTINGS)));
  const current = (await harness.storage.captureCommittedSettingsBackupSnapshot()).settings;
  assert.equal(current.miniCalendarClickAction, undefined);
- const source = clone(current); source.miniCalendarClickAction = 'editor'; source.miniCalendarViewMode = 'month';
+ const source = clone(current); source.miniCalendarClickAction = 'editor'; source.miniCalendarDailyClickAction = 'new-tab'; source.miniCalendarWeeklyClickAction = 'source'; source.miniCalendarViewMode = 'month'; source.miniCalendarCompact = true; source.miniCalendarInfoBar = false;
  const { sourceJson, plan } = await createPlan(harness.storage, source, ['general']);
  const applied = await harness.storage.applySettingsBackupRestorePlanV1(applyInput(sourceJson, plan));
  assert.ok(applied.status === 'success' || applied.status === 'success-with-migrations');
  assert.equal(harness.storage.getSettings().miniCalendarClickAction, 'editor');
+ assert.equal(harness.storage.getSettings().miniCalendarDailyClickAction, 'new-tab');
+ assert.equal(harness.storage.getSettings().miniCalendarWeeklyClickAction, 'source');
  assert.equal(harness.storage.getSettings().miniCalendarViewMode, 'month');
+ assert.equal(harness.storage.getSettings().miniCalendarCompact, true);
+ assert.equal(harness.storage.getSettings().miniCalendarInfoBar, false);
  const token = applied.receipt?.recovery.undoTokenId;
  const receipt = applied.receipt?.receiptId;
  assert.ok(token && receipt);
@@ -1651,9 +1655,48 @@ test('Mini Calendar preference follows other view preferences in General backup 
  assert.equal(harness.storage.getSettings().miniCalendarClickAction, undefined);
  const snapshot = await harness.storage.captureCommittedSettingsBackupSnapshot();
  assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarClickAction'), false);
+ assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarDailyClickAction'), false);
+ assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarWeeklyClickAction'), false);
  assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarViewMode'), false);
+ assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarCompact'), false);
+ assert.equal(Object.prototype.hasOwnProperty.call(snapshot.settings, 'miniCalendarInfoBar'), false);
  assert.equal(snapshot.settings.language, current.language);
  harness.storage.destroy();
+});
+
+test('legacy Mini Calendar backup applies the shared choice to both slots and Undo restores individual choices', async () => {
+ const target: OperonSettings = { ...clone(DEFAULT_SETTINGS), miniCalendarDailyClickAction: 'new-tab', miniCalendarWeeklyClickAction: 'source' };
+ const { storage } = await createHarness(canonicalPackage(target));
+ const source: OperonSettings = { ...clone(DEFAULT_SETTINGS), miniCalendarClickAction: 'editor' };
+ const { sourceJson, plan } = await createPlan(storage, source, ['general']);
+ const result = await storage.applySettingsBackupRestorePlanV1(applyInput(sourceJson, plan));
+ assert.ok(result.status === 'success' || result.status === 'success-with-migrations');
+ assert.equal(storage.getSettings().miniCalendarDailyClickAction, 'editor');
+ assert.equal(storage.getSettings().miniCalendarWeeklyClickAction, 'editor');
+ const token = result.receipt?.recovery.undoTokenId;
+ const receipt = result.receipt?.receiptId;
+ assert.ok(token && receipt);
+ assert.equal((await storage.undoSettingsBackupRestoreV1(token, receipt)).status, 'success');
+ assert.equal(storage.getSettings().miniCalendarClickAction, undefined);
+ assert.equal(storage.getSettings().miniCalendarDailyClickAction, 'new-tab');
+ assert.equal(storage.getSettings().miniCalendarWeeklyClickAction, 'source');
+ storage.destroy();
+});
+
+test('General backup restores Saturday week start and Undo restores the previous selection', async () => {
+ const { storage, data } = await createHarness(canonicalPackage(clone(DEFAULT_SETTINGS)));
+ const source = clone((await storage.captureCommittedSettingsBackupSnapshot()).settings);
+ source.calendarWeekStart = 'saturday';
+ const { sourceJson, plan } = await createPlan(storage, source, ['general']);
+ const result = await storage.applySettingsBackupRestorePlanV1(applyInput(sourceJson, plan));
+ assert.ok(result.status === 'success' || result.status === 'success-with-migrations');
+ assert.equal(storage.getSettings().calendarWeekStart, 'saturday');
+ assert.equal(data.committed.settings.calendarWeekStart, 'saturday');
+ const token = result.receipt?.recovery.undoTokenId;
+ assert.ok(token && result.receipt);
+ assert.equal((await storage.undoSettingsBackupRestoreV1(token, result.receipt.receiptId)).status, 'success');
+ assert.equal(storage.getSettings().calendarWeekStart, 'monday');
+ storage.destroy();
 });
 
 test('vault icons round-trip in General, and undo restores the absence of a preference', async () => {

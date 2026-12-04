@@ -113,7 +113,7 @@ test('Table Markdown renderer opt-in delegates once and never installs its legac
 function extractMainSourceAction(deps) {
  const source=readFileSync('main.ts','utf8'),ast=ts.createSourceFile('main.ts',source,ts.ScriptTarget.Latest,true);
  const cls=ast.statements.find(n=>ts.isClassDeclaration(n)&&n.name?.text==='OperonPlugin');
- const methods=['handleContextualMenuAction','openTaskSourcePreview'].map(name=>cls.members.find(n=>n.name?.getText(ast)===name).getText(ast)).join('\n');
+ const methods=['handleContextualMenuAction','openTaskSourcePreview','openMaterializedTaskSourceInNewTab'].map(name=>cls.members.find(n=>n.name?.getText(ast)===name).getText(ast)).join('\n');
  const js=ts.transpileModule(`class Harness {${methods}}`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  return new Function(...Object.keys(deps),`${js};return Harness.prototype;`)(...Object.values(deps));
 }
@@ -122,6 +122,7 @@ for(const desktop of [true,false])test(`context menu Source routes ${desktop?'de
  let task={operonId:'task',primary:{filePath:'A.md',format:'inline'},fieldValues:{}};
  const handlers=extractMainSourceAction({Platform:platform,Notice:class{constructor(){throw Error('navigation must remain allowed');}},getActiveDocument:()=>({body}),asHTMLElement:()=>null,
   executeContextualMenuAction:async(context,action,deps)=>{assert.equal(action,'jumpToSource');await deps.jumpToSource(context.taskId);},
+  openExcalidrawTaskSource:async(_app,target)=>{assert.equal(target,anchor);return false;},
   resolveChipOpening:(entry,context)=>{assert.equal(entry.key,'taskInfo.source');return context.getTask();},
   activateResolvedOpening:async(actual,context,event)=>{assert.equal(actual,anchor);assert.equal(event,undefined);assert.equal(context.resolve(),task);const latest={...task,primary:{filePath:'Moved.md',format:'inline'}};task=latest;assert.equal(context.resolve(),latest);calls.push('lightbox');},
  });
@@ -130,6 +131,24 @@ for(const desktop of [true,false])test(`context menu Source routes ${desktop?'de
  assert.deepEqual(calls,[desktop?'lightbox':'native']);
  task=null;await handlers.handleContextualMenuAction.call(host,'task','jumpToSource',{taskId:'task'},{actionAnchor:anchor});assert.equal(calls.length,1);
 });
+test('source-tab shortcut delegates drawing sources to the same opener before Markdown navigation', async () => {
+ const file = { path: 'Drawing.excalidraw.md' }, anchor = {};
+ const task = { operonId: 'task001', primary: { filePath: file.path, format: 'inline' } };
+ const calls = [];
+ const handlers = extractMainSourceAction({
+  TFile: class { static [Symbol.hasInstance](value) { return value === file; } },
+  getActiveDocument: () => ({ body: anchor }), asHTMLElement: () => null,
+  openExcalidrawTaskSource: async (_app, owner, current, _mappings, isCurrent) => {
+   calls.push([owner, current, isCurrent()]); return true;
+  },
+ });
+ const host = { indexer: { getTask: () => task }, settings: { keyMappings: [] }, app: {
+  vault: { getAbstractFileByPath: () => file }, workspace: { getLeaf() { assert.fail('Opened a second tab'); } },
+ } };
+ await handlers.openMaterializedTaskSourceInNewTab.call(host, task.operonId);
+ assert.deepEqual(calls, [[anchor, task, true]]);
+});
+
 for(const actionId of ['jumpToSource','openEditor'])for(const origin of ['trigger','host'])test(`context menu ${actionId} retains ${origin==='trigger'?'trigger':'custom host'} ownership after closing`,()=>{
  let click,invocation;const source={isConnected:true,ownerDocument:{name:'secondary'}};
  const label={textContent:'Open Source'},button={dataset:{},createSpan(){},getBoundingClientRect:()=>({left:4}),querySelector:()=>label,addEventListener:(name,fn)=>{if(name==='click')click=fn;}};

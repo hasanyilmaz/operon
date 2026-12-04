@@ -2,14 +2,12 @@ import { App } from 'obsidian';
 import { t } from '../../core/i18n';
 import { getAppLocale } from '../../core/obsidian-app';
 import { createFloatingPanel, type FloatingHostOptions, resolvePickerApp } from './common';
-import { DayPickerWeekStart, renderOperonDayPicker } from './day-picker';
+import { type DayPickerWeekOptions, renderOperonDayPicker } from './day-picker';
 import { getDatePickerLocaleStrings, resolveDatePickerLanguage } from './date-nlp';
 
-export interface OperonDayPickerPopoverOptions extends FloatingHostOptions {
+export interface OperonDayPickerPopoverOptions extends FloatingHostOptions, DayPickerWeekOptions {
 	app?: App;
 	value?: string;
-	weekStart: DayPickerWeekStart;
-	showWeekNumbers: boolean;
 	canClear?: boolean;
 	onSelect: (value: string) => void;
 	onClear?: () => void;
@@ -39,6 +37,7 @@ export function showOperonDayPickerPopover(
 		value: options.value,
 		weekStart: options.weekStart,
 		showWeekNumbers: options.showWeekNumbers,
+		weeklyNoteFormat: options.weeklyNoteFormat,
 		locale: getAppLocale(app),
 		clearLabel: strings.clear,
 		todayLabel: strings.today,

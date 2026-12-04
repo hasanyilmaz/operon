@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3939,
-  "keyFingerprint": "81bc7aaec04b693f224809315375619c558092ede675fc3f17e6498e065b8a00",
+  "keyCount": 3952,
+  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -157,14 +157,26 @@
       "materializationUnsupportedConditions": "Otomatik uygulanamayan filtre koşulları",
       "materializationUnsupportedLogic": "\"{{logic}}\" grupları içindeki koşullar otomatik uygulanamaz.",
       "materializationUpdates": "Değişecek",
-      "miniCalendarClickAction": "Tıklama davranışı",
-      "miniCalendarClickActionDesc": "Bir güne veya hafta numarasına tıkladığınızda ne açılacağını seçin. Dosya görevleri Task Editor, diğer notlar Property Editor kullanır. Mobilde notlar normal Obsidian görünümünde açılır.",
+      "miniCalendarCollapse": "Tek haftayı göster",
+      "miniCalendarCompact": "Kompakt mod",
+      "miniCalendarCompactDesc": "Kenar çubuğundaki mini takvimde tek haftayı ve açık görevlerini göster.",
       "miniCalendarContinuous": "Sürekli haftalar",
+      "miniCalendarDailyClickAction": "Gün tıklama davranışı",
+      "miniCalendarDailyClickActionDesc": "Bir güne tıkladığınızda ne açılacağını seçin. Dosya görevleri Task Editor, diğer notlar Property Editor kullanır. Mobilde notlar normal Obsidian görünümünde açılır.",
+      "miniCalendarExpand": "Tam takvimi göster",
+      "miniCalendarInfoBar": "Bilgi çubuğu",
+      "miniCalendarInfoBarDesc": "Kenar çubuğundaki Mini Takvim’in altında renkli çizgiyi ve görev sayılarını gösterir.",
+      "miniCalendarLate": "Saati geçmiş",
+      "miniCalendarLateDescription": "Bugün için belirlenen başlangıç saati geçmiş açık görevler.",
       "miniCalendarMonth": "Ay",
       "miniCalendarOpenWeek": "{{week}} haftasını aç: {{title}}",
+      "miniCalendarSaveFailed": "Mini takvim tercihi kaydedilemedi.",
+      "miniCalendarSourceNewTab": "Kaynak Dosya (Yeni Sekme)",
       "miniCalendarTitle": "Mini Takvim",
       "miniCalendarViewMode": "Görünüm modu",
       "miniCalendarViewModeDesc": "Kaydırılabilir haftaları veya sabit bir ayı göster. Yalnızca Mini Calendar kenar çubuğu için geçerlidir.",
+      "miniCalendarWeeklyClickAction": "Hafta tıklama davranışı",
+      "miniCalendarWeeklyClickActionDesc": "Bir hafta numarasına tıkladığınızda ne açılacağını seçin. Dosya görevleri Task Editor, diğer notlar Property Editor kullanır. Mobilde notlar normal Obsidian görünümünde açılır.",
       "mobileAddTask": "Seçili güne görev ekle",
       "mobileAgendaEmptyDay": "Öğe yok",
       "mobileControls": "Takvim kontrolleri",
@@ -1449,6 +1461,7 @@
       "contextualMenuSurfaceLivePreviewTask": "Canlı önizleme görevi",
       "contextualMenuSurfacePinnedTask": "Sabitlenmiş görev",
       "contextualMenuSurfaceReadingRow": "Okuma satırı",
+      "contextualMenuSurfaceSidebarMiniCalendar": "Kenar çubuğu mini takvimi",
       "contextualMenuSurfaceTableTask": "Table görevi",
       "contextualMenuSurfaceTaskCard": "Task Cards",
       "contextualMenuSurfaceTaskWikilinkOverlay": "Görev wikilink katmanı",
@@ -3984,5 +3997,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "6ecdeed86dd3d5c3250996d68c649b60c040bf6f7361d45bc94238109d398761"
+  "sourceVersion": "1678dd77a84bcb4f2d72383ad7b1614dcf22a9d73244f45bc6e818e856f8c9bc"
 }

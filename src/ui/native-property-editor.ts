@@ -1,3 +1,4 @@
+import type { DayPickerWeekOptions } from './field-pickers/day-picker';
 import { propertyReadOnlyWarningText } from './property-readonly-warning';
 import { bindPropertyIcon } from './property-icon-presentation';
 import { isWideEditorSourceViewport } from './editor-source-layout';
@@ -471,14 +472,20 @@ export class NativePropertyEditor extends EditorPropertyFields {
   const document = this.draft.properties;
   const names = editorPropertyCandidateNames(this.settings.keyMappings, getNativePropertyIndex(this.app).getTypes(), Object.keys(this.inferredTypes), document.order);
   const fields = new Map<string, { field: string; label: string; icon: string }>();
+  const propertyIdentity = (name: string) => this.sectionLayout.identify(this.sectionLayout.referenceForName(name));
+  const sectionFields = new Set([...this.headerActions].filter(([, button]) => this.isPropertyAvailableOutsideAdditional(button))
+   .map(([name]) => propertyIdentity(name)));
   for (const name of names) {
    if (this.inferredTypes[name] === 'unsupported') continue;
    if (document.order.includes(name) && !isEmptyFilePropertyValue(document.frontmatter[name])) continue;
    const field = this.field(name);
-   if (field.reason && field.reason !== 'automatic' || field.control === 'workflow' && !this.usesSharedControl(field)) continue;
+   if (field.reason || field.control === 'workflow' && !this.usesSharedControl(field)) continue;
    const key = field.mapping?.canonicalKey;
    const identity = (key ?? name).toLowerCase();
-   if (!fields.has(identity)) fields.set(identity, { field: name, label: key ? this.getWorkflowPickerLabel(key) : name, icon: field.reason === 'automatic' ? 'shield-alert' : key ? this.resolveWorkflowPickerIcon(key) : this.nativePropertyField(name, field.type).icon });
+   if (sectionFields.has(propertyIdentity(name))) continue;
+   const workflow = key && field.control === 'workflow';
+   if (!fields.has(identity)) fields.set(identity, { field: name, label: key ? this.getWorkflowPickerLabel(key) : name,
+    icon: workflow ? this.resolveWorkflowPickerIcon(key) : this.nativePropertyField(name, field.type).icon });
   }
   const epoch = this.propertyInteractionEpoch;
   let selected: string | null = null;
@@ -535,8 +542,8 @@ export class NativePropertyEditor extends EditorPropertyFields {
  protected async refreshDesktopFileProperties(): Promise<void> { this.render(); }
  protected getCompactTextSourcePath(): string { return this.options.file.path; }
  protected getWorkflowActionFocusTarget(key: string): HTMLButtonElement | undefined { return this.workflowActionButtons.get(key) ?? this.add; }
- protected getManualDatePickerOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } { return this.getRepeatDayPickerPopoverOptions(); }
- protected getRepeatDayPickerPopoverOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } { return { weekStart: this.settings.calendarWeekStart, showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers }; }
+ protected getManualDatePickerOptions(): DayPickerWeekOptions { return this.getRepeatDayPickerPopoverOptions(); }
+ protected getRepeatDayPickerPopoverOptions(): DayPickerWeekOptions { return { weekStart: this.settings.calendarWeekStart, showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers, weeklyNoteFormat: this.settings.weeklyNoteFormat }; }
  protected autoSizeCompactTextarea(textarea: HTMLTextAreaElement): void {
   const style = this.win.getComputedStyle(textarea);
   textarea.setCssProps({ height: '0px' });

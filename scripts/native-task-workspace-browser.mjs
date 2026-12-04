@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.OPERON_TEST_PLAYWRIGHT || 'playwright');
 const bundle = await build({ stdin: { contents: `export * from './src/ui/lightbox-opening-perf'; export * from './src/ui/native-task-workspace'; export * from './src/ui/web-lightbox'; export * from './src/ui/lightbox'; export * from './src/core/lightbox-size'; export * from './src/ui/modal-backdrop'; export { Platform } from 'obsidian'; export { DEFAULT_SETTINGS } from './src/types/settings'; export { getNativePropertyIndex } from './src/indexer/native-property-index'; export { readPropertyEditorDocument, planPropertyEditorWrite } from './src/core/property-editor-document'; export { NativePropertyEditor } from './src/ui/native-property-editor';
  export { TaskEditorContent } from './src/ui/task-editor-content';
+ export { setAccessibleLabelWithoutTooltip } from './src/ui/accessibility-label';
  export { readYamlFields } from './src/core/yaml-fields';
  export { TaskWriter, tryPatchYamlTaskContent } from './src/core/task-writer';
  export { parseTaskLine } from './src/core/parser';
@@ -204,6 +205,29 @@ try {
   window.closeAll=async()=>{S.disposeWebLightboxes(app);await new Promise(resolve=>setTimeout(resolve,0));};
  });
  const check=async(fn,expected,message,arg)=>{if(process.env.OPERON_EDITOR_TEST_TRACE)console.log(message||checks);assert.deepEqual(await page.evaluate(fn,arg),expected,message ?? String(fn));checks++;};
+ await check(() => {
+  const button = document.body.createEl('button');
+  const setLabel = Subject.setAccessibleLabelWithoutTooltip;
+  const label = setLabel(button, 'Hide scrollbars');
+  const observer = new MutationObserver(() => {});
+  observer.observe(label, { childList: true });
+  try {
+   const reusedLabel = setLabel(button, '  Hide scrollbars  ');
+   const unchangedWrites = observer.takeRecords().length;
+   setLabel(button, 'Show scrollbars');
+   return {
+    reusedLabel: reusedLabel === label,
+    unchangedWrites,
+    changedWrites: observer.takeRecords().length,
+    text: label.textContent,
+    linked: button.getAttribute('aria-labelledby') === label.id,
+   };
+  } finally {
+   observer.disconnect();
+   button.remove();
+  }
+ }, { reusedLabel: true, unchangedWrites: 0, changedWrites: 1, text: 'Show scrollbars', linked: true },
+ 'accessible label updates only when its normalized text changes');
  const layout=async label=>{await page.waitForTimeout(60);await check(()=>controlLayoutErrors(),[],label);};
  const ready=()=>page.waitForFunction(()=>window.visibleShell()&&!visibleShell().classList.contains('is-workspace-loading'));
  await page.evaluate(()=>open()); await ready();
@@ -835,7 +859,7 @@ try {
     usesMobileLayout:false, subtaskActionKind:'file', existingTask:{}, taskOperonId:'fixture1', fileBodyContext:{filePath:'A.md',format},
     timeTracker:{isTimerRunning:()=>false}, getCurrentOperonId:()=>null, onSetHideScrollbars:async()=>{}, onRequestDelete:async()=>false,
     getThemeColor:()=>null, bindTaskEditorTooltip(){}, syncWorkflowActionButtonState(){}, renderDesktopCoreProperty(){}, addDesktopCoreClear(){},
-    refreshDesktopPropertyRows(){}, getRenderableWorkflowPickerItems:()=>[{key:'contexts',visible:true},{key:'related',visible:true}],
+    refreshDesktopPropertyRows(){}, getRenderableWorkflowPickerItems:()=>[{key:'contexts',visible:true},{key:'related',visible:true},{key:'assignees',visible:true}],
     mountDesktopFileProperties(group){
      const fileRoot=group.createDiv('operon-editor-desktop-file-properties');
      const count = this.nativePropertyField('Count','number');
@@ -889,7 +913,7 @@ try {
    window.headerMappingsBefore=propertySettings.keyMappings;window.headerDefinitionsBefore=propertySettings.inlinePropertyDefinitions;window.headerIconsBefore=propertySettings.vaultPropertyIcons;
    propertySettings.keyMappings=[...propertySettings.keyMappings,{canonicalKey:'calorieTarget',visiblePropertyName:'Calorie Target',type:'number',icon:'target',isSystem:false}];
    propertySettings.inlinePropertyDefinitions={version:1,entries:[...(propertySettings.inlinePropertyDefinitions?.entries??[]),{sourceName:'Calorie Target',type:'number',encoding:'vault-v1'}]};
-   propertySettings.vaultPropertyIcons={...propertySettings.vaultPropertyIcons,calories:'flame'};
+   propertySettings.vaultPropertyIcons={...propertySettings.vaultPropertyIcons,calories:'flame',temperature:'compass'};
    propertySettings.taskEditorSections=S.changeTaskEditorLayout(propertySettings.taskEditorSections,propertySettings.keyMappings,{type:'add',id:'custom:health',name:'Health'});
    propertySettings.taskEditorSections=S.changeTaskEditorLayout(propertySettings.taskEditorSections,propertySettings.keyMappings,{type:'assign',field:{kind:'vault',name:'Calories'},section:'custom:health'});
    propertySettings.taskEditorSections=S.changeTaskEditorLayout(propertySettings.taskEditorSections,propertySettings.keyMappings,{type:'assign',field:{kind:'mapped',key:'calorieTarget'},section:'custom:health'});
@@ -897,8 +921,8 @@ try {
    const editor=layoutEditor,root=document.getElementById('task-sections-fixture');
    const index=S.getNativePropertyIndex(app);
    window.headerIndex=index;
-   window.headerIndexMethods=Object.fromEntries(['configure','isReady','ensure','getTypes','getNativeTypes','getTask'].map(key=>[key,index[key]]));
-   Object.assign(index,{configure(){},isReady:()=>true,ensure:async()=>{},getTypes:()=>({Calories:'number','Calorie Target':'number'}),getNativeTypes:()=>({Calories:'number','Calorie Target':'number'}),getTask:()=>({available:true,properties:new Map()})});
+   window.headerIndexMethods=Object.fromEntries(['configure','isReady','ensure','getTypes','getNativeTypes','getTask','usedPropertyNames','typesAvailable'].map(key=>[key,index[key]]));
+   Object.assign(index,{configure(){},isReady:()=>true,ensure:async()=>{},getTypes:()=>({Calories:'number','Calorie Target':'number'}),getNativeTypes:()=>({Calories:'number','Calorie Target':'number'}),usedPropertyNames:()=>new Set(['temperature']),typesAvailable:()=>true,getTask:()=>({available:true,properties:new Map()})});
    Object.assign(editor,{rootEl:root,shellEl:root,mainPanelEl:root,filePropertyRoot:root.createDiv(),filePropertyGeneration:0,
     filePropertyTypeResolver:{replaceTypes(){},resolve:()=>({tableType:'number'})},
     getCurrentIndexedTask:()=>({operonId:'fixture1',primary:{filePath:'A.md'}}),indexer:{hasDuplicateOperonIdConflict:()=>false,getAllTasks:()=>[]},
@@ -916,10 +940,25 @@ try {
    const vault=layoutEditor.filePropertyRows.get('Calories'),custom=layoutEditor.filePropertyRows.get('Calorie Target');
    return [vault.action.querySelector('[data-test-icon]')?.getAttribute('data-test-icon'),custom.action.querySelector('[data-test-icon]')?.getAttribute('data-test-icon'),custom.action.hidden,custom.row.hidden];
   },['flame','target',false,true],format+' absent vault and native custom headers use their configured icons');
+  await page.evaluate(()=>{
+   const editor=layoutEditor;
+   const add=editor.rootEl.createEl('button');
+   editor.openFilePropertyAddPicker(add);
+  });
+  const additional=page.locator('.operon-searchable-option-picker-panel');
+  assert.equal(await additional.count(),1);
+  assert.equal(await additional.getByRole('option',{name:'Calories',exact:true}).count(),0,format+' assigned vault field is omitted from Additional');
+  assert.equal(await additional.getByRole('option',{name:'Assignees',exact:true}).count(),0,format+' Activity field is omitted from Additional');
+  assert.equal(await additional.getByRole('option',{name:'temperature',exact:true}).locator('[data-test-set-icon]').getAttribute('data-test-set-icon'),'compass',format+' Auto property uses its assigned icon in Additional');
+  checks+=4;
+  await page.waitForFunction(() => document.activeElement?.matches('.operon-searchable-option-picker-search'));
+  await page.keyboard.press('Escape');
+  await additional.waitFor({ state: 'detached' });
   await page.evaluate(()=>layoutEditor.filePropertyRows.get('Calories').action.click());
   await check(()=>typeof layoutEditor.closeFilePropertyPicker,'function',format+' absent header opens the existing native picker');
+  await page.waitForFunction(() => document.activeElement?.matches('.operon-custom-number-picker-input'));
   await page.keyboard.press('Escape');
-  await page.evaluate(()=>layoutEditor.initialFileProperties);
+  await check(()=>layoutEditor.closeFilePropertyPicker,null,format+' Escape dismisses the native picker');
   await check(()=>[layoutEditor.filePropertyRows.get('Calories').action.hidden,layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.getFilePropertyChanges().length,layoutEditor.getInlinePropertyChanges().length],[false,true,0,0,0],format+' cancelling retains the configured header without creating a property');
   await page.evaluate(()=>layoutEditor.setFilePropertyValue('Calories',0));
   await check(()=>[layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.fileBodyContext.format==='yaml'?layoutEditor.getFilePropertyChanges().length:layoutEditor.getInlinePropertyChanges().length],[false,1,1],format+' an explicit zero creates exactly one pending property change');
@@ -1158,8 +1197,8 @@ try {
   window.clearKeys=['dateStarted','contexts']; window.clearNotes=true;
   clearSettings={...clearSettings,keyMappings:clearSettings.keyMappings.map(m=>m.canonicalKey==='contexts'?{...m,visiblePropertyName:'Up'}:m)};
   Subject.getNativePropertyIndex(app).setTypes({Up:'multitext',Count:'number',Flag:'checkbox',Mixed:'multitext'});
-  window.freshStageEditor=kind=>{
-   clearSource='---\n'+(kind==='task'?clearIdName+': clearfixture\n':'')+'Started: 2026-11-17\nUp: ["[[Week]]"]\nnote: Summary\nFlag: false\nCount: 0\nMixed: [one, two]\n'+(window.stageExtraSource||'')+'Unrelated: keep\n---\nBody\n';
+  window.freshStageEditor=(kind, flag='false')=>{
+   clearSource='---\n'+(kind==='task'?clearIdName+': clearfixture\n':'')+'Started: 2026-11-17\nUp: ["[[Week]]"]\nnote: Summary\nFlag: '+flag+'\nCount: 0\nMixed: [one, two]\n'+(window.stageExtraSource||'')+'Unrelated: keep\n---\nBody\n';
    clearWrites=0;mountClearEditor(kind);
    if(kind==='task'){
     const doc=Subject.readFileTaskPropertyDocument(clearSource);
@@ -1178,16 +1217,25 @@ try {
   };
  });
  for(const kind of ['task','property']){
-  await page.evaluate(kind=>freshStageEditor(kind),kind);
+  await page.evaluate(kind=>freshStageEditor(kind,'true'),kind);
+  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square-check-big',kind+' checked checkbox header uses the value icon');
+  await page.evaluate(kind=>{clearEditorCleanup();freshStageEditor(kind);},kind);
   await check(()=>[stageAction('Up').classList.contains('is-active'),stageAction('Up').getAttribute('aria-pressed'),stageAction('Flag').getAttribute('aria-pressed'),stageAction('Count').getAttribute('aria-pressed')],[true,'true','true','true'],kind+' headers treat Up, false and zero as populated');
-  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square',kind+' unchecked checkbox header uses its value glyph');
+  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square',kind+' unchecked checkbox header uses the value icon');
   await page.evaluate(()=>stageRefresh());
-  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square',kind+' unrelated refresh preserves checkbox glyph');
+  await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square',kind+' unrelated refresh preserves the checkbox value icon');
   await page.evaluate(()=>{
    clearSettings.keyMappings=clearSettings.keyMappings.map(m=>m.canonicalKey==='contexts'?{...m,icon:'star'}:m);
+   clearSettings.vaultPropertyIcons={...clearSettings.vaultPropertyIcons,flag:'compass'};
    Subject.refreshMountedPropertyIcons(app);
   });
   await check(()=>stageAction('Up').querySelector('svg')?.getAttribute('data-test-icon'),'star',kind+' mapped icon refresh preserves its active state');
+  await check(()=>[stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),
+   stageSurface('Flag').row.querySelector('.operon-editor-desktop-property-icon svg')?.getAttribute('data-test-icon')],['compass','compass'],kind+' uses the assigned property icon in the header and row');
+  await page.evaluate(()=>{
+   const { flag: _flag, ...icons } = clearSettings.vaultPropertyIcons;
+   clearSettings.vaultPropertyIcons=icons;
+  });
   // Last-value removal and partial-list removal both retain a stable row focus.
   for(const name of ['Up','Mixed','Flag','Count']){
    await page.evaluate(name=>{stageSurface(name).row.setAttribute('data-stage-row','current');},name);
@@ -1202,6 +1250,7 @@ try {
     await check(name=>document.activeElement===stageSurface(name).row.querySelector('.operon-editor-desktop-property-label'),true,kind+' '+name+' removal keeps row focus',name);
    }
    await check(name=>[stageSurface(name).row.hidden,stageAction(name).classList.contains('is-active'),stageAction(name).getAttribute('aria-pressed')],[false,false,'false'],kind+' '+name+' empty header and row agree',name);
+   if (name==='Flag') await check(()=>stageAction('Flag').querySelector('svg')?.getAttribute('data-test-icon'),'square-dashed',kind+' cleared checkbox header uses the empty icon');
    await page.evaluate(name=>stageSurface(name).row.removeAttribute('data-stage-row'),name);
   }
   await page.evaluate(()=>{document.activeElement?.blur();});

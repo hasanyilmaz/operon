@@ -25,7 +25,7 @@ import { editPropertyPoolPreferences, resolvePropertyPoolFavorite, type Property
 import { App } from 'obsidian';
 import { normalizeLightboxSizes, type LightboxSizeProfile, type LightboxSizeAxis } from '../core/lightbox-size';
 import type { LocationPickerDefaultChange } from '../core/location-picker-defaults';
-import { OperonSettings, DEFAULT_SETTINGS, migrateSettings, type KeyMapping } from '../types/settings';
+import { OperonSettings, DEFAULT_SETTINGS, MINI_CALENDAR_CLICK_ACTION_KEYS, MINI_CALENDAR_CLICK_ACTIONS, migrateSettings, type KeyMapping, type MiniCalendarClickActionKey } from '../types/settings';
 import { WriteQueue } from './write-queue';
 import { PinnedCache } from './pinned-cache';
 import { RepeatSeriesStore } from './repeat-series-store';
@@ -1062,15 +1062,21 @@ export class OperonStorage {
 		});
 	}
 
-	async saveMiniCalendarClickAction(value: string): Promise<void> {
-		await this.saveMiniCalendarPreference('miniCalendarClickAction', value);
+	async saveMiniCalendarClickAction(key: MiniCalendarClickActionKey, value: string): Promise<void> {
+		await this.saveMiniCalendarPreference(key, value);
 	}
 	async saveMiniCalendarViewMode(value: string): Promise<void> {
 		await this.saveMiniCalendarPreference('miniCalendarViewMode', value);
 	}
+	async saveMiniCalendarCompact(value: boolean): Promise<void> {
+		await this.saveMiniCalendarPreference('miniCalendarCompact', value);
+	}
+	async saveMiniCalendarInfoBar(value: boolean): Promise<void> {
+		await this.saveMiniCalendarPreference('miniCalendarInfoBar', value);
+	}
 	/** Publish a single preference only after its serialized, narrow CAS succeeds. */
-	private async saveMiniCalendarPreference(key: 'miniCalendarClickAction' | 'miniCalendarViewMode', value: string): Promise<void> {
-		const allowed = key === 'miniCalendarViewMode' ? ['continuous', 'month'] : ['source', 'source-and-editor', 'editor'];
+	private async saveMiniCalendarPreference(key: MiniCalendarClickActionKey | 'miniCalendarViewMode' | 'miniCalendarCompact' | 'miniCalendarInfoBar', value: string | boolean): Promise<void> {
+		const allowed: readonly (string | boolean)[] = key === 'miniCalendarCompact' || key === 'miniCalendarInfoBar' ? [true, false] : key === 'miniCalendarViewMode' ? ['continuous', 'month'] : MINI_CALENDAR_CLICK_ACTIONS;
 		if (!allowed.includes(value)) throw new Error('Invalid Mini Calendar preference');
 		await this.enqueueSettingsTransaction(async () => {
 			const expected = this.settings[key];
@@ -1658,11 +1664,13 @@ export class OperonStorage {
 					}
 				}
 			}
-			// The new optional surface gets an in-memory default; opening the vault
-			// alone must not persist it. Explicit settings saves use the full matrix.
-			if (_options.forceRecoveredWrite === false && !Object.prototype.hasOwnProperty.call(currentPackage.ui.contextualMenu.contextualMenuSurfaceActionMatrix ?? {}, 'excalidrawTask')) {
-				const matrix = { ...this.settings.contextualMenuSurfaceActionMatrix };
-				delete matrix.excalidrawTask;
+			// Older vaults use these defaults in memory until an explicit settings save.
+			if (_options.forceRecoveredWrite === false) {
+				const previous = currentPackage.ui.contextualMenu.contextualMenuSurfaceActionMatrix ?? {};
+				const matrix = { ...nextPackage.ui.contextualMenu.contextualMenuSurfaceActionMatrix };
+				for (const surface of ['excalidrawTask', 'sidebarMiniCalendar'] as const) {
+					if (!Object.prototype.hasOwnProperty.call(previous, surface)) delete matrix[surface];
+				}
 				nextPackage.ui.contextualMenu = { ...nextPackage.ui.contextualMenu, contextualMenuSurfaceActionMatrix: matrix };
 			}
 			return this.tablePresetRecovery.health === 'repaired'
@@ -1979,6 +1987,13 @@ export class OperonStorage {
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.statusDockClickAction === undefined) delete candidateInput.statusDockClickAction;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.statusDockSections === undefined) delete candidateInput.statusDockSections;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarClickAction === undefined) delete candidateInput.miniCalendarClickAction;
+				if (entry.selectedGroups.includes('general')) {
+					for (const key of MINI_CALENDAR_CLICK_ACTION_KEYS) {
+						if (entry.previousSettings[key] === undefined) delete candidateInput[key];
+					}
+				}
+				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarCompact === undefined) delete candidateInput.miniCalendarCompact;
+				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarInfoBar === undefined) delete candidateInput.miniCalendarInfoBar;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.miniCalendarViewMode === undefined) delete candidateInput.miniCalendarViewMode;
 				if (entry.selectedGroups.includes('general') && entry.previousSettings.vaultPropertyIcons === undefined) delete candidateInput.vaultPropertyIcons;
 				const candidateSettings = migrateSettings(candidateInput);
@@ -2085,8 +2100,13 @@ export class OperonStorage {
 
 	private applySettingsInPlace(normalized: OperonSettings): void {
 		if (normalized.vaultPropertyIcons === undefined) delete this.settings.vaultPropertyIcons;
+		if (normalized.miniCalendarCompact === undefined) delete this.settings.miniCalendarCompact;
+		if (normalized.miniCalendarInfoBar === undefined) delete this.settings.miniCalendarInfoBar;
 		if (normalized.miniCalendarViewMode === undefined) delete this.settings.miniCalendarViewMode;
 		if (normalized.miniCalendarClickAction === undefined) delete this.settings.miniCalendarClickAction;
+		for (const key of MINI_CALENDAR_CLICK_ACTION_KEYS) {
+			if (normalized[key] === undefined) delete this.settings[key];
+		}
 		if (normalized.workspaceTweaksCoreQuickSwitcherOpenBehavior === undefined) delete this.settings.workspaceTweaksCoreQuickSwitcherOpenBehavior;
 		if (!Object.prototype.hasOwnProperty.call(normalized, 'statusDockCreatorStartsTimer')) delete this.settings.statusDockCreatorStartsTimer;
 		if (!Object.prototype.hasOwnProperty.call(normalized, 'statusDockShowSeconds')) delete this.settings.statusDockShowSeconds;

@@ -1,3 +1,4 @@
+import type { DayPickerWeekOptions } from './field-pickers/day-picker';
 import { getNativePropertyIndex } from '../indexer/native-property-index';
 import { editorPropertyControl, resolvePropertyEditorField } from '../core/property-editor-fields';
 import { getAvailableReminderRuleAnchors } from './field-pickers/reminder-picker-model';
@@ -25,7 +26,7 @@ import { deriveCountModeRepeatEndFromFieldValues, splitTaskListValue } from '../
 import { parseTaskMediaReferenceList, serializeTaskMediaReferenceList } from '../core/task-media-reference';
 import { formatUiDate } from '../core/ui-date-format';
 import { formatUiTime } from '../core/ui-time-format';
-import { encodeVaultPropertyValue, type VaultPropertyValue } from '../core/vault-property-codec';
+import { encodeVaultPropertyValue, normalizeSpaceDatetime, type VaultPropertyValue } from '../core/vault-property-codec';
 import { getManagedYamlAliases, getVisiblePropertyName } from '../core/yaml-fields';
 import { OperonIndexer } from '../indexer/indexer';
 import {
@@ -125,6 +126,12 @@ export abstract class EditorPropertyFields {
 		button.setAttribute('aria-disabled', String(disabled || locked));
 	}
 
+	protected isPropertyAvailableOutsideAdditional(button: HTMLButtonElement | undefined): boolean {
+		if (!button || button.hidden || button.disabled || button.closest('.is-section-disabled')) return false;
+		const group = button.closest<HTMLElement>('.operon-editor-desktop-property-group');
+		return !!group && group.dataset.propertyGroup !== 'additional';
+	}
+
 	protected isListProperty(key: string): boolean {
 		return ['contexts', 'tags', 'links', 'assignees', 'subtasks', 'blocking', 'blockedBy', 'related', 'reminderDatetimes', 'reminderRules'].includes(key)
 			|| getCustomFieldMapping(this.settings.keyMappings, key)?.type === 'list'
@@ -177,7 +184,7 @@ export abstract class EditorPropertyFields {
 	protected abstract fieldValues: Record<string, string>;
 	protected abstract fileBodyContext: TaskEditorFileBodyContext | null;
 	protected abstract getCompactTextSourcePath(): string;
-	protected abstract getManualDatePickerOptions(key: string): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean } | undefined;
+	protected abstract getManualDatePickerOptions(key: string): DayPickerWeekOptions | undefined;
 	protected abstract getWorkflowActionFocusTarget(key: string): HTMLButtonElement | null | undefined;
 	protected abstract getWorkflowSubtaskIds(parentId?: string | null): string[];
 	protected descriptionCompactHostEl: HTMLElement | null = null;
@@ -1969,7 +1976,7 @@ export abstract class EditorPropertyFields {
 	protected abstract taskOperonId: string | null;
 	protected abstract getRepeatSkipDates: ((repeatSeriesId: string) => string[]) | null;
 	protected abstract onUpdateRepeatSkips: ((request: TaskEditorRepeatSkipUpdateRequest) => Promise<TaskEditorRepeatSkipUpdateResult> | TaskEditorRepeatSkipUpdateResult) | null;
-	protected abstract getRepeatDayPickerPopoverOptions(): { weekStart: 'monday' | 'sunday'; showWeekNumbers: boolean };
+	protected abstract getRepeatDayPickerPopoverOptions(): DayPickerWeekOptions;
 	protected applyDraftFieldRules(
 		patch: Record<string, string>,
 		changedKeys: string[],
@@ -2518,17 +2525,19 @@ export abstract class EditorPropertyFields {
 	protected canEditFileProperty(entry: EditorFileProperty): boolean {
 		if (!entry || this.filePropertyUnavailable || entry.readonly || !entry.baseline) return false;
 		if (isEmptyFilePropertyValue(entry.value)) return true;
-		try { encodeVaultPropertyValue(entry.value as VaultPropertyValue, entry.field.type as InlinePropertyType); return true; }
+		const type = entry.field.type as InlinePropertyType;
+		const value = type === 'datetime' && typeof entry.value === 'string' ? normalizeSpaceDatetime(entry.value) : entry.value;
+		try { encodeVaultPropertyValue(value as VaultPropertyValue, type); return true; }
 		catch { return false; }
 	}
 
 	protected refreshFilePropertyAction(name: string, button: HTMLButtonElement, entry: EditorFileProperty): void {
 		const editable = this.canEditFileProperty(entry);
 		this.syncPropertyActionState(button, !isEmptyFilePropertyValue(entry.value), !editable, !!entry.readOnlyReason);
-		button.toggleClass('is-automatic-property', entry.readOnlyReason === 'automatic');
-		bindPropertyIcon(button, () => entry.readOnlyReason === 'automatic' ? 'shield-alert'
-			: entry.field.type === 'checkbox' ? getCheckboxPropertyIcon(entry.value, this.resolveNativePropertyIcon(name, entry.field.type))
-				: this.resolveNativePropertyIcon(name, entry.field.type));
+		bindPropertyIcon(button, () => {
+			if (entry.field.type !== 'checkbox') return this.resolveNativePropertyIcon(name, entry.field.type);
+			return getSourcePropertyIcon(this.settings, name) || getCheckboxPropertyIcon(entry.value);
+		});
 	}
 
 	protected refreshFilePropertyValue(name: string): void {
@@ -2544,12 +2553,9 @@ export abstract class EditorPropertyFields {
 		surface.row.querySelector<HTMLElement>('.operon-editor-desktop-property-icon')?.toggleClass('has-value', populated);
 		const editable = this.canEditFileProperty(entry);
 		const reason = this.filePropertyUnavailable ? 'unavailable' : !editable ? entry.readOnlyReason ?? 'type-conflict' : undefined;
-		const automatic = reason === 'automatic';
-		surface.row.toggleClass('is-automatic-property', automatic);
-		surface.action.toggleClass('is-automatic-property', automatic);
 		const propertyIcon = () => this.resolveNativePropertyIcon(name, entry.field.type);
 		const icon = surface.row.querySelector<HTMLElement>('.operon-editor-desktop-property-icon');
-		if (icon) bindPropertyIcon(icon, () => automatic ? 'shield-alert' : propertyIcon());
+		if (icon) bindPropertyIcon(icon, propertyIcon);
 		if (reason) bindPropertyReadOnlyWarning(surface.action, name, reason, () => this.getThemeColor());
 		else this.bindEditorHoverTooltip(surface.action, { content: name, taskColor: () => this.getThemeColor() });
 		const labelName = label?.querySelector<HTMLElement>('.operon-editor-desktop-property-name') ?? null;

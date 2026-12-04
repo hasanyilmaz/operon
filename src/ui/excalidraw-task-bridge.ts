@@ -16,6 +16,8 @@ export interface ExcalidrawTaskState {
 }
 export interface ExcalidrawTaskAPI {
  refresh?(): void;
+ setViewport?(options: { target: ExcalidrawTaskElement; fit: 'none' }): void;
+ scrollToContent?(element: ExcalidrawTaskElement, options: { fitToContent: false }): void;
  getSceneElementsIncludingDeleted?(): readonly ExcalidrawTaskElement[];
  updateScene?(update: { appState?: { activeEmbeddable: null }; elements?: readonly ExcalidrawTaskElement[]; captureUpdate: 'NEVER' }): void;
  refreshAllArrows?(): void;
@@ -44,6 +46,9 @@ interface ExcalidrawTaskPlugin {
 export interface ExcalidrawTaskView {
  file: TFile | null; data: string; contentEl: HTMLElement; plugin: ExcalidrawTaskPlugin;
  _loaded: boolean; compatibilityMode?: boolean;
+ isLoaded?: boolean;
+ isClosingOrMigrating?(): boolean;
+ preventAutozoom?(): void;
  excalidrawAPI: ExcalidrawTaskAPI;
  forceSave(silent: boolean, waitIfBusy: boolean): Promise<void>;
  updateScene?(update: { elements: ExcalidrawTaskElement[]; captureUpdate: 'NEVER'; appState?: { activeEmbeddable: null } }): void;

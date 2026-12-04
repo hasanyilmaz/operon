@@ -1,7 +1,7 @@
 import type { KeyMapping } from '../types/settings';
 import { resolveInlinePropertyDefinition, type InlinePropertyDefinitions, type InlinePropertyType } from './inline-property-definitions';
-import { encodeVaultPropertyValue, type VaultPropertyValue } from './vault-property-codec';
-import { isEmptyFilePropertyValue, isSupportedRawYamlPropertyValue, isWritableRawYamlPropertyName } from './raw-yaml-property';
+import { decodeVaultPropertyValue, encodeVaultPropertyValue, getVaultPropertyDateError, normalizeSpaceDatetime, type VaultPropertyValue } from './vault-property-codec';
+import { hasUnsafePropertyNumber, isEmptyFilePropertyValue, isSupportedRawYamlPropertyValue, isWritableRawYamlPropertyName } from './raw-yaml-property';
 
 export function nativeEditorPropertyType(raw: string): InlinePropertyType | undefined {
  if (['multitext', 'aliases', 'tags', 'list'].includes(raw)) return 'list';
@@ -59,4 +59,51 @@ export function nativePropertyReadOnlyReason(
  const typeName = Object.keys(nativeTypes).find(alias => aliases.has(alias.toLowerCase()));
  if (!typeName) return 'type-conflict';
  return nativePropertyValueReadOnlyReason(value, nativeTypes[typeName]);
+}
+
+export function inferEditorPropertyType(value: unknown, inline = false): InlinePropertyType | undefined {
+ if (nativePropertyValueReadOnlyReason(value) || hasUnsafePropertyNumber(value)) return undefined;
+ if (Array.isArray(value)) return 'list';
+ if (isEmptyFilePropertyValue(value)) return undefined;
+ if (typeof value === 'boolean') return 'checkbox';
+ if (typeof value === 'number') return 'number';
+ if (typeof value !== 'string') return undefined;
+ if (!getVaultPropertyDateError(value, false)) return 'date';
+ if (!getVaultPropertyDateError(normalizeSpaceDatetime(value), true)) return 'datetime';
+ if (inline) {
+  if (value === 'true' || value === 'false') return 'checkbox';
+  if (!/^[+-]?0\d/u.test(value)) {
+   try { decodeVaultPropertyValue(value, 'number'); return 'number'; }
+   catch { /* Unmarked text is still a valid inline value. */ }
+  }
+ }
+ return 'text';
+}
+
+/** Editor-only interpretation. The shared index and Table keep their declared-type policy. */
+export function resolveEditorNativeProperty(
+ name: string, value: unknown, declarations: Readonly<Record<string, string>>,
+ mappings: readonly KeyMapping[], nativeTypes: Readonly<Record<string, InlinePropertyType>>,
+ definitions: InlinePropertyDefinitions | undefined, samples: Readonly<Record<string, string>>, inline = false,
+): { type: InlinePropertyType; reason?: NativePropertyReadOnlyReason } {
+ const identity = name.toLowerCase();
+ const mapping = mappings.find(item => [item.canonicalKey, item.visiblePropertyName].some(alias => alias.toLowerCase() === identity));
+ const aliases = new Set([identity, ...(mapping ? [mapping.canonicalKey.toLowerCase(), mapping.visiblePropertyName.toLowerCase()] : [])]);
+ const declared = Object.entries(nativeTypes).find(([alias]) => aliases.has(alias.toLowerCase()))?.[1];
+ const declaredValue = declared === 'datetime' && typeof value === 'string' ? normalizeSpaceDatetime(value) : value;
+ const reason = nativePropertyReadOnlyReason(name, inline ? undefined : declaredValue, declarations, mappings, nativeTypes);
+ const sample = Object.entries(samples).find(([alias]) => aliases.has(alias.toLowerCase()))?.[1];
+ const defined = definitions?.entries.find(entry => aliases.has(entry.sourceName.toLowerCase()))?.type;
+ const ownType = inferEditorPropertyType(value, inline);
+ // Raw inline text is also the storage format for typed lists. Prefer list evidence over the raw token.
+ const observed = inline && sample === 'list' ? 'list' : ownType;
+ const type = declared ?? mapping?.type ?? defined ?? observed ?? nativeEditorPropertyType(sample ?? '') ?? 'text';
+ if (hasUnsafePropertyNumber(value)) return { type, reason: 'unsupported' };
+ if (reason !== 'automatic') return { type, reason };
+ if (!mapping && !isWritableRawYamlPropertyName(name, mappings, 'case-insensitive')) return { type, reason: 'unavailable' };
+ if (!mapping && !defined && (inline || !observed) && (sample === 'type-conflict' || sample === 'unsupported')) return { type, reason: sample };
+ try { resolveInlinePropertyDefinition(name, type, mappings, definitions); }
+ catch { return { type, reason: 'type-conflict' }; }
+ const editorValue = type === 'datetime' && typeof value === 'string' ? normalizeSpaceDatetime(value) : value;
+ return { type, reason: inline ? undefined : nativePropertyValueReadOnlyReason(editorValue, type) };
 }

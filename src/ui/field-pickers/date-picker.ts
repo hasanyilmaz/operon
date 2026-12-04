@@ -3,7 +3,7 @@ import { t } from '../../core/i18n';
 import { getAppLocale } from '../../core/obsidian-app';
 import type { DateDisplayFormat } from '../../types/settings';
 import { createButton, createFloatingPanel, focusFloatingInput, resolvePickerApp } from './common';
-import { DayPickerWeekStart, normalizeOperonDateKey, OperonDayPickerController, renderOperonDayPicker } from './day-picker';
+import { type DayPickerWeekOptions, normalizeOperonDateKey, OperonDayPickerController, renderOperonDayPicker } from './day-picker';
 import { appendDatePickerCandidateRow, formatDatePickerInputDisplay } from './date-picker-row';
 import {
 	buildDatePickerCandidates,
@@ -16,10 +16,7 @@ import {
 
 import { automationDateLabel } from './automation-date-options';
 
-export interface ManualDatePickerOptions {
-	weekStart: DayPickerWeekStart;
-	showWeekNumbers: boolean;
-}
+export type ManualDatePickerOptions = DayPickerWeekOptions;
 
 interface DatePickerClassNames {
 	useBaseClasses?: boolean;
@@ -141,6 +138,7 @@ export function showDatePicker(anchor: HTMLElement | DOMRect, options: DatePicke
 			value: options.value,
 			weekStart: options.manualDatePicker.weekStart,
 			showWeekNumbers: options.manualDatePicker.showWeekNumbers,
+			weeklyNoteFormat: options.manualDatePicker.weeklyNoteFormat,
 			locale: getAppLocale(app),
 			clearLabel: strings.clear,
 			todayLabel: strings.today,

@@ -33,6 +33,7 @@ import { DEFAULT_SETTINGS, migrateSettings, type KeyMapping } from '../src/types
 import { buildOperonDataPackageFromSettings, isStructurallyCompleteOperonDataPackageV1 } from '../src/storage/operon-data-package';
 import { withSettingsFixture } from './test-support/settings-preservation-harness';
 import { prepareInlinePropertyUpgradeBackup } from '../src/storage/inline-property-upgrade';
+import { parseStoredDatetimeValue } from '../src/ui/field-pickers/datetime-time-grid';
 
 const samples: [InlinePropertyType, VaultPropertyValue][] = [
  ['text', ''], ['text', '3'], ['text', 'a; "x" \\ \\u000A {{end}} [[Link|x]]\nnext\r\nlast'],
@@ -886,6 +887,87 @@ test('Automatic warnings distinguish explicit type and alias conflicts from unsu
  assert.equal(nativePropertyReadOnlyReason('client','text',declarations,[mapped],{}),'type-conflict');
  assert.equal(nativePropertyReadOnlyReason('Value','text',{},[mapped,{...mapped,canonicalKey:'other'}],{}),'type-conflict');
 });
+test('Task Editor resolves Auto properties in both task formats while Table retains explicit declarations', async () => {
+ const f = nativeTableFixture();
+ for (const name of Object.keys(f.declarations)) delete f.declarations[name];
+ f.contents.set('F.md', f.contents.get('F.md')!.replace('Extra: keep', 'Extra: keep\nEmpty: []\nUnsafe: 9007199254740993'));
+ f.contents.set('H.md', f.contents.get('H.md')!.replace('{{Client:: inline}}', '{{Client:: inline}} {{Conflicting:: value}} {{Amount:: 0}} {{Done:: false}} {{Day:: 2026-12-01}} {{Meeting:: 2026-12-01T09:30}}'));
+ const index = getNativePropertyIndex(f.app);
+ index.configure(f.settings);
+ await index.ensure(f.tasks);
+ const samples = { Values: 'list', Conflicting: 'type-conflict' };
+ const yaml = index.getTask(f.tasks[0], samples);
+ const inline = index.getTask(f.tasks[1], samples);
+ assert.equal(yaml.available, true);
+ assert.equal(inline.available, true);
+ for (const [name, type, value] of [
+  ['client', 'text', 'inline'], ['values', 'list', [3, '3', 'Ali', 'Ali']], ['amount', 'number', 0],
+  ['done', 'checkbox', false], ['day', 'date', '2026-12-01'], ['meeting', 'datetime', '2026-12-01T09:30'],
+ ] as const) {
+  const field = inline.properties.get(name);
+  assert.ok(field);
+  assert.equal(field.type, type);
+  assert.deepEqual(field.value, value);
+  assert.equal(field.reason, undefined);
+ }
+ assert.equal(yaml.properties.get('empty')?.type, 'list');
+ assert.equal(yaml.properties.get('empty')?.reason, undefined);
+ assert.equal(yaml.properties.get('unsafe')?.reason, 'unsupported');
+ assert.equal(inline.properties.get('conflicting')?.reason, 'type-conflict');
+ assert.equal(index.getTask(f.tasks[1]).properties.get('values')?.reason, 'automatic');
+ assert.equal(f.writes(), 0);
+});
+test('Task Editor recognizes spaced datetimes in File and Inline Tasks without widening the default codec', async () => {
+ const f = nativeTableFixture();
+ const spaced = '2026-12-01 09:30';
+ const canonical = '2026-12-01T09:30';
+ f.declarations.DeclaredMeeting = 'datetime';
+ f.contents.set('F.md', f.contents.get('F.md')!.replace('Extra: keep', `Extra: keep\nAutoMeeting: ${spaced}\nDeclaredMeeting: ${spaced}\nCanonical: ${canonical}`));
+ f.contents.set('H.md', f.contents.get('H.md')!.replace('{{Client:: inline}}', `{{Client:: inline}} {{AutoMeeting:: ${spaced}}} {{DeclaredMeeting:: ${spaced}}} {{Canonical:: ${canonical}}}`));
+ const index = getNativePropertyIndex(f.app);
+ index.configure(f.settings);
+ await index.ensure(f.tasks);
+ for (const task of f.tasks.slice(0, 2)) {
+  const projected = index.getTask(task, {});
+  assert.equal(projected.available, true);
+  for (const name of ['automeeting', 'declaredmeeting', 'canonical']) {
+   const field = projected.properties.get(name);
+   assert.equal(field?.type, 'datetime');
+   assert.equal(field.reason, undefined);
+   assert.deepEqual(parseStoredDatetimeValue(String(field.value)), parseStoredDatetimeValue(canonical));
+  }
+  assert.ok(index.getTask(task).properties.get('declaredmeeting')?.reason);
+ }
+ assert.throws(() => decodeVaultPropertyValue(spaced, 'datetime'), /Invalid property date/);
+ assert.throws(() => encodeVaultPropertyValue(spaced, 'datetime'), /Invalid property date/);
+ assert.throws(() => decodeVaultPropertyValue('2026-02-31 09:30', 'datetime', true), /Invalid property date/);
+ assert.equal(f.writes(), 0);
+});
+
+test('a spaced Inline Task datetime can be edited through the guarded writer', async () => {
+ const f = writerFixture();
+ const boundFile = (f.writer as unknown as { app: App }).app.vault.getAbstractFileByPath('Notes.md') as TFile;
+ const disk = f.get();
+ const raw = '2026-12-01 09:30';
+ const next = '2026-12-02T10:45';
+ let native = disk.replace('Target {{operonId:: ABC1234}}', `Target {{operonId:: ABC1234}} {{Meeting:: ${raw}}}`);
+ const change: InlinePropertyChange = { sourceName: 'Meeting', type: 'datetime', allowSpaceDatetime: true,
+  expected: { present: true, rawValue: raw }, mutation: { kind: 'set', value: next } };
+ await f.writer.withMarkdownSource({ file: boundFile, read: async () => native, write: async (expected, updated) => {
+  assert.equal(native, expected);
+  native = updated;
+  return updated;
+ } }, async () => {
+  assert.equal(await f.writer.taskFieldsMatchCurrentSource('ABC1234', {}, undefined, [change], 'before'), true);
+  assert.throws(() => patchInlineProperties(native, boundFile.path, 'ABC1234', [{ ...change, allowSpaceDatetime: undefined }], []), /Invalid property date/);
+  assert.equal(await f.writer.writeTaskFields('ABC1234', {}, { inlinePropertyDraft: [change] }), true);
+  assert.equal(await f.writer.taskFieldsMatchCurrentSource('ABC1234', {}, undefined, [change]), true);
+ });
+ assert.ok(native.includes(`{{Meeting:: ${next}}}`));
+ assert.ok(native.includes('{{Values:: untouched}}'));
+ assert.equal(f.get(), disk);
+});
+
 test('Automatic table warnings cover empty and populated file and inline cells, preserving source isolation',async()=>{
  const f=nativeTableFixture();delete f.declarations.Client;delete f.declarations.Values;delete f.declarations.Amount;delete f.declarations.Done;
  const base={...f.base,fields:['Client','Values','Amount','Done'].map(name=>({key:encodeTableFilePropertyColumnKey(name)!,propertyName:name,label:name,group:'fileProperty' as const,type:'text' as const,sourceType:'text' as const,icon:'text',readonly:false,aliases:[],sourceFileCount:1}))};

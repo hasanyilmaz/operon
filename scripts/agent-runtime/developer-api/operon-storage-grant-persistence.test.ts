@@ -210,6 +210,9 @@ function stripTaskCardDefaults(data: OperonDataPackageV1, verify = false): void 
  const statusDock = data.ui.contextualMenu.contextualMenuSurfaceActionMatrix?.statusDock;
  if (verify && statusDock !== undefined) assert.deepEqual(statusDock, DEFAULT_SETTINGS.contextualMenuSurfaceActionMatrix.statusDock);
  delete data.ui.contextualMenu.contextualMenuSurfaceActionMatrix?.statusDock;
+ const miniCalendar = data.ui.contextualMenu.contextualMenuSurfaceActionMatrix?.sidebarMiniCalendar;
+ if (verify && miniCalendar !== undefined) assert.deepEqual(miniCalendar, DEFAULT_SETTINGS.contextualMenuSurfaceActionMatrix.sidebarMiniCalendar);
+ delete data.ui.contextualMenu.contextualMenuSurfaceActionMatrix?.sidebarMiniCalendar;
  const excalidraw = data.ui.contextualMenu.contextualMenuSurfaceActionMatrix?.excalidrawTask;
  if (verify && excalidraw !== undefined) assert.deepEqual(excalidraw, DEFAULT_SETTINGS.contextualMenuSurfaceActionMatrix.excalidrawTask);
  delete data.ui.contextualMenu.contextualMenuSurfaceActionMatrix?.excalidrawTask;

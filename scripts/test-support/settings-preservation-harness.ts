@@ -129,6 +129,13 @@ export function assertPersonalSettingsPreserved(actual: OperonDataPackageV1, exp
 			}
 		}
 	}
+ // The Mini Calendar gets its own contextual menu during a normal settings save.
+ const oldMenu = expected.ui.contextualMenu.contextualMenuSurfaceActionMatrix;
+ const currentMenu = actual.ui.contextualMenu.contextualMenuSurfaceActionMatrix;
+ if (!Object.prototype.hasOwnProperty.call(oldMenu, 'sidebarMiniCalendar') && Object.prototype.hasOwnProperty.call(currentMenu, 'sidebarMiniCalendar')) {
+  assert.deepEqual(currentMenu.sidebarMiniCalendar, DEFAULT_SETTINGS.contextualMenuSurfaceActionMatrix.sidebarMiniCalendar);
+  Reflect.deleteProperty(currentMenu, 'sidebarMiniCalendar');
+ }
 	const slices = (value: OperonDataPackageV1): Record<string, unknown> => ({
 		schemaVersion: value.schemaVersion,
 		settings: withoutNewFields(value.settings, ['releaseNotesLastShownVersion', 'canvasPropertyPoolWidth', 'canvasPropertyPoolRows', 'canvasTaskCardWidth', 'excalidrawTaskCardWidth']),

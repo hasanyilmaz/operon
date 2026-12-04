@@ -257,7 +257,7 @@ test('week number operands block saving until an integer in range is selected', 
  }
 });
 test('fixed filter dates and automation values use the standard picker and retain its canonical selection', () => {
- const settings = { ...h.DEFAULT_SETTINGS, calendarWeekStart: 1, calendarSidebarShowWeekNumbers: true };
+ const settings = { ...h.DEFAULT_SETTINGS, calendarWeekStart: 'saturday', calendarSidebarShowWeekNumbers: true, weeklyNoteFormat: 'gggg-[W]ww' };
  const opened = [];
  const pick = (_el, options) => opened.push(options);
  const openFilterDate = compile('openDateConditionPopover', { showDatePicker: pick, normalizeFilterDateInput: v => v || null }, 'FilterConditionEditor');
@@ -297,7 +297,7 @@ test('fixed filter dates and automation values use the standard picker and retai
   assert.equal(options.fieldKey, draft.field);
   assert.equal(options.value, today);
   assert.equal(options.dateDisplayFormat, settings.dateDisplayFormat);
-  assert.deepEqual(options.manualDatePicker, {weekStart:1, showWeekNumbers:true});
+  assert.deepEqual(options.manualDatePicker, {weekStart:'saturday', showWeekNumbers:true, weeklyNoteFormat:'gggg-[W]ww'});
   options.onClose(); assert.equal(changes, 0);
   input.fire('click'); opened.at(-1).onSelect(tomorrow); opened.at(-1).onClose();
   assert.equal(draft.value, tomorrow); assert.equal(changes, 1);

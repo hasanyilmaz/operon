@@ -13,7 +13,7 @@ export interface FileTaskPropertyChange {
  remove?: boolean;
  /** Editor-only presence intent for a verified mapped property. */
  mappedKey?: string;
- /** Preserve source formatting for the editor's explicit empty-property removal. */
+ /** Preserve source formatting for native edits and explicit empty-property removal. */
  preserveSource?: boolean;
  propertyName: string;
  nativeType?: InlinePropertyType;
@@ -55,7 +55,7 @@ export function canApplyFileTaskPropertyChanges(frontmatter: Record<string, unkn
   seen.add(change.propertyName.toLowerCase());
   if (Object.keys(frontmatter).some(name => name !== change.propertyName && name.toLowerCase() === change.propertyName.toLowerCase())) return false;
   if (!isSupportedRawYamlPropertyValue(change.value)) return false;
-  if (change.preserveSource && (!change.remove || !isEmptyFilePropertyValue(change.value))) return false;
+  if (change.preserveSource && (change.remove ? !isEmptyFilePropertyValue(change.value) : !change.nativeType)) return false;
   if (change.mappedKey) {
    const property = editorMappedProperties(frontmatter, mappings, {}, definitions)[change.mappedKey];
    if (!property || property.name !== change.propertyName || !change.expected.present || !isEmptyFilePropertyValue(change.value)) return false;
