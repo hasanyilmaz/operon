@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Validation
+
+## [4.10.0] - 2026-12-04
+
 ### New
 
 - The sidebar Mini Calendar’s **Compact mode** shows one week and its open tasks, ordered by their earliest scheduled or due date. Hover over a day or week number to update the header, task list, and Info bar. The selection stays active after the pointer leaves the grid. On touch screens, tap once to select and again to open the note. Use the arrows to browse weeks or **Go to today** to select today’s date. Compact mode is off by default. Toggle it in the header or Mini Calendar settings. Operon remembers the mode and keeps the header and Info bar in place when switching. Choose task row actions under **Action Visibility by Surface → Calendar → Sidebar Mini Calendar**.
