@@ -13,6 +13,14 @@ const RELEASE_NOTE_LIMIT = 5;
 
 export const OPERON_RELEASE_NOTES: OperonReleaseNote[] = [
 	{
+		version: "4.10.0",
+		date: "2026-12-04",
+		title: "Operon 4.10.0 — Mini Calendar Compact Mode",
+		showOnUpdate: true,
+		bannerUrl: "operon-4-10-0-minicalendar-compact.png",
+		body: "See a week of open tasks in the sidebar, check what’s due or finished, and jump from a task straight to its card in an Excalidraw drawing.\n\n### Mini Calendar, one week at a time\n\n- **Turn on Compact mode** from the Mini Calendar header or settings. It shows one week above its open tasks, ordered by their earliest scheduled or due date.\n- **Hover over a day or week number** to see its tasks. The selection stays in place when you move down to the list. On touch screens, tap once to select and tap again to open the note.\n- Use the arrows to browse weeks or **Go to today** to return to today’s tasks. The full view has a cleaner grid and highlights the current week in **Continuous weeks**.\n\n### Task activity and note shortcuts\n\n- **Colored dots** mark days and weeks with overdue, late, today’s, or planned tasks. The optional **Info bar** shows totals for the selected day or week, including finished tasks. **Late** flags open timed tasks whose start time has already passed today.\n- Choose separate **Daily click behavior** and **Weekly click behavior** settings. Both offer **Source File (New Tab)** to open the note directly in Obsidian.\n- Choose **Saturday** under **Core → General → Language & Formats → Week start**. Calendars, date pickers, weekly filters, Gantt, and Weekly Notes follow the Saturday–Friday week.\n\n### Task editing and source navigation\n\n- **Task Editor** and **Property Editor** use the matching controls for supported **Auto** properties, including lists, checkboxes, and dates. **Additional → Add Property** leaves out fields already available in another active section.\n- **Open Source** opens an inline task’s Excalidraw drawing in a new tab. When exactly one Operon task card matches, the drawing centers on it at the existing zoom.\n\n### Fixes\n\n- Both editors recognize space-separated date and time values used by **Obsidian 1.16**.\n- Fixed Task Editor freezing with **Style Manager** enabled. ([#335](https://github.com/hasanyilmaz/operon/issues/335))\n- `plan apply` confirms File Task creation on the first attempt when the template uses `datetimeCreated: {{datetime}}`. ([#337](https://github.com/hasanyilmaz/operon/issues/337))\n\n### Updated Docs\n\n- [[DOCS-155 Mini Calendar|Mini Calendar]]\n- [[DOCS-137 Daily and Weekly Notes|Daily and Weekly Notes]]\n- [[DOCS-021 Task Editor|Task Editor]]\n- [[DOCS-154 Property Editor|Property Editor]]\n- [[DOCS-147 Excalidraw Task Cards|Excalidraw Task Cards]]\n- And 13 more updated docs.",
+	},
+	{
 		version: "4.9.0",
 		date: "2026-11-26",
 		title: "Operon 4.9.0 — Automations and URI Finder",
