@@ -2,14 +2,14 @@
 Notes: Manage additional File and Inline Task properties, their declared types, supported surfaces, and safe editing
 Icon: scan-search
 Color: "#ca8a04"
-Updated: 2026-10-29T18:42:56+01:00
+Updated: 2026-12-03T23:18:26+03:00
 ---
 
 # Vault Properties
 
 Vault Properties let you work with additional data on a task without first defining a Custom Key. A File Task stores them in frontmatter; an Inline Task stores them on its task line. Examples include a book's `Author`, a project's `Budget`, or a `Reviewed` checkbox.
 
-They participate in the same persistent task index as built-in and custom fields. Task Editor, supported template fields in Task Creator, and main and embedded Tables can use them. Their names, types, and editing rules still matter: shared indexing does not give every property every built-in task behavior.
+They participate in the same persistent task index as built-in and custom fields. Task Editor, supported template fields in Task Creator, and main and embedded Tables can use them. Property Editor brings the same editor controls to regular Markdown notes. Their names, types, and editing rules still matter: shared indexing does not give every property every built-in task behavior.
 
 See [[DOCS-018 Task properties|Task properties]] for the comparison with canonical keys, Custom Keys, and Key Mapping.
 
@@ -27,19 +27,19 @@ Displaying an Operon Table column leaves task properties as they are. Column dis
 
 ## Types and read-only states
 
-Native editing supports **Text, List, Number, Checkbox, Date, and Date & time**. Assign the property type in Obsidian's Properties controls. Obsidian's `Multitext` declaration corresponds to List. Operon also preserves the interpretation needed to read existing inline values safely.
+Native editing supports **Text, List, Number, Checkbox, Date, and Date & time**. You can assign a property type in Obsidian's Properties controls. Obsidian's `Multitext` declaration corresponds to List. Operon also preserves the interpretation needed to read existing inline values safely.
 
-Configured **Custom Keys** are an exception to manual type assignment: Operon fills missing Obsidian declarations when a new key is saved and for existing keys at startup. Separately assigned, incompatible Obsidian types are preserved. Recreating a deleted custom key with a different type can replace its retained type after the [[DOCS-040 Custom keys#Reusing a deleted name|reuse checks]] pass. Ordinary Vault Properties still need a declared type, and all values must remain compatible with it.
+For **Custom Keys**, Operon fills missing Obsidian type declarations when a new key is saved and for existing keys at startup. Separately assigned, incompatible Obsidian types are preserved. Recreating a deleted custom key with a different type can replace its retained type after the [[DOCS-040 Custom keys#Reusing a deleted name|reuse checks]] pass.
 
 | State | What it means |
 |---|---|
 | Supported declared type and compatible value | The supported native control can edit it |
-| Automatic or no declared type | No verified native editing type; the property remains read-only |
+| Auto or no declared type | Task Editor and Property Editor can use a supported type determined from the mapping or the values. Table cells for undeclared Vault Properties remain read-only until a supported type is declared. |
 | Conflicting aliases or types | Operon cannot safely choose one interpretation |
 | Unsupported or incompatible value | Operon preserves the source instead of coercing it into another value |
 | Source not ready or no longer current | Editing waits for a valid source or requires a refreshed view |
 
-Automatic properties can remain visible in Task Editor with a red shield and an explanation. Read-only warnings also apply to empty Table cells. A display or filter type inferred from a value is not permission to write that value through the native editor.
+In Task Editor and Property Editor, an editable Auto property uses its usual property icon and the control that matches its type. For example, a compatible list value opens the List picker. Table read-only warnings also apply to empty cells.
 
 Nested objects and unsupported list members do not become editable merely because the property is indexed. Correct the type or source value deliberately rather than expecting Operon to discard the unsupported part.
 
@@ -47,7 +47,7 @@ Nested objects and unsupported list members do not become editable merely becaus
 
 | Surface | Support |
 |---|---|
-| Task Editor desktop layout | Additional combines custom and Vault Properties. Existing empty properties can appear as header shortcuts. Supported values can be edited; protected values explain their read-only state. |
+| Task Editor and Property Editor desktop-style layout | Additional combines custom and Vault Properties. Existing empty properties can appear as header shortcuts. Supported Auto values can be edited, and protected values explain their read-only state. |
 | Task Creator | Supported template properties, including empty fields, are prepared before creating either a File or Inline Task. User edits are retained through template changes. Unsupported fields follow the creation mode's restrictions. |
 | Main and embedded Tables | File and Inline property values can be displayed and edited through supported cells, with Table search, sorting, grouping, and summaries appropriate to the type. |
 | Other filter surfaces | Existing File Task frontmatter conditions remain available in filters used by Filter View, Calendar, Kanban, and their supported previews and embeds. Do not assume native Inline Table support extends the same property to every Filter View, Calendar, or Kanban query. |
@@ -60,11 +60,13 @@ The desktop Task Editor layout also runs on phones when selected. The separate e
 
 Additional and Creator's property selection include eligible active custom keys even if no note uses them yet, along with supported normal properties used in the vault. Properties on the current task, supplied by a template, or already in a draft remain available. A leftover type declaration alone does not make a deleted, unused field reappear. Type checks and surface visibility preferences still apply.
 
+In Task Editor and Property Editor, use the existing control for a field that is already available in another active section. **Additional → Add Property** omits that field, even when it has no value yet.
+
 This does not narrow Table's column catalogs to the same list. A declared property can still be offered as a Table column without being automatically offered as an unused field in Creator or Additional.
 
 ### Field icons
 
-If a native property matches an active Custom Key by canonical or visible name, Creator, Task Editor, and native Table controls use its configured icon. Without a configured custom icon, normal property-type icons remain the fallback. A read-only warning remains visible when applicable, and Checkbox value indicators follow the rules below.
+If a native property matches an active Custom Key by canonical or visible name, Creator, Task Editor, Property Editor, and native Table controls use its configured icon. In Task Editor and Property Editor, the assigned property icon is used in search results, rows, and header shortcuts. The property type provides a fallback icon, with value-specific defaults for Checkbox header shortcuts.
 
 ## Editing and removing values
 
@@ -85,7 +87,7 @@ For native inline syntax and quoted list members, see [[DOCS-012 Inline task syn
 
 ## Checkbox icons
 
-The default property-type icon is a **dashed square**. A configured type icon is retained. Value controls show a **checked box for true** and an **empty box for false**. A missing value is not false. Table headers describe the property type rather than the boolean value of any one row.
+For a native Checkbox header shortcut in Task Editor or Property Editor, an assigned icon takes priority. The default follows the value with a **checked box for true**, an **empty box for false**, and a **dashed box for an unset value**. Table column headers show the property type icon. Table value controls can show the checked or unchecked value.
 
 This also applies to existing supported Checkbox value displays; it does not register Checkbox as a new general Custom Key picker or chip surface.
 
@@ -101,11 +103,11 @@ Use a Custom Key when you want its configured field identity and supported surfa
 
 ## FAQ
 
-**Do I need to create a Custom Key first?** No. A supported property declaration and compatible source value are sufficient for native editing on the supported surfaces.
+**Do I need to create a Custom Key first?** A compatible Vault Property can be edited directly. Task Editor and Property Editor can determine a supported type for Auto fields. For Table editing, declare a compatible property type in Obsidian.
 
 **Can an Inline Task have Vault Properties?** Yes. They belong to its inline fields, independently of the containing note's frontmatter.
 
-**Why is my property read-only?** Check for Automatic, a type conflict, an unsupported value, or an unavailable source. The control explains the applicable reason.
+**Why is my property read-only?** Check for an undeclared type in Table, a type conflict, an unsupported value, or an unavailable source. The control explains the applicable reason.
 
 **Does indexing it make it available everywhere?** No. Table, Editor, Creator, chips, and filter surfaces have distinct support. Use the surface table above.
 

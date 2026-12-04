@@ -2,7 +2,7 @@
 Notes: General phone-first behavior, the quick-create button, the mobile Task Editor toolbar, and touch menus
 Icon: smartphone
 Color: "#ca8a04"
-Updated: 2026-11-18T16:29:19+03:00
+Updated: 2026-12-03T23:15:51+03:00
 ---
 
 # Mobile General
@@ -61,7 +61,7 @@ Operon's [[DOCS-042 Contextual menu actions|contextual menu]] opens differently 
 
 ## Mobile-specific surfaces
 
-**Mini Calendar** supports touch scrolling. Tap a day or week number to open its note in the normal Obsidian file view. See [[DOCS-155 Mini Calendar|Mini Calendar]].
+**Mini Calendar** supports touch scrolling. Tap a day or week number to open its note in the full layout. In **Compact mode**, tap to select the day or week and view its tasks, then tap the same cell again to open the note. **Source File (New Tab)** uses a new Obsidian tab. See [[DOCS-155 Mini Calendar|Mini Calendar]] for the daily and weekly opening choices.
 
 Two views change enough on a phone to have their own pages:
 

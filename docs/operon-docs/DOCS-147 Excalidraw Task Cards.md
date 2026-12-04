@@ -2,7 +2,7 @@
 Notes: Plan work in Excalidraw with live task cards, task creation, and editable relationships
 Icon: excalidraw-icon
 Color: "#0284c7"
-Updated: 2026-10-26T12:26:55+01:00
+Updated: 2026-12-03T23:21:21+03:00
 ---
 
 # Excalidraw Task Cards
@@ -72,7 +72,11 @@ Drawing the arrow alone does not write a task relationship. The new task's paren
 
 ## Work with a task card
 
-Select a card to show the Operon shortcuts below it: timer, pinning, Task Editor, and **Open Source**. On desktop, Open Source previews the current task source in the [[DOCS-151 Lightbox|lightbox]]; Cmd-click on macOS or Ctrl-click on Windows/Linux opens a focused Obsidian tab instead. These shortcuts follow the same tasks and settings used in Canvas.
+Select a card to show its timer, pinning, Task Editor, and **Open Source** shortcuts.
+
+**Open Source** follows where the task is stored. For an Inline Task stored in an Excalidraw drawing, it opens the drawing in a new Obsidian tab. When the drawing contains exactly one matching Operon card and Excalidraw can move the view, Operon centers that card at the current zoom. If there are no matching cards or several, the drawing still opens at its normal position.
+
+This applies wherever Operon offers **Open Source**, including the task's contextual menu on other surfaces. A card that represents a task stored in a regular Markdown note opens that note in the desktop [[DOCS-151 Lightbox#Open a task source|Lightbox]]. Cmd-click on macOS or Ctrl-click on Windows/Linux opens the Markdown source in a focused tab.
 
 Activate the embedded card to interact with its content. Clicking an empty area of an active card opens [[DOCS-021 Task Editor|Task Editor]]. The description, task icon, chips, and other controls keep their own actions. Hover over the task icon for its contextual menu.
 

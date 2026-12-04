@@ -2,7 +2,7 @@
 Notes: Configure and use Daily and Weekly Notes as safe task destinations and optional Operon containers
 Icon: calendar-range
 Color: "#059669"
-Updated: 2026-11-25T15:54:08+03:00
+Updated: 2026-12-03T23:15:51+03:00
 ---
 
 # Daily and Weekly Notes
@@ -41,9 +41,11 @@ Daily Notes therefore have two supported configuration sources:
 
 Turn on **Manage weekly notes with Operon** to make Weekly Notes available as a routed destination. Weekly Notes use their own format, template, and folder and do not depend on Core Daily Notes.
 
-**Week start** determines which dates share a Weekly Note in Task Creator, Mini Calendar, and the **Create weekly note** command. With **Sunday** selected, November 22–28, 2026 is one week. With the `GGGG-[W]WW` format, both Sunday the 22nd and Monday the 23rd open `2026-W48.md`. The week number comes from the Monday in that row, including at the turn of the year.
+**Week start** determines which dates share a Weekly Note in Task Creator, Mini Calendar, and the **Create weekly note** command. Choose **Monday**, **Sunday**, or **Saturday** under **Settings → Operon → Core → General → Language & Formats → Week start**.
 
-With a date format such as `YYYY-MM-DD`, the same week opens `2026-11-22.md`. If only the former Monday note (`2026-11-23.md`) exists, Operon reuses it. If both notes exist, Operon opens the Sunday note.
+With **Saturday** selected, January 2–8, 2027 is one week. The `GGGG-[W]WW` format uses Monday, January 4, to determine the week number, so the entire row opens `2027-W01.md`.
+
+With a date-based format such as `YYYY-MM-DD`, the preferred filename uses the configured first day. The same row opens `2027-01-02.md`. If only the earlier Monday-based filename `2027-01-04.md` exists, Operon reuses it. If both files exist, Operon opens `2027-01-02.md`.
 
 ## Create a periodic note from the command palette
 
@@ -58,7 +60,7 @@ Run **Operon: Open mini calendar**, then select a **day** for its Daily Note or 
 - **Daily Notes** use Operon's settings when **Manage daily notes with Operon** is on. Otherwise, Mini Calendar can use the enabled Obsidian **Daily Notes** core plugin. The palette's **Create daily note** command requires Operon management.
 - **Weekly Notes** require **Manage weekly notes with Operon**. Selecting the week number opens the note for that row, using the configured first day of the week.
 
-The Mini Calendar's desktop **Click behavior** determines what opens in Lightbox. On mobile the note opens in the normal Obsidian file view. See [[DOCS-155 Mini Calendar|Mini Calendar]] for the opening choices.
+Use **Daily click behavior** and **Weekly click behavior** under **Settings → Operon → Views → Calendar → Mini Calendar** to choose how each kind of note opens. **Source File (New Tab)** opens a new Obsidian tab on desktop and mobile. The other choices use Lightbox on desktop and the normal Obsidian file view on mobile. See [[DOCS-155 Mini Calendar#Choose what opens|Mini Calendar opening choices]].
 
 ## Formats, folders, and templates
 
