@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed automation rule counters that sometimes stayed on **Could not calculate** after task indexing finished.
+
 ### Validation
+
+- Local plugin validation passed, including **304/304** automation tests.
 
 ## [4.10.0] - 2026-12-04
 
