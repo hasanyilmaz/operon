@@ -24,8 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Local plugin checks passed, including **304/304** automation tests, **50/50** Reading View refresh tests, and the File Task recurrence checks.
-- Passed **225/225** Status Dock and settings reload tests.
+- Passed **5,326/5,326** local regression tests.
 
 ## [4.10.0] - 2026-12-04
 
