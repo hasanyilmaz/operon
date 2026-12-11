@@ -2,7 +2,7 @@
 Notes: The compact field badges on tasks, their per-surface order and visibility, and how each behaves on click and hover
 Icon: tags
 Color: "#ca8a04"
-Updated: 2026-12-03T23:21:21+03:00
+Updated: 2026-12-11T15:24:54+01:00
 ---
 
 # Task chips: display and behavior
@@ -181,7 +181,7 @@ Reminders differ from every other field here in two ways.
 
 **One chip per reminder, not per field.** A task with two fixed reminders and a rule shows three chips, each carrying its own value, rather than one chip holding a list. Clicking a chip reopens that reminder's own picker so you can change or remove it. A fixed reminder shows just the time when it falls today and the date with the time otherwise; a rule shows itself in words, as **1d before Due date**.
 
-**They are hidden by default on every surface.** Most tasks carry no reminders, so the chips stay off until you ask for them, on each surface separately like any other chip. Turning them off is purely visual: the reminders stay on the task and keep firing regardless.
+**Defaults depend on the surface.** In a fresh setup, compact **Inline Task** and **Filter View** rows show chips when the task has a reminder. **Kanban**, **Task Finder**, and **Task Wikilink Overlay** start with these chips hidden. You can change visibility for each surface. Hiding a chip leaves the reminder scheduled.
 
 A chip also carries the reminder's state, which is how you spot one that will not fire:
 
@@ -222,7 +222,7 @@ Custom fields retain their type-appropriate editing controls. On interactive des
 
 **Do I need the Maps plugin for locations?** No. The location chip and its popover work from coordinates or a place note on their own. The Maps plugin only adds the rendered map.
 
-**Why do I not see reminder chips?** They are hidden by default on every surface. Turn them on for the surfaces you want under **Settings → Operon → Interface → Task Chips**.
+**Why do I not see reminder chips?** Check that the task has a reminder and that reminder chips are enabled for that surface under **Settings → Operon → Interface → Task Chips**.
 
 **A reminder chip says "Unresolved". What is wrong?** It is a rule whose reference date is missing, so there is nothing to count back from. Set that date and it resolves again. See [[DOCS-117 Reminder rules|Reminder rules]].
 
