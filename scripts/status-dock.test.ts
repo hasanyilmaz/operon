@@ -11,7 +11,7 @@ import type { TrackerSession } from '../src/types/tracker';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_SETTINGS, migrateSettings, resolveStatusDockAlignment, resolveStatusDockMode, resolveStatusDockClickAction } from '../src/types/settings';
+import { DEFAULT_SETTINGS, migrateSettings, resolveStatusDockAlignment, resolveStatusDockMode, resolveStatusDockClickAction, type StatusDockPosition } from '../src/types/settings';
 import { buildOperonDataPackageFromSettings, composeOperonSettingsFromDataPackage, mergeOperonDataPackage } from '../src/storage/operon-data-package';
 import { assertSettingsBackupCompatibilityRegistryExhaustive } from '../src/core/settings-backup-compatibility';
 import { buildOperonSettingsBackupSelectedPatchV1 } from '../src/core/settings-backup-apply';
@@ -44,10 +44,10 @@ function snapshot(): StatusDockSnapshot {
 		upcoming: { task: task('next', '2026-10-24T12:34:57'), countdown: '02:34:57', due: false },
 		alert: { state: 'conflict', count: 2 }, actionPending: false };
 }
-function widget() {
+function widget(initialPosition: StatusDockPosition | null = null) {
 	const f = statusDockDocument(); const calls: string[] = [];
 	const dock = new StatusDockWidget(f.doc, { openTracker: () => { calls.push('source-or-finder'); }, toggleTimer: () => { calls.push('timer'); }, toggleTimerMode: () => { calls.push('mode'); },
-		startTask: (id: string) => { calls.push(`start:${id}`); }, findTask: () => { calls.push('finder'); }, toggleBreak: () => { calls.push('coffee'); }, createTask: () => { calls.push('create'); }, openCurrentTask: (id: string) => { calls.push(`current:${id}`); }, openNextUpcoming: () => { calls.push('next'); }, openUpcoming: () => { calls.push('upcoming'); }, openConflicts: () => { calls.push('conflicts'); } }, error => { throw error; }, flowTimeControls);
+		startTask: (id: string) => { calls.push(`start:${id}`); }, findTask: () => { calls.push('finder'); }, toggleBreak: () => { calls.push('coffee'); }, createTask: () => { calls.push('create'); }, openCurrentTask: (id: string) => { calls.push(`current:${id}`); }, openNextUpcoming: () => { calls.push('next'); }, openUpcoming: () => { calls.push('upcoming'); }, openConflicts: () => { calls.push('conflicts'); } }, error => { throw error; }, flowTimeControls, initialPosition);
 	f.doc.body.appendChild(dock.slot); const state = snapshot(); dock.setWidth(900); dock.update(state);
 	return { ...f, dock, state, calls, find: (cls: string): any => dock.root.querySelector(`.${cls}`) };
 }
@@ -369,6 +369,56 @@ test('stale concurrent saves cannot overwrite a newer preference', async () => {
 	} finally { await fixture.dispose(); }
 });
 
+test('Status Dock position persists across storage restarts and clears without touching other preferences', async () => {
+	const fixture = new SettingsPreservationHarness();
+	try {
+		const storage = fixture.createStorage();
+		await storage.initialize();
+		assert.equal(storage.getSettings().statusDockPosition, null);
+		await storage.saveStatusDockPreference('statusDockClickAction', 'editor');
+		const before = JSON.parse(await fixture.adapter.read(fixture.canonicalPath));
+		const position = { x: 362.5, y: 180 };
+		await Promise.all([
+			storage.saveStatusDockPosition({ x: 100, y: 250 }),
+			storage.saveStatusDockPosition(position),
+		]);
+		const saves = fixture.canonicalAttempts;
+		await storage.saveStatusDockPosition(position);
+		assert.equal(fixture.canonicalAttempts, saves);
+		assert.deepEqual(JSON.parse(await fixture.adapter.read(fixture.canonicalPath)), {
+			...before, ui: { ...before.ui, statusDock: { clickAction: 'editor', position } },
+		});
+		await storage.saveSettings();
+		const raw = await fixture.adapter.read(fixture.canonicalPath);
+		const reopened = new SettingsPreservationHarness({ initialRaw: raw });
+		try {
+			const fresh = reopened.createStorage();
+			await fresh.initialize();
+			assert.deepEqual(fresh.getSettings().statusDockPosition, position);
+			assert.equal(await reopened.adapter.read(reopened.canonicalPath), raw);
+			const portable = buildOperonSettingsBackupSelectedPatchV1({ selectedGroups: ['general'], candidateSettings: fresh.getSettings() });
+			assert.equal(Object.prototype.hasOwnProperty.call(portable, 'statusDockPosition'), false);
+
+			reopened.writeFault = 'throw-before';
+			await assert.rejects(fresh.saveStatusDockPosition(null));
+			assert.deepEqual(fresh.getSettings().statusDockPosition, position);
+			assert.equal(await reopened.adapter.read(reopened.canonicalPath), raw);
+			reopened.writeFault = 'none';
+			await fresh.saveStatusDockPosition(null);
+			assert.equal(fresh.getSettings().statusDockPosition, null);
+			assert.deepEqual(JSON.parse(await reopened.adapter.read(reopened.canonicalPath)).ui.statusDock, { clickAction: 'editor' });
+		} finally { await reopened.dispose(); }
+	} finally { await fixture.dispose(); }
+});
+
+test('missing or malformed dock coordinates use the default without adding a stored position', () => {
+	for (const position of [undefined, { x: 10 }, { x: '10', y: 20 }, { x: 10, y: Infinity }]) {
+		const settings = migrateSettings({ statusDockPosition: position });
+		assert.equal(settings.statusDockPosition, null);
+		assert.equal(buildOperonDataPackageFromSettings(settings).ui.statusDock, undefined);
+	}
+});
+
 test('countdowns retain null and display precision with consistent human units', () => {
 	assert.equal(humanizeUpcomingCountdown('02:34:57', true), '2h 34m 57s');
 	assert.equal(humanizeUpcomingCountdown('02:34', false), '2h 34m');
@@ -485,16 +535,26 @@ test('each window retains one dock across tab changes, lightboxes, moves and win
 		getMostRecentLeaf: (owner: WorkspaceContainer) => recent.get(owner) ?? null,
 		on: (name: string, callback: (...args: unknown[]) => void) => { events.set(name, callback); return { dispose: () => events.delete(name) }; },
 		onLayoutReady: (callback: () => void) => callback() };
-	const app = { workspace } as unknown as App; const settings = { ...DEFAULT_SETTINGS, statusDockMode: 'detailed' as const, upcomingShowStatusBar: false }; let starts = 0;
+	const app = { workspace } as unknown as App;
+	const settings = { ...DEFAULT_SETTINGS, statusDockPosition: { x: 400, y: 80 }, statusDockMode: 'detailed' as const, upcomingShowStatusBar: false };
+	const savedPositions: (StatusDockPosition | null)[] = [];
+	let starts = 0;
 	const dock = new OperonStatusDock(app, { flowTimeControls, toggleTaskTimer: async () => true, indexer: { getTask: () => null, getAllTasks: () => [], getGeneration: () => 1 } as never,
 		timeTracker: { getActiveState: () => null, getTransitionState: () => null, subscribe: () => () => {}, startUnassigned: async () => { starts++; return true; } } as never,
 		breakController: { getSnapshot: () => ({ pendingTaskId: null, breakState: null, actionPending: false }), getElapsedSeconds: () => 0, subscribe: () => () => {} } as never,
-		getSettings: () => settings, startTimerForTask: async () => false, openTask: async () => {}, openTaskSource: async () => {}, createTrackerTask: async () => null, pickTrackerTask: async () => null, openConflicts: () => {} });
+		getSettings: () => settings, savePosition: position => savedPositions.push(position),
+		startTimerForTask: async () => false, openTask: async () => {}, openTaskSource: async () => {}, createTrackerTask: async () => null, pickTrackerTask: async () => null, openConflicts: () => {} });
 	(dock as unknown as { registerEvent(ref: { dispose: () => void }): void }).registerEvent = ref => dock.register(ref.dispose);
 	dock.onload();
 	assert.equal(main.doc.body.querySelectorAll('.operon-status-dock').length, 1);
 	assert.equal(popout.doc.body.querySelectorAll('.operon-status-dock').length, 1);
 	const original = main.doc.body.querySelector('.operon-status-dock');
+	assert.match(original.style.transform, /^translate\(-50px,/u);
+	assert.match(popout.doc.body.querySelector('.operon-status-dock').style.transform, /^translate\(128px,/u);
+	assert.deepEqual(savedPositions, []);
+	const grip = original.querySelector('.operon-status-dock-grip');
+	for (const handle of grip.handlers.get('keydown')) handle({ key: 'Home', preventDefault() {}, stopPropagation() {} });
+	assert.deepEqual(savedPositions, [null]);
 	const slot = main.doc.body.querySelector('.operon-status-dock-slot') as HTMLElement;
 	assert.equal(slot.style.width, '1000px'); assert.equal(slot.style.left, '10px'); assert.equal(slot.style.bottom, '42px');
 	const popoutSlot = popout.doc.body.querySelector('.operon-status-dock-slot') as HTMLElement;
@@ -571,7 +631,7 @@ test('dock source clicks retain the clicked owner anchor and idle selection star
 	const f = statusDockDocument(); const settings = { ...DEFAULT_SETTINGS }; let active: StatusDockSnapshot['active'] = snapshot().active;
 	let pending: string | null = null; let transition: any = null; let selected: string | null = 'chosen'; let picks = 0, starts = 0; const opened: Array<[string, HTMLElement, string]> = [];
 	const dock = new OperonStatusDock({ workspace: { containerEl: f.doc.body } } as unknown as App, { flowTimeControls, toggleTaskTimer: async () => true,
-		indexer: { getTask: () => undefined, getAllTasks: () => [], getGeneration: () => 1 }, getSettings: () => settings,
+		indexer: { getTask: () => undefined, getAllTasks: () => [], getGeneration: () => 1 }, getSettings: () => settings, savePosition: () => {},
 		timeTracker: { getActiveState: () => active, getTransitionState: () => transition } as never,
 		breakController: { getSnapshot: () => ({ pendingTaskId: pending, breakState: null, actionPending: false }), getElapsedSeconds: () => 0, selectPendingTask: async (pick: () => Promise<string | null>) => { const before = active, id = await pick(); if (!id || active !== before) return false; starts++; return true; } } as never,
 		startTimerForTask: async () => false, openTask: async (id, anchor, behavior) => { opened.push([id, anchor, behavior]); }, openTaskSource: async () => {},
@@ -627,8 +687,10 @@ test('timer action replaces the decorative stopwatch and remains separate from s
 	assert.equal(timer.classList.contains('is-running'), false); f.dock.destroy();
 });
 
-test('drag is window-local, bounded, cancellable and cleared on a new dock lifetime', () => {
+test('completed drag and keyboard moves are saved, bounded and restored', () => {
 	const f = widget(); f.dock.setViewport(900, 700, 0, 0);
+	const saved: (StatusDockPosition | null)[] = [];
+	f.dock.onPositionCommitted = position => saved.push(position);
 	const grip = f.find('operon-status-dock-grip');
 	const emit = (key: string, event: object) => grip.handlers.get(key)?.forEach((callback: (event: unknown) => void) => callback({ preventDefault() {}, stopPropagation() {}, ...event }));
 	const pointer = { pointerId: 1, button: 0, isPrimary: true, clientX: 30, clientY: 30 };
@@ -637,15 +699,29 @@ test('drag is window-local, bounded, cancellable and cleared on a new dock lifet
 	f.emitWindow('pointermove', { pointerId: 2, clientX: 1000, clientY: 1000 }); assert.equal(f.dock.root.style.transform, undefined);
 	f.emitWindow('pointermove', { pointerId: 1, clientX: 1000, clientY: 1000 });
 	assert.equal(f.dock.root.style.transform, 'translate(388px, 0px)');
+	assert.deepEqual(saved, []);
 	f.emitWindow('pointerup', { pointerId: 1 }); assert.equal(f.dock.root.classList.contains('is-dragging'), false);
+	assert.equal(saved.length, 1);
+	const position = saved[0];
+	assert.ok(position);
+	const restored = widget(position);
+	restored.dock.setViewport(900, 700, 0, 0);
+	assert.equal(restored.dock.root.style.transform, f.dock.root.style.transform);
+	restored.dock.setViewport(300, 200, 0, 0);
+	assert.equal(restored.dock.root.style.transform, 'translate(88px, 0px)');
+	restored.dock.destroy();
 	assert.equal(f.calls.length, 0); assert.equal(f.windowListeners.get('pointermove')?.size, 0);
 	f.dock.setViewport(300, 200, 0, 0); assert.equal(f.dock.root.style.transform, 'translate(88px, 0px)');
+	assert.deepEqual(saved, [position]);
 	emit('keydown', { key: 'Home' }); assert.equal((f.dock as any).position, null);
 	emit('pointerdown', pointer); f.emitWindow('pointermove', { pointerId: 1, clientX: 100, clientY: 100 });
 	f.emitWindow('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
 	assert.equal((f.dock as any).position, null); assert.equal(f.dock.root.classList.contains('is-dragging'), false);
+	assert.deepEqual(saved, [position, null]);
 	emit('keydown', { key: 'ArrowRight', shiftKey: true }); assert.notEqual((f.dock as any).position, null);
-	const fresh = widget(); assert.equal((fresh.dock as any).position, null); fresh.dock.destroy();
+	assert.deepEqual(saved, [position, null]);
+	emit('keyup', { key: 'ArrowRight' }); assert.ok(saved[2]);
+	const fresh = widget(null); assert.equal((fresh.dock as any).position, null); fresh.dock.destroy();
 	emit('pointerdown', pointer); f.dock.destroy();
 	for (const key of ['pointermove', 'pointerup', 'pointercancel', 'blur', 'keydown']) assert.equal(f.windowListeners.get(key)?.size, 0);
 });
@@ -696,7 +772,7 @@ test('tracking and upcoming route all three click choices with their owner ancho
 	const f = statusDockDocument(), settings = { ...DEFAULT_SETTINGS }; const opened: unknown[] = [];
 	let release!: () => void, gate = Promise.resolve();
 	const dock = new OperonStatusDock({ workspace: { containerEl: f.doc.body } } as unknown as App, { flowTimeControls, toggleTaskTimer: async () => true,
-		indexer: { getTask: () => undefined, getAllTasks: () => [], getGeneration: () => 1 }, getSettings: () => settings,
+		indexer: { getTask: () => undefined, getAllTasks: () => [], getGeneration: () => 1 }, getSettings: () => settings, savePosition: () => {},
 		timeTracker: { getActiveState: () => snapshot().active, getTransitionState: () => null } as never,
 		breakController: { getSnapshot: () => snapshot().breakSnapshot, getElapsedSeconds: () => 0 } as never,
 		startTimerForTask: async () => false, openTask: async (...args) => { opened.push(args); await gate; }, openTaskSource: async () => {}, createTrackerTask: async () => null, pickTrackerTask: async () => null,
@@ -761,7 +837,7 @@ function feedbackHarness(statusDockVisible?: boolean) {
 	});
 	const dock = new OperonStatusDock({ workspace: { containerEl: document.doc.body } } as unknown as App, { flowTimeControls: timerControls, toggleTaskTimer: async () => true,
 		indexer: { getTask: id => tasks.get(id), getAllTasks: () => [], getGeneration: () => 1 }, timeTracker: tracker as never,
-		breakController: controller, getSettings: () => settings,
+		breakController: controller, getSettings: () => settings, savePosition: () => {},
 		startTimerForTask: async () => false, openTask: async () => {}, openTaskSource: async () => {}, createTrackerTask: async () => null, pickTrackerTask: async () => null, openConflicts: () => {},
 	});
 	// Trap any accidental legacy panel-opening call while exercising real timer actions.
@@ -2155,7 +2231,7 @@ test('Dock uses the real pinned query and invalidates only on relevant source ch
  const indexer={getAllTasks:()=>{reads++;return tasks;},getTask:(id:string)=>tasks.find(t=>t.operonId===id),getGeneration:()=>generation};
  const settings=storage.getSettings();
  const dock=new OperonStatusDock({workspace:{containerEl:f.doc.body}} as unknown as App,{
- flowTimeControls,indexer,getSettings:()=>settings,getPinnedTasks:()=>getPinnedTasksForDisplay(indexer as never,storage.pinned,settings.priorities,settings.pinnedTaskSortMode),getPinnedGeneration:()=>storage.pinned.getGeneration(),
+ flowTimeControls,indexer,getSettings:()=>settings,savePosition:()=>{},getPinnedTasks:()=>getPinnedTasksForDisplay(indexer as never,storage.pinned,settings.priorities,settings.pinnedTaskSortMode),getPinnedGeneration:()=>storage.pinned.getGeneration(),
  timeTracker:{} as never,breakController:{} as never,toggleTaskTimer:async()=>true,startTimerForTask:async()=>true,openTask:async()=>{},openTaskSource:async()=>{},createTrackerTask:async()=>null,pickTrackerTask:async()=>null,openConflicts:()=>{}});
  const scopes=()=> (dock as any).getTaskScopes();
  try {
@@ -2247,7 +2323,7 @@ test('Dock History shares tracker order and caches across second ticks while inv
  const f=statusDockDocument(),settings=structuredClone(DEFAULT_SETTINGS);let generation=1,reads=0;
  const sessions=historySessions(scopedTask('same',{}));
  const dock=new OperonStatusDock({workspace:{containerEl:f.doc.body}} as unknown as App,{
- flowTimeControls,indexer:{getAllTasks:()=>[],getTask:()=>undefined,getGeneration:()=>generation},getSettings:()=>settings,
+ flowTimeControls,indexer:{getAllTasks:()=>[],getTask:()=>undefined,getGeneration:()=>generation},getSettings:()=>settings,savePosition:()=>{},
  timeTracker:{getHistory:()=>{reads++;return [{sessions:sessions.slice(0,2)},{sessions:sessions.slice(2)}];}} as never,
  breakController:{} as never,toggleTaskTimer:async()=>true,startTimerForTask:async()=>true,openTask:async()=>{},openTaskSource:async()=>{},createTrackerTask:async()=>null,pickTrackerTask:async()=>null,openConflicts:()=>{}});
  try{
@@ -2308,6 +2384,8 @@ test('History editor keeps a source/lifecycle guard even if another identical ra
 
 for (const distance of [0,3,4,20]) test(`Dock drag click classification at ${distance}px preserves subsequent clicks`,()=>{
  const f=widget(),grip=f.find('operon-status-dock-grip');
+ let saves=0;
+ f.dock.onPositionCommitted=()=>{saves++;};
  const pointer={pointerId:7,button:0,isPrimary:true,clientX:30,clientY:30,preventDefault(){},stopPropagation(){}};
  let blocked=0;
  const click={pointerId:7,detail:1,preventDefault(){blocked++;},stopImmediatePropagation(){}};
@@ -2315,6 +2393,7 @@ for (const distance of [0,3,4,20]) test(`Dock drag click classification at ${dis
   for(const handler of grip.handlers.get('pointerdown'))handler(pointer);
   f.emitWindow('pointermove',{...pointer,clientX:30+distance});
   f.emitWindow('pointerup',{...pointer,type:'pointerup'});
+  assert.equal(saves,distance>=4?1:0);
   f.emitWindow('click',click);assert.equal(blocked,distance>=4?1:0);
   f.emitWindow('pointerdown',pointer);f.emitWindow('click',click);assert.equal(blocked,distance>=4?1:0);
  }finally{f.dock.destroy();}
@@ -2323,6 +2402,8 @@ for (const distance of [0,3,4,20]) test(`Dock drag click classification at ${dis
 
 for(const end of ['pointercancel','blur','hide','destroy','escape','new-pointer'] as const) test(`Dock drag suppression cleanup: ${end}`,()=>{
  const f=widget(),other=widget(),grip=f.find('operon-status-dock-grip');let blocked=0;
+ let saves=0;
+ f.dock.onPositionCommitted=()=>{saves++;};
  const pointer={pointerId:7,button:0,isPrimary:true,clientX:30,clientY:30,preventDefault(){},stopPropagation(){}};
  try{
   for(const handler of grip.handlers.get('pointerdown'))handler(pointer);
@@ -2340,6 +2421,7 @@ for(const end of ['pointercancel','blur','hide','destroy','escape','new-pointer'
    if(end==='new-pointer'){f.emitWindow('pointerup',{...pointer,type:'pointerup'});f.emitWindow('pointerdown',{...pointer,pointerId:8});}
    f.emitWindow('click',click);assert.equal(blocked,0);
   }
+  assert.equal(saves,end==='new-pointer'?1:0);
  }finally{f.dock.destroy();other.dock.destroy();}
 });
 

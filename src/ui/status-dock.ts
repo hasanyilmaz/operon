@@ -8,7 +8,7 @@ import { Component, Notice, type App, type WorkspaceContainer, type WorkspaceLea
 import type { OperonIndexer } from '../indexer/indexer';
 import type { TimeTracker } from '../systems/time-tracker';
 import { canSelectFlowTimeTask, type FlowTimeBreakController } from '../systems/flow-time-break';
-import { resolveStatusDockClickAction, type OperonSettings, type TaskFinderResultBehavior } from '../types/settings';
+import { resolveStatusDockClickAction, type OperonSettings, type StatusDockPosition, type TaskFinderResultBehavior } from '../types/settings';
 import { UpcomingTaskStatusModel } from '../core/upcoming-task-status';
 import { getOwnerWindow } from '../core/dom-compat';
 import type { FlowTimeControls } from '../systems/flow-time-controls';
@@ -33,6 +33,7 @@ interface StatusDockDependencies {
  getPinnedGeneration?: () => number;
  subscribePinned?: (listener: () => void) => () => void;
 	getSettings: () => OperonSettings;
+	savePosition: (position: StatusDockPosition | null) => void;
 	sessionActions?: Omit<StatusDockSessionActions, 'openTask'>;
 	openTask: (taskId: string, anchor: HTMLElement, behavior: TaskFinderResultBehavior) => Promise<void>;
 	openTaskSource: (taskId: string) => Promise<void>;
@@ -225,7 +226,8 @@ export class OperonStatusDock extends Component {
 				if (task) await this.openTaskFromDock(task.operonId, anchor, inNewTab);
 			}),
 			openConflicts: this.dependencies.openConflicts,
-		}, error => { console.warn('Operon: status dock action failed', error); new Notice(t('notifications', 'taskSaveFailed')); }, flowTimeControls);
+		}, error => { console.warn('Operon: status dock action failed', error); new Notice(t('notifications', 'taskSaveFailed')); },
+		flowTimeControls, this.dependencies.getSettings().statusDockPosition);
 		widget.setVisible(this.visible);
 		const context: DockWindow = { widget, host: null, leaf: null, dispose: () => {} };
 		if (this.dependencies.sessionActions) context.sessionCard = new StatusDockSessionCard(widget.root, {
@@ -250,6 +252,7 @@ export class OperonStatusDock extends Component {
 			},
 		});
 		widget.onPositionChanged = () => context.taskList?.refreshPosition();
+		widget.onPositionCommitted = this.dependencies.savePosition;
 		const resize = () => this.updateViewport(container, widget);
 		const refresh = () => { if (!this.disposed) { this.upcoming.refresh(); this.scheduleReconcile(); } };
 		container.win.addEventListener('resize', resize);

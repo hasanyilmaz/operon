@@ -4592,6 +4592,16 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 
 	private automationEditorSource(): AutomationEditorSource {
 		const index = this.indexer;
+		const settlementListeners = new Set<() => void>();
+		let awaitingSettlement = false;
+		const refreshAfterSettlement = () => {
+			if (!index || awaitingSettlement || !settlementListeners.size || index.getLiveReadAuthoritySnapshot().settled) return;
+			awaitingSettlement = true;
+			void index.awaitRamSettlement().then(({ state }) => {
+				awaitingSettlement = false;
+				if (state === 'settled') for (const listener of settlementListeners) listener();
+			});
+		};
 		return {
 			getSettings: () => this.storage.getSettings(),
 			getPreviewDeps: () => this.makeEvalDeps(),
@@ -4602,24 +4612,26 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 				return base ? projectIndexedNativeProperties(this.app, base, tasks, this.storage.getSettings()) : null;
 			},
 			subscribe: listener => {
-				let open = true;
+				settlementListeners.add(listener);
 				const update = () => {
 					listener();
-					if (index && !index.getLiveReadAuthoritySnapshot().settled) {
-						void index.awaitRamSettlement().then(() => { if (open) listener(); });
-					}
+					refreshAfterSettlement();
 				};
 				const offUpdates = index?.subscribeIndexUpdates(update);
 				const offNative = getNativePropertyIndex(this.app).subscribe(update);
 				const offPins = this.pinnedCache?.subscribe(update);
 				this.automationEditorSourceListeners.add(update);
 				return () => {
-					open = false;
+					settlementListeners.delete(listener);
 					offUpdates?.(); offNative(); offPins?.();
 					this.automationEditorSourceListeners.delete(update);
 				};
 			},
-			plan: this.planAutomationRule,
+			plan: rule => {
+				const plan = this.planAutomationRule(rule);
+				if (plan?.issues.some(issue => issue.reason === 'index-unavailable')) refreshAfterSettlement();
+				return plan;
+			},
 			runDraft: this.runAutomationDraft,
 			runSaved: this.onAutomationSaved,
 		};

@@ -5,12 +5,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import ts from 'typescript';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const tmp = await mkdtemp(path.join(tmpdir(), 'operon-manual-rule-'));
 after(() => rm(tmp, { recursive: true, force: true }));
 const out = path.join(tmp, 'helpers.mjs');
-await build({ stdin: { resolveDir: root, contents: `
+const settingsSource = ts.createSourceFile('settings-tab.ts', await readFile(path.join(root, 'src/ui/settings-tab.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
+const settingsTab = settingsSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'OperonSettingsTab');
+const editorSource = settingsTab.members.find(member => member.name?.getText(settingsSource) === 'automationEditorSource').getText(settingsSource);
+await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 	export { Modal, TFile, Notice, parseYaml } from 'obsidian';
 	export { countNoteScans } from './scripts/test-support/automation-markdown-scan-probe.mjs';
 	export { withSettingsFixture } from './scripts/test-support/settings-preservation-harness';
@@ -21,8 +25,11 @@ await build({ stdin: { resolveDir: root, contents: `
 	export { localToday } from './src/core/local-time';
 	export { registerWorkspaceDayRefresh } from './src/core/filter-day-refresh';
 	export { AutoAutomationEvents, automationTaskImage } from './src/systems/auto-automation-events';
-	export { NativePropertyIndex, getNativePropertyIndex } from './src/indexer/native-property-index';
-	export { projectIndexedNativeProperties } from './src/ui/table/table-native-property';
+	import { getNativePropertyIndex } from './src/indexer/native-property-index';
+	import { projectIndexedNativeProperties } from './src/ui/table/table-native-property';
+	export { NativePropertyIndex } from './src/indexer/native-property-index';
+	export { getNativePropertyIndex, projectIndexedNativeProperties };
+	export class AutomationEditorHost { ${editorSource} }
 	export { OperonIndexer } from './src/indexer/indexer';
 	export { captureAutomationReadState } from './src/systems/automation-read-state';
 	export { prepareAutomationWork } from './src/systems/automation-task-writes';
@@ -57,7 +64,7 @@ await build({ stdin: { resolveDir: root, contents: `
 const { Modal, TFile, Notice, parseYaml, countNoteScans, withSettingsFixture, createAutomationRule, readAutomationRules, deactivateAutomationRules, AutomationRunner, AutomationRuleMembership, captureAutomationReadState, prepareAutomationWork, automationApprovalModal, showAutomationResult, AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule, mountAutomationRules, openAutomationEditor, OperonCommandLinks, statusDockDocument, t,
 	exportOperonSettingsBackupJsonV1, preflightOperonSettingsBackupRestoreV1, createOperonSettingsBackupApplyAcknowledgementV1, expandListAction, validAction, collectNativeFieldValueCandidates,
 	WriteQueue, RepeatSeriesStore, RecurrenceService, buildProjectedRecurringCalendarItems, TaskWriter, PinnedCache, planAutomationChanges, AggregateCoordinator, DEFAULT_SETTINGS, scanFileWithMappings,
-	AutoAutomationEvents, automationTaskImage, NativePropertyIndex, getNativePropertyIndex, projectIndexedNativeProperties, OperonIndexer, filterUsesLocalDay, registerWorkspaceDayRefresh, localToday } = await import(pathToFileURL(out).href);
+	AutoAutomationEvents, automationTaskImage, NativePropertyIndex, getNativePropertyIndex, projectIndexedNativeProperties, OperonIndexer, filterUsesLocalDay, registerWorkspaceDayRefresh, localToday, AutomationEditorHost } = await import(pathToFileURL(out).href);
 const asOf = '2026-11-20T12:45:00';
 const ruleId = 'rule-a';
 const all = { id: 'root', logic: 'all', children: [] };
@@ -1451,6 +1458,74 @@ function mountCounterFixtures(editor) {
 	editor.previewDeps = {};
 	return controls;
 }
+
+async function automationPreviewEditorFixture(t) {
+	const f = await fixture(filesFor(2));
+	const ui = statusDockDocument();
+	const storage = { getSettings: () => DEFAULT_SETTINGS };
+	const indexer = new OperonIndexer(f.app, storage);
+	for (const [id, task] of f.tasks) indexer.tasks.set(id, task);
+	f.planReady = () => indexer.getLiveReadAuthoritySnapshot().settled;
+	const host = Object.assign(new AutomationEditorHost(), {
+		app: f.app, indexer, storage, getFilterFilePropertySnapshot: () => null,
+		automationEditorSourceListeners: new Set(), planAutomationRule: f.preview,
+		runAutomationDraft: async () => assert.fail('preview must not run a rule'),
+	});
+	const source = host.automationEditorSource();
+	const editor = new AutomationRuleModal(f.app, source, f.rule, async () => assert.fail('preview must not save a rule'));
+	editor.contentEl = ui.doc.body;
+	editor.run = ui.doc.createElement('button');
+	editor.loadFields();
+	editor.editors.push({ unmount() {} }, { unmount() {} });
+	const counters = mountCounterFixtures(editor);
+	editor.unsubscribe = source.subscribe(() => {
+		editor.fieldsDirty = true;
+		editor.schedule();
+	});
+	t.after(() => { editor.unsubscribe(); indexer.destroy(); });
+	editor.updateCounts();
+	return { editor, ui, indexer, counters };
+}
+
+test('rule preview retries the latest draft after an index operation finishes without a source update', async t => {
+	const { editor, ui, indexer, counters } = await automationPreviewEditorFixture(t);
+	const waitForIndex = t.mock.method(indexer, 'awaitRamSettlement');
+	assert.equal(editor.previewTaskIds.scope.length, 2);
+
+	const reindex = indexer.reindexFilePath('missing.md');
+	editor.draft.scope.children = rootGroup('description', 'text', 'is', id(0)).children;
+	editor.changed();
+	ui.flush();
+	assert.equal(counters.scope.text, 'Could not calculate');
+	assert.equal(counters.target.text, 'Could not calculate');
+	assert.equal(counters.changed.text, 'Could not calculate');
+	assert.equal(editor.run.disabled, true);
+
+	editor.draft.scope.children[0].value = id(1);
+	editor.changed();
+	ui.flush();
+	await reindex;
+	await new Promise(resolve => setImmediate(resolve));
+	ui.flush();
+
+	assert.deepEqual(editor.previewTaskIds, { scope: [id(1)], target: [id(1)], changed: [id(1)] });
+	assert.equal(editor.run.disabled, false);
+	assert.equal(waitForIndex.mock.callCount(), 1);
+});
+
+test('rule preview discards a pending index refresh when the editor closes', async t => {
+	const { editor, ui, indexer } = await automationPreviewEditorFixture(t);
+	const waitForIndex = t.mock.method(indexer, 'awaitRamSettlement');
+	const reindex = indexer.reindexFilePath('missing.md');
+	editor.updateCounts();
+	assert.equal(editor.previewTaskIds.scope, null);
+	assert.equal(waitForIndex.mock.callCount(), 1);
+
+	editor.onClose();
+	await reindex;
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(ui.timers.size, 0);
+});
 
 test('rule edits keep the last counts and Run state until the next result, including immediate clicks', async () => {
 	const f = await fixture(filesFor(2));

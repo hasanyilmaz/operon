@@ -52,9 +52,12 @@ export function nativeLightboxBodyExtension(app: App): Extension {
 	});
 	const decorations = (state: EditorState): DecorationSet => {
 		const start = isOwned(state) ? lightboxBodyStart(state.doc) : 0;
-		// The body-top filter is a block widget at this exact boundary.
-		// Exclude it from the YAML replacement instead of swallowing its DOM.
-		return start ? Decoration.set([Decoration.replace({ block: true, inclusiveEnd: false }).range(0, start)]) : Decoration.none;
+		if (!start) return Decoration.none;
+		// Keep the line break so the first body line and its top filter have
+		// their own visual block. At EOF without a newline, keep the insertion point.
+		const hasBodyLine = state.doc.lineAt(start).from === start;
+		const end = hasBodyLine ? start - 1 : start;
+		return Decoration.set([Decoration.replace({ block: true, inclusiveEnd: hasBodyLine }).range(0, end)]);
 	};
 	const field = StateField.define<DecorationSet>({
 		create: decorations,

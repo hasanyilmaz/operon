@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EditorState, Text, Transaction } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { editorInfoField, type App, type Editor, type WorkspaceLeaf } from 'obsidian';
 import { lightboxBodyStart, nativeLightboxBodyExtension } from '../src/ui/native-lightbox-body';
 import { NativeLightboxLifecycle } from '../src/ui/native-lightbox-lifecycle';
@@ -25,6 +26,19 @@ for (const [doc, start] of [
 	['Body\n---\ncode\n---', 0], [yaml + '---\nMore body', yaml.length],
 ] as const) test(`frontmatter boundary preserves full-file coordinates: ${JSON.stringify(doc)}`, () => {
 	assert.equal(lightboxBodyStart(Text.of(doc.split(/\r?\n/u))), start);
+});
+
+test('frontmatter masking preserves the newline before the first body line', () => {
+	for (const [doc, end] of [[yaml + '# First heading\nBody', yaml.length - 1], [yaml, yaml.length - 1], ['---\n---', 7]] as const) {
+		const f = fixture(doc);
+		try {
+			const [decorations] = f.state.facet(EditorView.decorations);
+			assert.ok(decorations && typeof decorations !== 'function');
+			const range = decorations.iter();
+			assert.ok(range.value);
+			assert.deepEqual([range.from, range.to], [0, end], JSON.stringify(doc));
+		} finally { f.lifecycle.dispose(); }
+	}
 });
 
 test('select all and search selection stop at the visible body; zero document changes', () => {

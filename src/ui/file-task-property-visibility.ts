@@ -45,15 +45,18 @@ export function applyFileTaskPropertyVisibility(
 	root: ParentNode,
 	task: IndexedTask | null | undefined,
 	keyMappings: KeyMapping[],
+	ownsElement?: (element: HTMLElement) => boolean,
 ): void {
 	const hiddenPropertyNames = getHiddenYamlPropertyNames(keyMappings);
 	const metadataContainers = Array.from(root.querySelectorAll<HTMLElement>('.metadata-container'));
 
 	for (const container of metadataContainers) {
+		if (ownsElement && !ownsElement(container)) continue;
 		const propertyEls = Array.from(container.querySelectorAll<HTMLElement>('.metadata-property'));
 		const propertyKeys: Array<string | null> = [];
 
 		for (const propertyEl of propertyEls) {
+			if (ownsElement && !ownsElement(propertyEl)) continue;
 			const propertyKey = propertyEl.getAttribute('data-property-key');
 			propertyKeys.push(propertyKey);
 			propertyEl.classList.toggle(

@@ -80,6 +80,7 @@ export type OperonDataPackageOwnedSettingsKey =
 	| 'statusDockClickAction'
 	| 'statusDockMode'
 	| 'statusDockAlignment'
+	| 'statusDockPosition'
 	| 'automationRules'
 	| 'propertyValuePool'
 	| 'presetFavorites'
@@ -118,6 +119,7 @@ export const OPERON_DATA_PACKAGE_OWNED_SETTINGS_KEYS = [
 	'statusDockClickAction',
 	'statusDockMode',
 	'statusDockAlignment',
+	'statusDockPosition',
 	'automationRules',
 	'propertyValuePool',
 	'presetFavorites',
@@ -373,7 +375,18 @@ export interface OperonViewsPackageV1 {
 }
 
 export interface OperonUiPackageV1 {
-	statusDock?: { creatorStartsTimer?: boolean; showSeconds?: boolean; showTimerDial?: boolean; timerDialSize?: OperonSettings['statusDockTimerDialSize']; visible?: boolean; sections?: OperonSettings['statusDockSections']; clickAction?: OperonSettings['statusDockClickAction']; mode?: OperonSettings['statusDockMode']; alignment?: OperonSettings['statusDockAlignment'] };
+	statusDock?: {
+		creatorStartsTimer?: boolean;
+		showSeconds?: boolean;
+		showTimerDial?: boolean;
+		timerDialSize?: OperonSettings['statusDockTimerDialSize'];
+		visible?: boolean;
+		sections?: OperonSettings['statusDockSections'];
+		clickAction?: OperonSettings['statusDockClickAction'];
+		mode?: OperonSettings['statusDockMode'];
+		alignment?: OperonSettings['statusDockAlignment'];
+		position?: NonNullable<OperonSettings['statusDockPosition']>;
+	};
 	propertyValuePool?: unknown;
 	contextualMenu: VersionedStoreSlice<ContextualMenuStoreSettings>;
 	taskUiPreferences: VersionedStoreSlice<TaskUiPreferencePackageSettings>;
@@ -592,6 +605,7 @@ export function composeOperonSettingsFromDataPackage(
 		statusDockClickAction: dataPackage.ui.statusDock?.clickAction,
 		statusDockMode: dataPackage.ui.statusDock?.mode,
 		statusDockAlignment: dataPackage.ui.statusDock?.alignment,
+		statusDockPosition: dataPackage.ui.statusDock?.position,
 		propertyValuePool: dataPackage.ui.propertyValuePool === undefined ? undefined : cloneUnknown(dataPackage.ui.propertyValuePool),
 		presetFavorites: isRecord(dataPackage.ui.presetFavorites)
 			? cloneUnknown(dataPackage.ui.presetFavorites)
@@ -657,7 +671,9 @@ export function buildOperonDataPackageFromSettings(
 			},
 		},
 		ui: {
-			...(normalized.statusDockCreatorStartsTimer === undefined && normalized.statusDockShowSeconds === undefined && normalized.statusDockShowTimerDial === undefined && normalized.statusDockTimerDialSize === undefined && normalized.statusDockVisible === undefined && normalized.statusDockSections === undefined && normalized.statusDockClickAction === undefined && normalized.statusDockMode === undefined && normalized.statusDockAlignment === undefined ? {} : { statusDock: {
+			...(normalized.statusDockCreatorStartsTimer === undefined && normalized.statusDockShowSeconds === undefined && normalized.statusDockShowTimerDial === undefined && normalized.statusDockTimerDialSize === undefined
+				&& normalized.statusDockVisible === undefined && normalized.statusDockSections === undefined && normalized.statusDockClickAction === undefined && normalized.statusDockMode === undefined && normalized.statusDockAlignment === undefined
+				&& normalized.statusDockPosition === null ? {} : { statusDock: {
 				...(normalized.statusDockCreatorStartsTimer === undefined ? {} : { creatorStartsTimer: normalized.statusDockCreatorStartsTimer }),
 				...(normalized.statusDockShowSeconds === undefined ? {} : { showSeconds: normalized.statusDockShowSeconds }),
 				...(normalized.statusDockShowTimerDial === undefined ? {} : { showTimerDial: normalized.statusDockShowTimerDial }),
@@ -667,6 +683,7 @@ export function buildOperonDataPackageFromSettings(
 				...(normalized.statusDockClickAction === undefined ? {} : { clickAction: normalized.statusDockClickAction }),
 				...(normalized.statusDockMode === undefined ? {} : { mode: normalized.statusDockMode }),
 				...(normalized.statusDockAlignment === undefined ? {} : { alignment: normalized.statusDockAlignment }),
+				...(normalized.statusDockPosition === null ? {} : { position: normalized.statusDockPosition }),
 			} }),
 			...(normalized.propertyValuePool === undefined ? {} : { propertyValuePool: cloneUnknown(normalized.propertyValuePool) }),
 			contextualMenu: {

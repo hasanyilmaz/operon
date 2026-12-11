@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Improved
+
+- The **Status Dock** remembers where you move it and restores that position when Obsidian reopens. Focus the drag handle and press **Home** to return it to its default position.
+
+### Fixed
+
+- Fixed automation rule counters that sometimes stayed on **Could not calculate** after task indexing finished.
+- Fixed **Mark as done** failing after a **File Task** was edited outside Operon, which could prevent the next occurrence in a recurring series. ([#356](https://github.com/hasanyilmaz/operon/issues/356))
+- Fixed unnecessary **Reading View** redraws after note property changes, keeping Markdown tables and interactive fields in place. ([#360](https://github.com/hasanyilmaz/operon/issues/360))
+- Fixed **Lightbox** rendering a Markdown heading immediately after note properties as body text.
+
+### Security
+
+- Updated the development dependencies `cross-spawn` to 7.1.2 and `minimatch` to 11.0.10 to address dependency audit findings.
+
 ### Validation
+
+- Passed **5,326/5,326** local regression tests.
 
 ## [4.10.0] - 2026-12-04
 

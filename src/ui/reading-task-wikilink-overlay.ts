@@ -66,6 +66,7 @@ const readingOverlayModels = new WeakMap<HTMLElement, { task: IndexedTask; ancho
 interface ReadingTaskFileWikilinkOptions {
 	retainedTask?: IndexedTask;
 	sourceText?: string;
+	ownsElement?: (element: HTMLElement) => boolean;
 }
 
 interface SourceWikiLinkCursor {
@@ -89,6 +90,7 @@ export function enhanceReadingTaskFileWikilinks(
 	options: ReadingTaskFileWikilinkOptions = {},
 ): void {
 	for (const wrapper of Array.from(rootEl.querySelectorAll<HTMLElement>('[data-operon-task-wikilink-wrapper]'))) {
+		if (options.ownsElement && !options.ownsElement(wrapper)) continue;
 		const model = readingOverlayModels.get(wrapper);
 		if (!model) continue;
 		const staging = createOwnerElement(wrapper, 'span');
@@ -107,10 +109,11 @@ export function enhanceReadingTaskFileWikilinks(
 	}
 	const descendantCache = new Map<string, DescendantTaskSummary>();
 	const sourceMatches = getSourceWikiLinkMatches(options.sourceText);
-	prepareVirtualNestedTaskFileAnchors(rootEl, sourcePath, callbacks, sourceMatches);
+	prepareVirtualNestedTaskFileAnchors(rootEl, sourcePath, callbacks, sourceMatches, options.ownsElement);
 	const anchors = rootEl.querySelectorAll<HTMLAnchorElement>('a.internal-link');
 	const sourceCursor: SourceWikiLinkCursor = { index: 0 };
 	for (const anchor of Array.from(anchors)) {
+		if (options.ownsElement && !options.ownsElement(anchor)) continue;
 		if (anchor.dataset.operonTaskWikilinkEnhanced === 'true') continue;
 		if (anchor.closest('.operon-task-wikilink-reading')) continue;
 		if (anchor.closest('pre, code')) continue;
@@ -463,6 +466,7 @@ function prepareVirtualNestedTaskFileAnchors(
 	sourcePath: string,
 	callbacks: ReadingTaskFileWikilinkCallbacks,
 	sourceMatches: TaskWikiLinkMatch[],
+	ownsElement?: (element: HTMLElement) => boolean,
 ): void {
 	if (sourceMatches.length === 0) return;
 
@@ -479,7 +483,7 @@ function prepareVirtualNestedTaskFileAnchors(
 		);
 		if (!resolved) continue;
 
-		const target = findRenderedNestedTaskFileTarget(rootEl, sourceMatch.linktext, claimedRangesByElement);
+		const target = findRenderedNestedTaskFileTarget(rootEl, sourceMatch.linktext, claimedRangesByElement, ownsElement);
 		if (!target) continue;
 
 		claimRenderedNestedTaskFileTarget(claimedRangesByElement, target);
@@ -496,6 +500,7 @@ function findRenderedNestedTaskFileTarget(
 	rootEl: HTMLElement,
 	linktext: string,
 	claimedRangesByElement: Map<HTMLElement, Array<{ from: number; to: number }>>,
+	ownsElement?: (element: HTMLElement) => boolean,
 ): RenderedNestedTaskFileTarget | null {
 	const descendantBlocks = Array.from(rootEl.querySelectorAll<HTMLElement>('p, li'));
 	const candidates = (
@@ -509,6 +514,7 @@ function findRenderedNestedTaskFileTarget(
 
 	const matchingTargets: RenderedNestedTaskFileTarget[] = [];
 	for (const candidate of candidates) {
+		if (ownsElement && (!ownsElement(candidate) || candidate.querySelector('.markdown-embed'))) continue;
 		const renderedText = candidate.textContent ?? '';
 		if (!renderedText) continue;
 		for (const range of findWikiLinkLabelVariantRanges(getDefaultWikiLinkLabel(linktext), renderedText)) {

@@ -11,7 +11,7 @@ import { canSelectFlowTimeTask, type FlowTimeBreakSnapshot } from '../systems/fl
 import { getFlowTimeTargetSeconds, resolveFlowTimeDialState, type FlowTimeDialState } from '../systems/flow-time-dial-state';
 import type { FlowTimeControls, FlowTimeTimerSettings } from '../systems/flow-time-controls';
 import { formatDurationHuman } from '../systems/tracker-utils';
-import { DEFAULT_STATUS_DOCK_TIMER_DIAL_SIZE, resolveStatusDockClickAction, type OperonSettings } from '../types/settings';
+import { DEFAULT_STATUS_DOCK_TIMER_DIAL_SIZE, resolveStatusDockClickAction, type OperonSettings, type StatusDockPosition } from '../types/settings';
 import type { ActiveTrackerState } from '../types/tracker';
 import { setAccessibleLabelWithoutTooltip } from './accessibility-label';
 import { bindOperonHoverTooltip, cleanupOperonHoverTooltips, closeBoundOperonHoverTooltip } from './operon-hover-tooltip';
@@ -112,10 +112,11 @@ export class StatusDockWidget {
 	private width = 0;
 	private visible = true;
 	private viewport = { width: 0, height: 0, left: 0, top: 0 };
-	private position: { x: number; y: number } | null = null;
+	private position: StatusDockPosition | null;
 	private stopDrag: (() => void) | null = null;
  private clearDragClick: (() => void) | null = null;
- onPositionChanged?: () => void;
+	onPositionChanged?: () => void;
+	onPositionCommitted?: (position: StatusDockPosition | null) => void;
 	private readonly resizeObserver: ResizeObserver;
 	private dialHost: HTMLElement | null = null;
 	private dial: ReturnType<typeof createFlowTimeDial> | null = null;
@@ -127,7 +128,9 @@ export class StatusDockWidget {
 		actions: StatusDockActions,
 		onError: (error: unknown) => void,
 		private readonly timerControls: Pick<FlowTimeControls, 'begin' | 'editable'>,
+		initialPosition: StatusDockPosition | null = null,
 	) {
+		this.position = initialPosition;
 		this.slot = doc.win.createDiv(); this.slot.className = 'operon-status-dock-slot';
 		this.root = this.slot.createDiv('operon-status-dock');
 		this.root.setAttribute('role', 'toolbar');
@@ -170,15 +173,30 @@ export class StatusDockWidget {
 		this.grip = button(this.root, 'operon-status-dock-action operon-status-dock-grip', () => {});
 		this.icon(this.grip, 'grip-vertical');
 		this.grip.addEventListener('pointerdown', event => this.startDrag(event, doc.win));
+		const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+		let movingWithKeyboard = false;
 		this.grip.addEventListener('keydown', event => {
-			const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 			const direction = directions[event.key];
 			if (event.key !== 'Home' && !direction) return;
 			event.preventDefault(); event.stopPropagation(); this.stopDrag?.(); this.clearDragClick?.(); this.closeTooltips(); this.dial?.cancelDrag();
-			if (event.key === 'Home') { this.position = null; this.root.style.removeProperty('transform'); this.place(); return; }
+			if (event.key === 'Home') {
+				movingWithKeyboard = false;
+				this.position = null;
+				this.root.style.removeProperty('transform');
+				this.place();
+				this.onPositionCommitted?.(null);
+				return;
+			}
 			const start = this.currentPosition(), step = event.shiftKey ? 1 : 10;
 			this.position = { x: start.x + direction[0] * step, y: start.y + direction[1] * step }; this.place();
+			movingWithKeyboard = true;
 		});
+		this.grip.addEventListener('keyup', event => {
+			if (!movingWithKeyboard || !directions[event.key]) return;
+			movingWithKeyboard = false;
+			if (this.visible) this.onPositionCommitted?.(this.position);
+		});
+		this.grip.addEventListener('blur', () => { movingWithKeyboard = false; });
 		this.tracker = this.root.createDiv('operon-status-dock-tracker');
 		this.tracker.dataset.statusDockSection = 'tracker';
 		this.timerAction = button(this.tracker, 'operon-status-dock-action operon-status-dock-timer-action', actions.toggleTimer);
@@ -538,8 +556,8 @@ export class StatusDockWidget {
 		});
 	}
 
-	/** Window-local coordinates are deliberately never persisted. */
-	private currentPosition(): { x: number; y: number } {
+	/** Coordinates are relative to the owning window's visible viewport. */
+	private currentPosition(): StatusDockPosition {
 		const rect = this.root.getBoundingClientRect();
 		return { x: rect.left - this.viewport.left, y: rect.top - this.viewport.top };
 	}
@@ -582,7 +600,12 @@ export class StatusDockWidget {
    moved ||= Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) >= 4;
 			this.position = { x: start.x + next.clientX - event.clientX, y: start.y + next.clientY - event.clientY }; this.place();
 		};
-		const finish = (next: PointerEvent) => { if (next.pointerId === pointerId) { this.stopDrag?.(); if (next.type === 'pointercancel' || !moved) clearClick(); } };
+		const finish = (next: PointerEvent) => {
+			if (next.pointerId !== pointerId) return;
+			this.stopDrag?.();
+			if (next.type === 'pointercancel' || !moved) clearClick();
+			else this.onPositionCommitted?.(this.position);
+		};
 		const cancel = () => this.stopDrag?.();
 		const key = (next: KeyboardEvent) => {
 			if (next.key !== 'Escape') return;
@@ -603,6 +626,7 @@ export class StatusDockWidget {
 
 	destroy(): void {
 		this.onPositionChanged = undefined;
+		this.onPositionCommitted = undefined;
 		this.setVisible(false);
 		if (this.dialLayoutFrame !== null) this.slot.ownerDocument.win.cancelAnimationFrame(this.dialLayoutFrame);
 		this.resizeObserver.disconnect();
