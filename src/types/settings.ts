@@ -1681,10 +1681,19 @@ function buildDefaultKeyMappings(): KeyMapping[] {
 /** Complete Operon settings interface (v1) */
 export type StatusDockMode = 'compact' | 'detailed';
 export type StatusDockAlignment = 'left' | 'center' | 'right';
+export type StatusDockPosition = { x: number; y: number };
 export function resolveStatusDockMode(value: unknown): StatusDockMode { return value === 'detailed' ? 'detailed' : 'compact'; }
 export function resolveStatusDockAlignment(value: unknown): StatusDockAlignment { return value === 'left' || value === 'right' ? value : 'center'; }
 
 export function resolveStatusDockClickAction(value: unknown): TaskFinderResultBehavior { return normalizeTaskFinderResultBehavior(value, 'source-and-editor'); }
+
+export function normalizeStatusDockPosition(value: unknown): StatusDockPosition | null {
+	if (!value || typeof value !== 'object') return null;
+	const { x, y } = value as Partial<StatusDockPosition>;
+	return typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)
+		? { x, y }
+		: null;
+}
 
 export const STATUS_DOCK_TIMER_DIAL_SIZES = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5] as const;
 export const DEFAULT_STATUS_DOCK_TIMER_DIAL_SIZE = 1;
@@ -1702,6 +1711,7 @@ export interface OperonSettings extends TaskCardSettings {
 	statusDockVisible?: boolean;
 	statusDockSections?: StatusDockSection[];
 	statusDockClickAction?: TaskFinderResultBehavior;
+	statusDockPosition: StatusDockPosition | null;
 	miniCalendarClickAction?: TaskFinderResultBehavior;
 	miniCalendarDailyClickAction?: MiniCalendarClickAction;
 	miniCalendarWeeklyClickAction?: MiniCalendarClickAction;
@@ -2543,6 +2553,7 @@ export const DEFAULT_SETTINGS: OperonSettings = {
 	upcomingSidebarSide: 'left',
 	upcomingTaskColorSource: 'noColor',
 	upcomingShowStatusBar: true,
+	statusDockPosition: null,
 
 	pinnedTasksDesktopSurface: 'floating',
 	pinnedTasksSidebarSide: 'left',
@@ -4606,6 +4617,7 @@ export function migrateSettings(raw: unknown): OperonSettings {
 	else delete out.statusDockMode;
 	if (src.statusDockAlignment === 'left' || src.statusDockAlignment === 'center' || src.statusDockAlignment === 'right') out.statusDockAlignment = src.statusDockAlignment;
 	else delete out.statusDockAlignment;
+	out.statusDockPosition = normalizeStatusDockPosition(src.statusDockPosition);
 	out.taskEditorPosition = src.taskEditorPosition === 'left' ? 'left' : 'right';
 	out.taskEditorFileShowSource = typeof src.taskEditorFileShowSource === 'boolean' ? src.taskEditorFileShowSource : true;
 	out.taskEditorInlineShowSource = src.taskEditorInlineShowSource === true;

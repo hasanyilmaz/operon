@@ -9,7 +9,7 @@ import { getNativePropertyIndex } from '../indexer/native-property-index';
 import type { FlowTimeTimerSettings } from '../systems/flow-time-controls';
 import type { KanbanPreset } from '../types/kanban';
 import { resolveKanbanAxes } from '../core/kanban-axis-model';
-import { DEFAULT_STATUS_DOCK_TIMER_DIAL_SIZE, normalizeStatusDockTimerDialSize, normalizeTaskAfterCreateAction, normalizeFilterSet } from '../types/settings';
+import { DEFAULT_STATUS_DOCK_TIMER_DIAL_SIZE, normalizeStatusDockPosition, normalizeStatusDockTimerDialSize, normalizeTaskAfterCreateAction, normalizeFilterSet, type StatusDockPosition } from '../types/settings';
 import { withCustomPropertyTypeWriteLock } from '../core/custom-property-type-sync';
 import type { CustomKeyReusePreparation } from '../ui/custom-key-type-reuse';
 import { resolveInlinePropertyDefinition, cloneInlinePropertyDefinitions, reconcileInlinePropertyDefinitions, retainInlinePropertyDefinition, type InlinePropertyDefinition, type InlinePropertyDefinitions } from '../core/inline-property-definitions';
@@ -1059,6 +1059,29 @@ export class OperonStorage {
 				return { ...current, ui: { ...current.ui, statusDock: { ...current.ui.statusDock, [field]: value } } };
 			}, matches);
 			Object.assign(this.settings, { [key]: value });
+		});
+	}
+
+	async saveStatusDockPosition(position: StatusDockPosition | null): Promise<void> {
+		const next = normalizeStatusDockPosition(position);
+		if (position !== null && next === null) throw new Error('Invalid Status Dock position');
+		await this.enqueueSettingsTransaction(async () => {
+			const expected = this.settings.statusDockPosition;
+			if (next?.x === expected?.x && next?.y === expected?.y) return;
+			await this.dataPackageStore.updateDataPackageCas(current => {
+				const stored = normalizeStatusDockPosition(current.ui.statusDock?.position);
+				if (stored?.x !== expected?.x || stored?.y !== expected?.y) {
+					throw new Error('Status Dock position changed on disk');
+				}
+				const ui = { ...current.ui };
+				const statusDock = { ...ui.statusDock };
+				if (next) statusDock.position = next;
+				else delete statusDock.position;
+				if (Object.keys(statusDock).length) ui.statusDock = statusDock;
+				else delete ui.statusDock;
+				return { ...current, ui };
+			}, () => this.settings.statusDockPosition === expected);
+			this.settings.statusDockPosition = next;
 		});
 	}
 

@@ -17490,6 +17490,7 @@ export default class OperonPlugin extends Plugin {
 				indexer: this.indexer, timeTracker: this.timeTracker, breakController: this.flowTimeBreakController,
 				flowTimeControls: this.flowTimeControls,
 				getSettings: () => this.settings,
+				savePosition: asyncHandler('status dock position save failed', position => this.storage.saveStatusDockPosition(position)),
 				sessionActions: {
 					openSession: (session, guard) => new Promise<void>(resolve => this.openCalendarTrackedSessionEditor(session, resolve, guard)),
 					clickIcon: id => this.handleTaskIconClick(id),
