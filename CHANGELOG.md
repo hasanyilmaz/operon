@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed automation rule counters that sometimes stayed on **Could not calculate** after task indexing finished.
 - Fixed **Mark as done** failing after a **File Task** was edited outside Operon, which could prevent the next occurrence in a recurring series. ([#356](https://github.com/hasanyilmaz/operon/issues/356))
 - Fixed unnecessary **Reading View** redraws after note property changes, keeping Markdown tables and interactive fields in place. ([#360](https://github.com/hasanyilmaz/operon/issues/360))
+- Fixed **Lightbox** rendering a Markdown heading immediately after note properties as body text.
 
 ### Security
 
