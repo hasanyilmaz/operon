@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Validation
+
+## [4.10.1] - 2026-12-11
+
 ### Improved
 
 - The **Status Dock** remembers where you move it and restores that position when Obsidian reopens. Focus the drag handle and press **Home** to return it to its default position.
