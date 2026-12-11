@@ -109,8 +109,8 @@
     },
     {
       "path": "DOCS-021 Task Editor.md",
-      "sha256": "8ec3fcd7784a7e199071567e52bfe9c088efc56b712e659870cd5cc943f345e6",
-      "bytes": 23750
+      "sha256": "55b32d58956ad0f18149a88feb4b9a5f4b3ab7a4c98f4b6278f084f784b4fa46",
+      "bytes": 23823
     },
     {
       "path": "DOCS-022 Command palette reference.md",
@@ -209,8 +209,8 @@
     },
     {
       "path": "DOCS-041 Task chips display and behavior.md",
-      "sha256": "662e7d7f4b67e8154cbd812ae7ad8a27aef2b6441065aeb74b4df221afb13753",
-      "bytes": 23053
+      "sha256": "7adf7cd01c37c42a0ec793c58f2aff2b4c6bdb95918331eec96ef54744b84d7e",
+      "bytes": 23112
     },
     {
       "path": "DOCS-042 Contextual menu actions.md",
@@ -584,8 +584,8 @@
     },
     {
       "path": "DOCS-116 Reminders.md",
-      "sha256": "3065c281821e9146aefc26f573d68e80b97ddadd89ce48e85ad8175d6b415ce6",
-      "bytes": 17295
+      "sha256": "c73675b65c238de07afc3c6c93253afe694dea17951570de537257ae78dc8de8",
+      "bytes": 17091
     },
     {
       "path": "DOCS-117 Reminder rules.md",
@@ -674,8 +674,8 @@
     },
     {
       "path": "DOCS-134 Backup and restore settings.md",
-      "sha256": "6039b27294f3901748d9f95aa83a510baa6ba53ea667cc4db5cd103b93e2325f",
-      "bytes": 9743
+      "sha256": "3bfa4bbcf1f7bc28caa8b498d9b020b715a33b91f8e59cfe95ff228c385423be",
+      "bytes": 9791
     },
     {
       "path": "DOCS-135 Convert task to plain.md",
@@ -764,8 +764,8 @@
     },
     {
       "path": "DOCS-152 Status Dock.md",
-      "sha256": "461a6a0f15fd5eee0f9fd63118edb0462944f05185e11913662a10eae1cad4a0",
-      "bytes": 16284
+      "sha256": "de60c85b9c95c124e8bdf01fed79db49eb3cd42c7ec0732e955bce81b5118b3d",
+      "bytes": 16375
     },
     {
       "path": "DOCS-153 Kanban presets.md",
@@ -784,8 +784,8 @@
     },
     {
       "path": "DOCS-156 Automations.md",
-      "sha256": "1ba24df78dc81110f2668cacf2655ebbe13e9cab51c1f4e771030b0fd5ea5934",
-      "bytes": 13702
+      "sha256": "cec58bce654fe6124e41b746519524e795f9f0e9c95d526f00e4883afeb82902",
+      "bytes": 13804
     },
     {
       "path": "DOCS-157 URI Finder.md",
@@ -793,5 +793,5 @@
       "bytes": 4059
     }
   ],
-  "generatedAt": "2026-12-04T07:53:32.993Z"
+  "generatedAt": "2026-12-11T14:39:22.846Z"
 }

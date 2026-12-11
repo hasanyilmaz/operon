@@ -2,7 +2,7 @@
 Notes: Customize the desktop Status Dock, track time, and open task and session lists
 Icon: panel-bottom
 Color: "#0F766E"
-Updated: 2026-11-18T16:34:55+03:00
+Updated: 2026-12-11T15:24:54+01:00
 ---
 
 # Status Dock
@@ -17,7 +17,7 @@ The **Status Dock** brings time tracking, calendar tasks, task lists, session hi
 
 The dock is visible by default near the bottom center of each desktop window with a main workspace tab. It is positioned within the window viewport, so scrolling a note does not move it. It is not inserted into sidebars or lightbox content; opening a lightbox does not remove the dock behind it.
 
-Drag the **six-dot handle** to move it. With the handle focused, arrow keys move it and **Home** resets its position. The dock stays within the available window bounds. Position is temporary: restarting Obsidian restores the centered default.
+Drag the **six-dot handle** to move the dock. With the handle focused, the arrow keys move it too. Operon saves the last position and restores it when Obsidian reopens, keeping the dock within the visible area of the window. Press **Home** with the handle focused to clear the saved position and return the dock to the bottom center.
 
 Use **Show Status Dock** under **Settings → Operon → Interface → Status Dock → General Settings**, or run **Operon: Toggle status dock** from the command palette. Both change the same visibility preference across windows, and your choice survives an Obsidian restart. A running timer or break continues when the dock is hidden.
 

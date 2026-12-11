@@ -2,7 +2,7 @@
 Notes: Run a rule on demand or automatically update tasks that meet its conditions
 Icon: cog
 Color: "#475569"
-Updated: 2026-11-25T20:00:12+03:00
+Updated: 2026-12-11T15:24:54+01:00
 ---
 
 # Automations
@@ -34,7 +34,7 @@ Suppose the Projects folder contains 12 tasks. Five are scheduled for today, and
 | **Triggers · 5 Tasks** | The five tasks in scope scheduled for today, including the two already tagged. |
 | **3 tasks will change** beside **Run** | The three tasks that will gain the tag. A task counts once even if several actions change it. |
 
-Click any counter to open its list. The editor previews group tasks by **Last Modified**, with higher priorities first within each day. Subtasks start collapsed. You can open a task’s editor from the list, then return to the rule. The previews update as you change the draft. A parent whose modification time updates because its child changed adds nothing to the Actions count unless an action also changes that parent directly.
+Click any counter to open its list. The editor previews group tasks by **Last Modified**, with higher priorities first within each day. Subtasks start collapsed. You can open a task’s editor from the list, then return to the rule. The previews update as you change the draft. If Operon is still indexing when you open the rule, the counters recalculate once the index is ready. A parent whose modification time updates because its child changed adds nothing to the Actions count unless an action also changes that parent directly.
 
 ## Run a rule once
 
