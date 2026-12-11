@@ -384,8 +384,8 @@ export class OperonIndexer {
 	private debounceMs: number;
 
 
-	/** Callback fired after every reindex completes (use to refresh views) */
-	onIndexUpdated: (() => void) | null = null;
+	/** Report whether views may need to rebuild task content after an index update. */
+	onIndexUpdated: ((mayHaveTaskChanges: boolean) => void) | null = null;
 	private readonly indexUpdatedListeners = new Set<() => void>();
 	onIndexV8Persisted: (() => void) | null = null;
 	onTasksRemoved: ((removedTasks: IndexedTask[], evidence?: { kind: 'source-scan' | 'file-delete'; filePaths?: readonly string[] }) => void) | null = null;
@@ -458,8 +458,8 @@ export class OperonIndexer {
 		};
 	}
 
-	private notifyIndexUpdated(): void {
-		this.onIndexUpdated?.();
+	private notifyIndexUpdated(mayHaveTaskChanges = true): void {
+		this.onIndexUpdated?.(mayHaveTaskChanges);
 		for (const listener of [...this.indexUpdatedListeners]) {
 			try {
 				listener();
@@ -976,7 +976,7 @@ export class OperonIndexer {
 				this.onTasksRemoved?.(removedTasks);
 			}
 			if (options.notify !== false) {
-				this.notifyIndexUpdated();
+				this.notifyIndexUpdated(beforeById.size > 0);
 			}
 			enginePerfLog(
 				'index.reindex.incremental',
@@ -1045,7 +1045,7 @@ export class OperonIndexer {
 
 		// Notify listeners that the index has changed (e.g. refresh views)
 		if (options.notify !== false) {
-			this.notifyIndexUpdated();
+			this.notifyIndexUpdated(affectedOperonIds.size > 0);
 		}
 		enginePerfLog(
 			'index.reindex.incremental',
@@ -1429,7 +1429,7 @@ export class OperonIndexer {
 			this.onTasksRemoved?.(actuallyRemovedTasks, { kind: 'source-scan', filePaths: [...scannedPaths] });
 		}
 		if (options.notify !== false) {
-			this.notifyIndexUpdated();
+			this.notifyIndexUpdated(affectedOperonIds.size > 0);
 		}
 		enginePerfLog(
 			'index.reindex.incremental',

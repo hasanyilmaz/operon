@@ -38,7 +38,10 @@ function trackerOrigin(record: ActiveTrackerRecord): string {
 }
 
 export type TimeTrackerEvent = 'tick' | 'state' | 'history' | 'transition';
-export interface TimeTrackerEventContext { source: ActiveTrackerChangeSource; }
+export interface TimeTrackerEventContext {
+	source: ActiveTrackerChangeSource;
+	fromIndexRefresh?: true;
+}
 type TimeTrackerListener = (event: TimeTrackerEvent, context?: TimeTrackerEventContext) => void;
 
 interface InternalActiveTracker {
@@ -182,9 +185,12 @@ export class TimeTracker {
 		}
 	}
 
-	private emit(event: TimeTrackerEvent): void {
+	private emit(event: TimeTrackerEvent, fromIndexRefresh?: true): void {
 		for (const listener of this.listeners) {
-			listener(event, { source: this.activeTrackerStore.getChangeSource?.() ?? 'local' });
+			listener(event, {
+				source: this.activeTrackerStore.getChangeSource?.() ?? 'local',
+				...(fromIndexRefresh ? { fromIndexRefresh } : {}),
+			});
 		}
 	}
 
@@ -234,6 +240,7 @@ export class TimeTracker {
 
 	private async resumeFromIndexInternal(options: ResumeFromIndexOptions): Promise<void> {
 		if (this.disposed) return;
+		const fromIndexRefresh = options.migrateLegacy ? undefined : true;
 		const storedActive = this.activeTrackerStore.getActiveForUser();
 		if (storedActive) {
 			this.activeTracker = this.activeRecordToInternal(storedActive);
@@ -241,18 +248,18 @@ export class TimeTracker {
 				&& !this.activeTrackerStore.refreshFromDisk) {
 				await this.clearActiveTracker();
 				this.stopTicker();
-				this.emit('state');
+				this.emit('state', fromIndexRefresh);
 				return;
 			}
 			this.startTicker();
-			this.emit('state');
+			this.emit('state', fromIndexRefresh);
 			return;
 		}
 
 		if (!options.migrateLegacy) {
 			this.activeTracker = null;
 			this.stopTicker();
-			this.emit('state');
+			this.emit('state', fromIndexRefresh);
 			return;
 		}
 

@@ -1500,6 +1500,8 @@ interface RefreshViewsOptions {
 	statusCycleTrace?: StatusCyclePerfTrace | null;
 	reason?: string;
 	markdownScope?: MarkdownRefreshScope;
+	/** Null refreshes mounted Reading sections without rebuilding their preview. */
+	readingViewFallbackScope?: MarkdownRefreshScope | null;
 	preserveKanbanViewport?: boolean;
 	/**
 	 * True only for the refresh that follows an index update. Such passes may
@@ -1538,6 +1540,7 @@ interface MarkdownTaskSurfaceRefreshOptions {
 	scope?: MarkdownRefreshScope;
 	forceTaskWikilinkOverlayFilePath?: string;
 	forceReadingViewRerender?: boolean;
+	readingViewFallbackScope?: MarkdownRefreshScope | null;
 }
 
 type DuplicateAlertStatusBarState = 'hidden' | 'conflict' | 'resolved';
@@ -1826,6 +1829,7 @@ export default class OperonPlugin extends Plugin {
 	private dynamicFileTaskFilterReadingInstances = new WeakMap<HTMLElement, FilterSurfaceInstance>();
 	private dynamicFileTaskFilterReadingOwners = new WeakMap<HTMLElement, { view: MarkdownView; root: HTMLElement; filePath: string }>();
 	private deferredRefreshTimer: WindowTimeoutHandle | null = null;
+	private deferredReadingViewFallbackScope: MarkdownRefreshScope | null = null;
 	private editableFocusRefreshTimer: WindowTimeoutHandle | null = null;
 	private refreshViewsFrame: number | null = null;
 	private refreshViewsFollowupRequested = false;
@@ -1834,13 +1838,14 @@ export default class OperonPlugin extends Plugin {
 	private refreshViewsPendingRequestCount = 0;
 	private refreshViewsPendingPerfContext: RefreshViewsPerfContext | null = null;
 	private refreshViewsPendingMarkdownScope: MarkdownRefreshScope | null = null;
+	private refreshViewsPendingReadingViewFallbackScope: MarkdownRefreshScope | null = null;
 	private refreshViewsPendingPreserveKanbanViewport = false;
 	private livePreviewAuthoringCursorRestoreLease: LivePreviewAuthoringCursorRestoreLease | null = null;
 	private livePreviewAuthoringCursorRestoreClearTimer: WindowTimeoutHandle | null = null;
 	private indexSideEffectTimer: WindowTimeoutHandle | null = null;
 	private indexV8CleanupMaintenance: IndexV8MaintenanceHandle | null = null;
 	private indexSideEffectRunning = false;
-	private indexSideEffectFollowupRequested = false;
+	private indexSideEffectsPendingReadingViewFallback: boolean | null = null;
 	private indexSideEffectSettlement!: RuntimeSettlementBarrierV1;
 	private projectSerialIndexReconcileScheduler: CoalescedAsyncScheduler | null = null;
 	private projectSerialIndexReconcilePendingBeforeStartup = false;
@@ -17153,9 +17158,9 @@ export default class OperonPlugin extends Plugin {
 
 		// Refresh sidebar views whenever the index is updated
 		// Suppressed during startup — onLayoutReady handles the authoritative render
-		this.indexer.onIndexUpdated = () => {
+		this.indexer.onIndexUpdated = mayHaveTaskChanges => {
 			if (!this.startupReady) return;
-			this.scheduleIndexSideEffects();
+			this.scheduleIndexSideEffects(mayHaveTaskChanges);
 			this.indexV8CleanupMaintenance?.request();
 		};
 		this.indexer.onIndexV8Persisted = () => {
@@ -17184,7 +17189,7 @@ export default class OperonPlugin extends Plugin {
 			this.timeTracker.subscribe((event, context) => {
 				if (event !== 'state') return;
 				this.reconcileFileTaskArchiveAfterTimerStateChange(context?.source);
-				this.refreshTimerStateSurfaces();
+				this.refreshTimerStateSurfaces(context?.fromIndexRefresh ? null : undefined);
 			}),
 		);
 
@@ -17799,6 +17804,7 @@ export default class OperonPlugin extends Plugin {
 			clearWindowTimeout(this.deferredRefreshTimer);
 			this.deferredRefreshTimer = null;
 		}
+		this.deferredReadingViewFallbackScope = null;
 		if (this.editableFocusRefreshTimer) {
 			clearWindowTimeout(this.editableFocusRefreshTimer);
 			this.editableFocusRefreshTimer = null;
@@ -24366,25 +24372,43 @@ export default class OperonPlugin extends Plugin {
 	 * Reading View uses the same native/concealed product language as Live Preview,
 	 * but renders from markdown preview DOM instead of CM6 decorations.
 	 */
-	private readonly readingInlineMounts = new Map<HTMLElement, { sourcePath: string; refresh: () => void }>();
+	private readonly readingInlineMounts = new Map<HTMLElement, {
+		sourcePath: string;
+		refresh: (ownsElement?: (element: HTMLElement) => boolean) => void;
+	}>();
 
-	private refreshRetainedReadingSections(root: HTMLElement, sourcePath: string): boolean {
-		if (!root.querySelector('[data-operon-reading-task-id], [data-operon-task-wikilink-wrapper]')) return false;
+	private refreshRetainedReadingSections(root: HTMLElement, sourcePath: string, inPlaceOnly = false): boolean {
+		const hasRetainedTasks = !!root.querySelector('[data-operon-reading-task-id], [data-operon-task-wikilink-wrapper]');
+		if (!hasRetainedTasks && !(inPlaceOnly && root.querySelector('a.internal-link'))) return false;
+		const embedSelector = '.markdown-embed';
 		let found = false;
 		for (const [element, mount] of this.readingInlineMounts) {
 			if (!element.isConnected) { this.readingInlineMounts.delete(element); continue; }
-			if (mount.sourcePath !== sourcePath || !root.contains(element)) continue;
-			for (const row of Array.from(element.querySelectorAll<HTMLElement>('[data-operon-reading-task-id]'))) {
-				if (!this.indexer.getTask(row.dataset.operonReadingTaskId ?? '')) return false;
+			if ((!inPlaceOnly && mount.sourcePath !== sourcePath) || !root.contains(element)) continue;
+			const embed = inPlaceOnly ? element.closest(embedSelector) : null;
+			if (embed === element) continue;
+			// An embedded note's own section resolves its links with its source path.
+			const ownsElement = inPlaceOnly ? (node: HTMLElement) => node.closest(embedSelector) === embed : undefined;
+			if (ownsElement && !Array.from(element.querySelectorAll<HTMLElement>(
+				'[data-operon-reading-task-id], [data-operon-task-wikilink-wrapper], a.internal-link',
+			)).some(ownsElement)) continue;
+			const rows = Array.from(element.querySelectorAll<HTMLElement>('[data-operon-reading-task-id]'));
+			if (rows.some(row => (!ownsElement || ownsElement(row)) && !this.indexer.getTask(row.dataset.operonReadingTaskId ?? ''))) {
+				if (!inPlaceOnly) return false;
+				continue;
 			}
-			try { mount.refresh(); } catch { return false; }
-			found = true;
+			try {
+				mount.refresh(ownsElement);
+				found = true;
+			} catch {
+				if (!inPlaceOnly) return false;
+			}
 		}
 		return found;
 	}
 
 		private registerReadingModeProcessor(): void {
-			const processSection = (el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
+			const processSection = (el: HTMLElement, ctx: MarkdownPostProcessorContext, ownsElement?: (element: HTMLElement) => boolean): void => {
 				if (this.isRenderedCodeElement(el)) return;
 				const rootSectionInfo = ctx.getSectionInfo(el);
 				const fenceCache: ReadingFenceCache = new Map();
@@ -24431,6 +24455,7 @@ export default class OperonPlugin extends Plugin {
 			const sectionCursors = new Map<string, number>();
 
 			for (const li of Array.from(listItems)) {
+				if (ownsElement && !ownsElement(li)) continue;
 				if (this.isRenderedCodeElement(li)) continue;
 
 				const sectionInfo = ctx.getSectionInfo(li);
@@ -24609,6 +24634,7 @@ export default class OperonPlugin extends Plugin {
 								return renderedDescription;
 							};
 							const previousRow = li.querySelector<HTMLElement>(':scope > .operon-reading-task-row');
+								if (ownsElement && previousRow?.querySelector('.markdown-embed')) continue;
 							const nextRow = updateReadingInlineTaskRow(previousRow, indexed, callbacks, renderDescription, {
 								refreshSignature,
 								readOnly: resolvedTask.readOnly,
@@ -24619,6 +24645,12 @@ export default class OperonPlugin extends Plugin {
 								renderContext,
 							});
 							if (nextRow !== previousRow) {
+									if (ownsElement && Array.from(li.querySelectorAll('.markdown-embed')).some(
+										embed => !nestedLists.some(nested => nested.contains(embed)),
+									)) {
+										cleanupOperonRenderRoot(nextRow);
+										continue;
+									}
 								if (previousRow) cleanupOperonRenderRoot(previousRow);
 								for (const nested of nestedLists) nested.remove();
 								li.empty();
@@ -24633,8 +24665,9 @@ export default class OperonPlugin extends Plugin {
 
 			enhanceReadingTaskFileWikilinks(el, ctx.sourcePath, linkOverlayCallbacks, {
 				sourceText: rootSectionInfo?.text ?? '',
+				ownsElement,
 			});
-			applyFileTaskPropertyVisibility(el, this.indexer.getFileTaskByPath(ctx.sourcePath) ?? null, this.settings.keyMappings);
+			applyFileTaskPropertyVisibility(el, this.indexer.getFileTaskByPath(ctx.sourcePath) ?? null, this.settings.keyMappings, ownsElement);
 			this.scheduleDynamicFileTaskFilterReadingMount(ctx.sourcePath);
 		};
 		this.registerMarkdownPostProcessor((el: HTMLElement, ctx: MarkdownPostProcessorContext) => {
@@ -24643,7 +24676,7 @@ export default class OperonPlugin extends Plugin {
 			if (!mounts.has(el)) ctx.addChild(new class extends MarkdownRenderChild {
 				onunload(): void { mounts.delete(el); cleanupOperonRenderRoot(el); }
 			}(el));
-			this.readingInlineMounts.set(el, { sourcePath: ctx.sourcePath, refresh: () => processSection(el, ctx) });
+			this.readingInlineMounts.set(el, { sourcePath: ctx.sourcePath, refresh: ownsElement => processSection(el, ctx, ownsElement) });
 		});
 		this.register(() => this.readingInlineMounts.clear());
 	}
@@ -25148,7 +25181,7 @@ export default class OperonPlugin extends Plugin {
 		this.tableFilePropertyRefreshTimer = setWindowTimeout(() => {
 			this.tableFilePropertyRefreshTimer = null;
 			if (this.tableMutationRefreshDepth > 0) { this.tableMutationRefreshPending = true; return; }
-			this.refreshViews({ reason: 'file-properties' });
+			this.refreshViews({ reason: 'file-properties', readingViewFallbackScope: null });
 		}, delayMs);
 	}
 
@@ -26943,10 +26976,11 @@ export default class OperonPlugin extends Plugin {
 	/**
 	 * Refresh all open Operon views (pinned dock, filter view).
 	 */
-	private scheduleIndexSideEffects(): void {
+	private scheduleIndexSideEffects(allowReadingViewFallback = true): void {
 		this.indexSideEffectSettlement.ensure();
 		this.scheduleProjectSerialIndexReconcile();
-		this.indexSideEffectFollowupRequested = true;
+		this.indexSideEffectsPendingReadingViewFallback =
+			this.indexSideEffectsPendingReadingViewFallback === true || allowReadingViewFallback;
 		if (this.indexSideEffectTimer || this.indexSideEffectRunning) return;
 
 		this.indexSideEffectTimer = setWindowTimeout(() => {
@@ -26963,7 +26997,7 @@ export default class OperonPlugin extends Plugin {
 			clearWindowTimeout(this.indexSideEffectTimer);
 			this.indexSideEffectTimer = null;
 		}
-		if (this.indexSideEffectFollowupRequested) {
+		if (this.indexSideEffectsPendingReadingViewFallback !== null) {
 			await this.runScheduledIndexSideEffects();
 		}
 	}
@@ -27007,38 +27041,44 @@ export default class OperonPlugin extends Plugin {
 		if (this.indexSideEffectRunning) return;
 
 		this.indexSideEffectRunning = true;
-		this.indexSideEffectFollowupRequested = false;
+		const allowReadingViewFallback = this.indexSideEffectsPendingReadingViewFallback ?? true;
+		this.indexSideEffectsPendingReadingViewFallback = null;
 		const startedAt = enginePerfNow();
 		try {
 			const sideEffects: Array<Promise<unknown>> = [
 				this.timeTracker.resumeFromIndex(),
 				this.recurrenceService.reconcileStoredSeries(),
-				this.reconcileAdditiveDependencyLinksWhenSafe(),
 			];
+			const reconcileDependencies = this.reconcileAdditiveDependencyLinksWhenSafe();
 			if (this.settings.pinnedDockAutoUnpinFinished) {
 				sideEffects.push(this.autoUnpinFinishedTasks());
 			}
 
-			const results = await Promise.allSettled(sideEffects);
+			const results = await Promise.allSettled([reconcileDependencies, ...sideEffects] as const);
 			for (const result of results) {
 				if (result.status === 'rejected') {
 					console.warn('Operon: index side effect failed', result.reason);
 					this.indexSideEffectSettlement.recordFailure(result.reason);
 				}
 			}
-			this.refreshViews({ fromIndexUpdate: true });
+			// Relationship repair can update tasks through reindexes that do not notify views.
+			const dependencies = results[0];
+			const mayHaveRepairedDependencies = dependencies.status === 'rejected' || dependencies.value > 0;
+			this.refreshViews({
+				fromIndexUpdate: true,
+				readingViewFallbackScope: allowReadingViewFallback || mayHaveRepairedDependencies ? undefined : null,
+			});
 			this.syncDuplicateConflictUi(true);
 		} finally {
 			this.indexSideEffectRunning = false;
 			enginePerfLog('onIndexUpdated.sideEffects', `${Math.round(enginePerfNow() - startedAt)}ms`);
-			if (this.indexSideEffectFollowupRequested) {
-				this.indexSideEffectFollowupRequested = false;
-				this.scheduleIndexSideEffects();
+			if (this.indexSideEffectsPendingReadingViewFallback !== null) {
+				this.scheduleIndexSideEffects(this.indexSideEffectsPendingReadingViewFallback);
 			} else {
 				this.indexSideEffectSettlement.settleIfIdle(
 					!this.indexSideEffectTimer
 					&& !this.indexSideEffectRunning
-					&& !this.indexSideEffectFollowupRequested,
+					&& this.indexSideEffectsPendingReadingViewFallback === null,
 				);
 			}
 		}
@@ -27570,6 +27610,14 @@ export default class OperonPlugin extends Plugin {
 			this.refreshViewsPendingMarkdownScope,
 			requestMarkdownScope,
 		);
+		const requestReadingViewFallbackScope = resolvedOptions.readingViewFallbackScope === undefined
+			? requestMarkdownScope : resolvedOptions.readingViewFallbackScope;
+		if (requestReadingViewFallbackScope) {
+			this.refreshViewsPendingReadingViewFallbackScope = mergeMarkdownRefreshScopes(
+				this.refreshViewsPendingReadingViewFallbackScope,
+				requestReadingViewFallbackScope,
+			);
+		}
 		const pendingMarkdownScope = this.refreshViewsPendingMarkdownScope
 			?? createGlobalMarkdownRefreshScope(reason, 'missing-pending-scope');
 		const surfaceMetadata = resolvedOptions.statusCycleTrace
@@ -27612,14 +27660,16 @@ export default class OperonPlugin extends Plugin {
 			const allowCalendarContentSkip = !this.refreshViewsPendingNonIndexRequest;
 			const allowCalendarStatusReconcile = !this.refreshViewsPendingCalendarStructuralRequest;
 			const preserveKanbanViewport = this.refreshViewsPendingPreserveKanbanViewport;
+			const readingViewFallbackScope = this.refreshViewsPendingReadingViewFallbackScope;
 			this.refreshViewsFollowupRequested = false;
 			this.refreshViewsPendingNonIndexRequest = false;
 			this.refreshViewsPendingCalendarStructuralRequest = false;
 			this.refreshViewsPendingRequestCount = 0;
 			this.refreshViewsPendingPerfContext = null;
 			this.refreshViewsPendingMarkdownScope = null;
+			this.refreshViewsPendingReadingViewFallbackScope = null;
 			this.refreshViewsPendingPreserveKanbanViewport = false;
-			this.renderViews(shouldScheduleFollowup, perfContext, markdownScope, allowCalendarContentSkip, preserveKanbanViewport, allowCalendarStatusReconcile);
+			this.renderViews(shouldScheduleFollowup, perfContext, markdownScope, allowCalendarContentSkip, preserveKanbanViewport, allowCalendarStatusReconcile, readingViewFallbackScope);
 		});
 	}
 
@@ -27630,6 +27680,7 @@ export default class OperonPlugin extends Plugin {
 		allowCalendarContentSkip = false,
 		preserveKanbanViewport = false,
 		allowCalendarStatusReconcile = false,
+		readingViewFallbackScope: MarkdownRefreshScope | null = markdownScope,
 	): void {
 		for (const leaf of this.app.workspace.getLeavesOfType(MINI_CALENDAR_VIEW_TYPE)) {
 			if (leaf.view instanceof MiniCalendarView) leaf.view.render();
@@ -27713,7 +27764,7 @@ export default class OperonPlugin extends Plugin {
 			this.recordRefreshViewsPerfStage(stageTimings, perfContext, 'tracker-status', trackerStatusStartedAt);
 		}
 		const markdownStartedAt = perfContext ? enginePerfNow() : 0;
-		const markdownResult = this.refreshMarkdownTaskSurfaces({ scope: markdownScope });
+		const markdownResult = this.refreshMarkdownTaskSurfaces({ scope: markdownScope, readingViewFallbackScope });
 		this.recordRefreshViewsPerfStage(
 			stageTimings,
 			perfContext,
@@ -27784,6 +27835,13 @@ export default class OperonPlugin extends Plugin {
 			if (this.deferredRefreshTimer) {
 				clearWindowTimeout(this.deferredRefreshTimer);
 			}
+			// A later background refresh must preserve a pending, scoped task rebuild.
+			if (readingViewFallbackScope) {
+				this.deferredReadingViewFallbackScope = mergeMarkdownRefreshScopes(
+					this.deferredReadingViewFallbackScope,
+					readingViewFallbackScope,
+				);
+			}
 			const followupContext = perfContext
 				? {
 					...perfContext,
@@ -27792,11 +27850,14 @@ export default class OperonPlugin extends Plugin {
 				: null;
 				this.deferredRefreshTimer = setWindowTimeout(() => {
 					this.deferredRefreshTimer = null;
+				const fallbackScope = this.deferredReadingViewFallbackScope;
+				this.deferredReadingViewFallbackScope = null;
 					this.refreshViews({
 						scheduleFollowup: false,
 						statusCycleTrace: followupContext?.trace ?? null,
 					reason: followupContext?.reason ?? markdownScope.reason,
 					markdownScope: followupContext?.markdownScope ?? markdownScope,
+					readingViewFallbackScope: fallbackScope,
 					});
 				}, 180);
 			}
@@ -27809,7 +27870,7 @@ export default class OperonPlugin extends Plugin {
 		}
 	}
 
-	private refreshTimerStateSurfaces(): void {
+	private refreshTimerStateSurfaces(readingViewFallbackScope?: MarkdownRefreshScope | null): void {
 		for (const leaf of this.app.workspace.getLeavesOfType(MINI_CALENDAR_VIEW_TYPE)) {
 			callUnknownMethod(leaf.view, 'refreshCompactTasks');
 		}
@@ -27839,7 +27900,7 @@ export default class OperonPlugin extends Plugin {
 		this.statusDock?.refresh();
 		this.trackerStatusBar?.render();
 		this.upcomingStatusBar?.render();
-		this.refreshMarkdownTaskSurfaces();
+		this.refreshMarkdownTaskSurfaces({ readingViewFallbackScope });
 		if (this.embedTableDeps) {
 			refreshEmbedTables(this.embedTableDeps);
 		}
@@ -27952,6 +28013,8 @@ export default class OperonPlugin extends Plugin {
 		// so they rebuild with fresh index data (same pattern as FilterView.render()).
 		const scope = options.scope ?? createGlobalMarkdownRefreshScope('markdown-refresh', 'unscoped-request');
 		const scopedFilePaths = scope.mode === 'scoped' ? new Set(scope.filePaths) : null;
+		const fallbackScope = options.readingViewFallbackScope === undefined ? scope : options.readingViewFallbackScope;
+		const fallbackPaths = fallbackScope?.mode === 'scoped' ? new Set(fallbackScope.filePaths) : null;
 		let refreshedLeaves = 0;
 		let skippedLeaves = 0;
 		const refreshEffect = options.resetLivePreviewReveal
@@ -27965,11 +28028,23 @@ export default class OperonPlugin extends Plugin {
 			]
 			: [refreshEffect];
 		for (const view of this.getDynamicFileTaskFilterMarkdownViews()) {
-			if (scopedFilePaths && (!view.file || !scopedFilePaths.has(view.file.path))) {
+			const filePath = view.file?.path ?? '';
+			const canRebuildReadingView = fallbackScope !== null && (!fallbackPaths || fallbackPaths.has(filePath));
+			if (scopedFilePaths && !scopedFilePaths.has(filePath)
+				&& (!canRebuildReadingView || options.forceReadingViewRerender === true || view.getMode() !== 'preview')) {
 				skippedLeaves++;
 				continue;
 			}
 			if (view.getMode() === 'preview' && options.forceReadingViewRerender !== true) {
+				if (!canRebuildReadingView) {
+					try {
+						const hasDynamicFilter = filePath && view.contentEl.querySelector(`.${DYNAMIC_FILE_TASK_FILTER_HOST_CLASS}`);
+						if (hasDynamicFilter) this.scheduleDynamicFileTaskFilterReadingMount(filePath);
+						if (this.refreshRetainedReadingSections(view.contentEl, filePath, true) || hasDynamicFilter) refreshedLeaves++;
+						else skippedLeaves++;
+					} catch { skippedLeaves++; }
+					continue;
+				}
 				try {
 					if (this.isUnrelatedReadingTaskView(view)) { skippedLeaves++; continue; }
 				} catch { /* Unavailable metadata or detached views keep the existing fallback. */ }
@@ -27978,7 +28053,7 @@ export default class OperonPlugin extends Plugin {
 			if (view.getMode() === 'preview') {
 				try {
 					// Index-only changes must rebuild cached Reading sections too.
-					if (options.forceReadingViewRerender === true || !this.refreshRetainedReadingSections(view.contentEl, view.file?.path ?? '')) {
+					if (options.forceReadingViewRerender === true || !this.refreshRetainedReadingSections(view.contentEl, filePath)) {
 						view.previewMode.rerender(options.forceReadingViewRerender !== false);
 					}
 				} catch { /* view may be detached */ }

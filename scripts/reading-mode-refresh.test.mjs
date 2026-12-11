@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import ts from 'typescript';
 import {build} from 'esbuild';
+import {runReadingModeBackgroundRefreshTests} from './reading-mode-background-refresh.test.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const dir=fs.mkdtempSync(path.join(tmpdir(),'operon-reading-refresh-'));
 try {
@@ -161,4 +162,5 @@ try {
   const view=plainView(),h=setup([view]);view.mode='source';h.refreshMarkdownTaskSurfaces();assert.deepEqual(view.editor.cm.effects,['index']);
  });
  console.log(`Reading refresh: ${count}/${count} passed`);
+ await runReadingModeBackgroundRefreshTests(root);
 } finally {fs.rmSync(dir,{recursive:true,force:true});}

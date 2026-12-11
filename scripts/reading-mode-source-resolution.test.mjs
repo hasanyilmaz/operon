@@ -39,7 +39,8 @@ class Element {
  addClass(c){this.classes.add(c);}
  hasAttribute(n){return this.attrs[n]!==undefined;}
  getAttribute(n){return this.attrs[n]??null;}
- matches(s){return s==='li.task-list-item'?this.tagName==='LI'&&this.classes.has('task-list-item'):s==='[data-line]'?this.hasAttribute('data-line'):s==='pre, code'?['PRE','CODE'].includes(this.tagName):false;}
+ contains(node){return this===node||this.children.some(child=>child.contains(node));}
+ matches(s){return s==='li.task-list-item'?this.tagName==='LI'&&this.classes.has('task-list-item'):s==='[data-line]'?this.hasAttribute('data-line'):s==='pre, code'?['PRE','CODE'].includes(this.tagName):s==='.markdown-embed'&&this.classes.has('markdown-embed');}
  closest(s){for(let p=this;p;p=p.parentElement)if(p.matches(s))return p;return null;}
  querySelector(s){return this.querySelectorAll(s)[0]??null;}
  querySelectorAll(s){const a=[];for(const c of this.children){if(c.matches(s))a.push(c);a.push(...c.querySelectorAll(s));}return a;}
@@ -91,6 +92,19 @@ test('visible ID wins over conflicting DOM coordinates',()=>{const text=[a,b].jo
 test('cursor fallback cannot substitute same-description task with a different ID',()=>{const other=a.replace('alpha01','beta001');const r=render([a,other].join('\n'),0,1,[{text:'Alpha {{operonId:: beta001}}',line:99}]);assert.equal(r.rows[0],null);});
 test('out-of-range and malformed line metadata is not accepted',()=>{const r=render(['Heading','',a].join('\n'),2,2,[{text:a,line:0}],[task(a,2)]);for(const raw of ['1','-1','bad','9007199254740991']){const li=new Element('LI');li.attrs['data-line']=raw;assert.equal(r.h.getReadingListItemSourceLine(li,{lineStart:2,lineEnd:2}),null);}});
 test('nested list child identity does not contaminate the parent',()=>{const parent='- [ ] Parent {{operonId:: parent1}}',child='  - [ ] Child {{operonId:: child01}}';const text=['# Section','',parent,child].join('\n');const h=new Harness();[task(parent,2),task(child,3)].forEach(t=>h.tasks.set(t.operonId,t));h.registerReadingModeProcessor();const root=new Element();const ul=root.appendChild(new Element('UL'));const p=ul.appendChild(new Element('LI','Parent {{operonId:: parent1}}'));p.addClass('task-list-item');p.appendChild(new Element('INPUT')).attrs['data-line']='0';const nested=p.appendChild(new Element('UL'));const c=nested.appendChild(new Element('LI','Child {{operonId:: child01}}'));c.addClass('task-list-item');c.appendChild(new Element('INPUT')).attrs['data-line']='1';h.processor(root,{sourcePath,getSectionInfo:()=>({text,lineStart:2,lineEnd:3}),addChild:()=>{}});assert.equal(p.children.find(e=>e.row).row.id,'parent1');assert.equal(c.children.find(e=>e.row).row.id,'child01');assert.equal(nested.parentElement,p);});
+for (const insideSublist of [true,false]) test('background row refresh preserves native embed when inside sublist='+insideSublist,()=>{
+ const {h,lis:[li]}=render(a,0,0,[{text:a,line:0}],[task(a,0)]);
+ const root=li.parentElement.parentElement;
+ const previousRow=li.children.find(child=>child.row);
+ assert.ok(previousRow);
+ const embedParent=insideSublist?li.appendChild(new Element('UL')).appendChild(new Element('LI')):li;
+ const embed=embedParent.appendChild(new Element('DIV'));
+ embed.addClass('markdown-embed');
+ h.readingInlineMounts.get(root).refresh(element=>element.closest('.markdown-embed')===null);
+ assert.equal(li.children.find(child=>child.row)===previousRow,!insideSublist);
+ assert.equal(embed.parentElement,embedParent);
+ assert.ok(li.contains(embed));
+});
 test('null section keeps the existing indexed ID fallback',()=>{const r=render(a,0,0,[{text:a,line:0}],[task(a,0)],false);assert.equal(r.rows[0].id,'alpha01');});
 
 test('rendered identity remains consistent with the shared parser for code-wrapped fields',()=>{const tick=String.fromCharCode(96);const text='- [ ] Document '+tick+'{{operonId:: fake123}}'+tick+' {{operonId:: alpha01}}';const h=new Harness();const parsedTask=task(text,0);h.tasks.set(parsedTask.operonId,parsedTask);h.registerReadingModeProcessor();const root=new Element();const li=root.appendChild(new Element('LI','Document '));li.addClass('task-list-item');li.appendChild(new Element('CODE','{{operonId:: fake123}}'));li.appendChild(new Element('SPAN',' {{operonId:: alpha01}}'));li.appendChild(new Element('INPUT')).attrs['data-line']='0';h.processor(root,{sourcePath,getSectionInfo:()=>({text,lineStart:0,lineEnd:0}),addChild:()=>{}});assert.equal(li.children.find(e=>e.row).row.id,parsedTask.operonId);assert.equal(li.children.find(e=>e.row).row.readOnly,false);});
