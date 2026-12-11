@@ -12,7 +12,7 @@ export async function runMobileFileRecurrenceTests(rootDir) {
  const ast = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
  const plugin = ast.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'OperonPlugin');
  assert.ok(plugin);
- const names = ['updateDirectTaskFieldsAndRefresh', 'isPluginTaskWritePathContained', 'commitFileTerminalRecurrenceMutation', 'runPluginUiTaskMutation', 'getTaskMutationFieldValue', 'markTaskDoneById', 'applyCheckboxStateToFieldPayload', 'updatePluginUiTaskStatusAndRefresh'];
+ const names = ['updateDirectTaskFieldsAndRefresh', 'isPluginTaskWritePathContained', 'commitFileTerminalRecurrenceMutation', 'settleFileTerminalRecurrenceCommit', 'updateTaskFieldsAndRefresh', 'resolveAfterTaskForRecurrenceMaterialization', 'refreshAggregateTotalsAfterTaskMutation', 'runPluginUiTaskMutation', 'getTaskMutationFieldValue', 'markTaskDoneById', 'applyCheckboxStateToFieldPayload', 'updatePluginUiTaskStatusAndRefresh'];
  const methods = names.map(name => {
   const method = plugin.members.find(member => member.name?.getText(ast) === name);
   assert.ok(method, name);
@@ -26,6 +26,11 @@ export async function runMobileFileRecurrenceTests(rootDir) {
 import assert from 'node:assert/strict';
 import { TFile, TFolder } from 'obsidian';
 import { TaskWriter } from './src/core/task-writer';
+import { TaskSourceRenameUncertainError } from './src/storage/task-source-rename-transaction';
+import { OperonIndexer } from './src/indexer/indexer';
+import { normalizeRepeatIdentityPayload } from './src/core/repeat-identity';
+import { buildWorkflowStatusIdentityIndex, resolveConfiguredStatusIdentity } from './src/core/workflow-status-identity';
+import { verifyRuntimeMaterializedRecurrenceSuccessorPostflightV1 } from './src/agent-runtime/runtime/semantic-transition';
 import { RecurrenceService } from './src/systems/recurrence-service';
 import { DEFAULT_SETTINGS } from './src/types/settings';
 import { getCheckboxToggleWorkflowStatus } from './src/types/pipeline';
@@ -233,6 +238,159 @@ for(const native of [false,true]) for(const stale of [false,true]) {
 nativeDraft=false;task.fieldValues=originalFields;
 assert.equal(probe.writer.prepareIndexedYamlExpectedFields(original,{_checkbox:'open'}),null,'Virtual checkbox requires an indexed File Task basis');
 console.log('File context Mark as done: real schedule/done successors, stale fields, duplicate prevention, expired guards and ordinary/native non-repeating writes passed');
+
+
+// Exercise the UI mutation through the real post-write settlement and follow-up
+// calls. Use the production indexer to project file-stat timestamps.
+const projectedIndex = new OperonIndexer(app, {getSettings:()=>probe.settings});
+const indexed = new Map();
+const indexedStats = new Map();
+const lf = String.fromCharCode(10);
+const createdAt = '2026-09-09T08:00:00';
+const storedModified = '2026-09-11T08:00:00';
+const externalEditTime = '2026-09-11T11:00:00';
+const weeklyRule = 'repeat: mode=schedule|freq=week|interval=1|days=mo,tu,we,th,fr';
+const weekly = original.replace('repeat: mode=done|freq=day|interval=1', [
+ 'datetimeCreated: '+createdAt, 'datetimeModified: '+storedModified, 'dateScheduled: 2026-09-10', weeklyRule,
+].join(lf));
+const outsideBody = 'An outside body edit'+lf;
+const ordinaryEdited = weekly.replace(weeklyRule+lf,'').replace('repeatSeriesId: series1'+lf,'').replace('repeatOccurrenceDate: 2026-09-10'+lf,'') + outsideBody;
+const originalStat = file.stat;
+let finishTime, seriesWrites = 0, editAfterCommit, hiddenArchivePath;
+const aggregateRefreshes = [], archiveSchedules = [];
+const scannedAt = async (target, text) => [...(await projectedIndex.projectAutomationSource(target,text)).tasks];
+const indexSource = async (target, content) => {
+ for (const item of await scannedAt(target,content)) indexed.set(item.operonId,item);
+ indexedStats.set(target.path, {...target.stat});
+};
+const reindexKnown = async (target, _options, known) => {
+ const content = known ?? contents.get(target.path);
+ target.stat = {...target.stat,mtime:finishTime,size:Buffer.byteLength(content)};
+ await indexSource(target,content);
+};
+const {create, getAbstractFileByPath} = app.vault;
+app.vault.create = async (filePath, content) => {
+ const created = await create(filePath,content);
+ if (content.includes('operonId: recur01')) hiddenArchivePath = created.path;
+ return created;
+};
+app.vault.getAbstractFileByPath = filePath => filePath === hiddenArchivePath ? null : getAbstractFileByPath(filePath);
+app.vault.read = async target => {
+ const content = contents.get(target.path);
+ if (!editAfterCommit || writes !== 2 || !content.includes('operonId: recur01')) return content;
+ const edited = editAfterCommit(content);
+ assert.notEqual(edited,content);
+ contents.set(target.path,edited);
+ editAfterCommit = undefined;
+ return edited;
+};
+Object.assign(indexer,{
+ getTask: id=>indexed.get(id),
+ isIndexedSourceCurrent: target => {
+  const stat = indexedStats.get(target.path);
+  return stat?.mtime === target.stat.mtime && stat.size === target.stat.size;
+ },
+ forceReindexKnownFileAfterMutation: reindexKnown,
+ forceReindexKnownFileAndResolveTaskAfterMutation:async (target,id,options,known)=>{
+  await reindexKnown(target,options,known);
+  return indexed.get(id);
+ },
+ reindexFilePath:async (filePath,options)=>reindexKnown(files.get(filePath),options),
+});
+Object.assign(probe,{
+ updateTaskFieldsAndRefresh:Probe.prototype.updateTaskFieldsAndRefresh,
+ redirectDuplicateOperonIdAction:()=>false,
+ inheritFieldsOnParentLink:async (_task,fields)=>fields,
+ applyFieldRulesToTaskPayload:(_task,fields)=>fields,
+ ensureRepeatSeriesIdPayload:()=>{},
+ applyDerivedRepeatFieldsToPayload:async()=>{},
+ validateDependencyPayloadChanges:()=>true,
+ maybeApplyPeriodicNoteParentRealignmentToPayload:async()=>{},
+ getParentLinkExpectedFields:()=>undefined,
+ setStatusCyclePerfChangedKeys:()=>{},
+ logStatusCyclePerfStage:()=>{},
+ commitInlineTerminalRecurrenceMutation:async()=>({outcome:'not-applicable'}),
+ commitDirectInlineParentPlacement:async()=>null,
+ createStatusCycleIndexPerfContext:()=>undefined,
+ syncDependencyPayloadChanges:async()=>{},
+ syncRepeatSeriesEntryIfNeeded:async()=>{},
+ applyInlineRepeatCompletionModeIfRequested:async()=>{},
+ maybeCreateRecurringOccurrence:async()=>null,
+ tryAutoUnpinTerminalTaskIfNeeded:async()=>{},
+ showRecurringOccurrenceCreated:()=>{},
+ scheduleProjectSerialIndexReconcile:()=>{},
+ refreshViews:()=>{},
+ storage:{repeatSeries:{getAllSeriesIds:()=>new Set(['series1'])}},
+ aggregateCoordinator:{refreshAfterTaskMutation:async (_before,after)=>aggregateRefreshes.push(after.operonId)},
+ fileTaskArchiver:{scheduleForIndexedChange:(_before,after)=>archiveSchedules.push(after.operonId)},
+});
+probe.recurrenceService.commitAgentRuntimeRecurrenceState=async()=>{seriesWrites++};
+for (const scenario of [
+ {name:'later post-write mtime',content:weekly,mtime:storedModified,secondsAfterWrite:1},
+ {name:'outside edit and refreshed index',content:weekly+outsideBody,mtime:externalEditTime,secondsAfterWrite:1},
+ {name:'missing stored creation time',content:weekly.replace('datetimeCreated: '+createdAt+lf,''),mtime:storedModified},
+ {name:'outside edit of an ordinary guarded File Task',content:ordinaryEdited,mtime:externalEditTime,ordinary:true},
+ {name:'genuine concurrent repeat change',content:weekly,mtime:externalEditTime,staleEdit:content=>content.replace('interval=1','interval=2')},
+ {name:'concurrent YAML timestamp change within one second',content:weekly,mtime:externalEditTime,staleEdit:content=>content.replace(storedModified,'2026-09-11T07:59:59')},
+ {name:'changed stored timestamp after commit',content:weekly,mtime:storedModified,afterCommit:content=>content.replace(localNow(),'2026-09-11T11:59:59')},
+ {
+  name:'reopened source during post-commit read',content:weekly,mtime:storedModified,reopened:true,
+  afterCommit:content=>content.replace('status: task.done','status: task.todo').split(lf).filter(line=>!line.startsWith('dateCompleted:')).join(lf),
+ },
+]) {
+ reset();
+ hiddenArchivePath=undefined;
+ indexed.clear();
+ indexedStats.clear();
+ aggregateRefreshes.length=0;
+ archiveSchedules.length=0;
+ seriesWrites=0;
+ editAfterCommit=scenario.afterCommit;
+ finishTime=new Date(localNow()).getTime()+(scenario.secondsAfterWrite??0)*1000;
+ file.stat={ctime:new Date(createdAt).getTime(),mtime:new Date(scenario.mtime).getTime(),size:Buffer.byteLength(scenario.content)};
+ contents.set(file.path,scenario.content);
+ await indexSource(file,scenario.content);
+ assert.equal(indexed.get('recur01').fieldValues.datetimeModified,scenario.mtime,scenario.name);
+ if (scenario.staleEdit) {
+  file.stat.mtime += 1;
+  const edited = scenario.staleEdit(scenario.content);
+  contents.set(file.path,edited);
+  assert.equal((await scannedAt(file,edited))[0].fieldValues.datetimeModified,scenario.mtime,scenario.name);
+ }
+ const sourceBeforeRun=contents.get(file.path);
+ if (scenario.mtime !== storedModified) {
+  assert.equal(probe.writer.taskFieldsMatchSourceContent(file.path,sourceBeforeRun,{
+   operonId:'recur01',format:'yaml',fieldValues:{},expectedFieldValues:{datetimeModified:scenario.mtime},
+  }),false,'Raw source guards do not accept indexed timestamps');
+ }
+ const result=await probe.markTaskDoneById('recur01',undefined,()=>true);
+ assert.equal(result,!scenario.staleEdit,scenario.name);
+ assert.equal(editAfterCommit,undefined,scenario.name);
+ const expectedOutcome=scenario.staleEdit?'source-changed':scenario.afterCommit?'committed-repair-scheduled':'committed';
+ assert.equal(reportedOutcome,expectedOutcome,scenario.name);
+ assert.equal(writes,scenario.staleEdit?0:scenario.ordinary?1:2,scenario.name);
+ assert.equal(files.size,scenario.staleEdit||scenario.ordinary?1:2,scenario.name);
+ if (scenario.staleEdit) {
+  assert.equal(contents.get(file.path),sourceBeforeRun);
+ } else {
+  assert.equal(indexed.get('recur01').checkbox,scenario.reopened?'open':'done',scenario.name);
+  if (!scenario.ordinary) {
+   assert.equal(indexed.get('next001').checkbox,'open',scenario.name);
+   assert.equal(indexed.get('next001').primary.filePath,file.path,scenario.name);
+   assert.equal(indexed.get('recur01').primary.filePath,hiddenArchivePath,scenario.name);
+   assert.equal(app.vault.getAbstractFileByPath(hiddenArchivePath),null,'Archive registration may lag behind the committed write');
+  }
+  if (scenario.content.includes(outsideBody)) assert.ok(contents.get(indexed.get('recur01').primary.filePath).includes(outsideBody));
+  if (!scenario.reopened) assert.equal(await probe.markTaskDoneById('recur01',undefined,()=>true),false,'A completed File Task cannot create a duplicate successor');
+ }
+ const followUps=expectedOutcome==='committed'?['recur01']:[];
+ assert.deepEqual(aggregateRefreshes,followUps,scenario.name);
+ assert.deepEqual(archiveSchedules,followUps,scenario.name);
+ assert.equal(seriesWrites,scenario.ordinary?0:followUps.length,scenario.name);
+}
+file.stat=originalStat;
+projectedIndex.destroy();
+console.log('File Task timestamps: outside edits, ctime fallback, raw postflight, stale writes and parent/archive follow-ups passed');
 
 Platform.isDesktop=true;Platform.isMobile=false;
 assert.equal(await probe.isPluginTaskWritePathContained('Tasks/Next.md',true),false,'Desktop guard still authoritative');

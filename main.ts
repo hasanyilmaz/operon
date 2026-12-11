@@ -35856,7 +35856,9 @@ export default class OperonPlugin extends Plugin {
 			const sourceFile = this.app.vault.getAbstractFileByPath(options.fileRenameSourcePath ?? task.primary.filePath);
 			if (!(sourceFile instanceof TFile)) return { outcome: 'blocked', reason: 'source-missing' };
 			const expectedContent = await this.app.vault.read(sourceFile);
-			const indexedExpected = this.writer.prepareIndexedYamlExpectedFields(expectedContent, Object.fromEntries(Object.entries({ ...task.fieldValues, ...options.expectedFieldValues }).filter(([key]) => key !== '_description')), task);
+			const expectedFields = { ...task.fieldValues, ...options.expectedFieldValues };
+			delete expectedFields['_description'];
+			const indexedExpected = this.writer.prepareIndexedYamlExpectedFields(expectedContent, expectedFields, task, sourceFile);
 			if (!indexedExpected) return { outcome: 'blocked', reason: 'source-changed' };
 			const renderedTerminal = this.writer.renderGuardedTaskSourceContent(
 				task.primary.filePath,
@@ -36056,6 +36058,19 @@ export default class OperonPlugin extends Plugin {
 		payload: Record<string, string>,
 		reindexOptions: Parameters<OperonIndexer['reindexFilePath']>[1],
 	): Promise<IndexedTask> {
+		const { datetimeCreated, datetimeModified, ...indexedFields } = payload;
+		const completedPath = commit.sourceTaskFinalFilePath;
+		let completedSource: { file: TFile; content: string } | undefined;
+		if (datetimeCreated !== undefined || datetimeModified !== undefined) {
+			const file = commit.writtenFiles.find(written => written.filePath === completedPath)?.file
+				?? this.app.vault.getAbstractFileByPath(completedPath);
+			if (!(file instanceof TFile) || file.path !== completedPath) {
+				throw new Error('File recurrence committed without exact terminal source settlement.');
+			}
+			// The index projects file stat times. Keep the saved source for the raw timestamp check.
+			completedSource = { file, content: await this.app.vault.read(file) };
+		}
+
 		let successor: IndexedTask | undefined;
 		for (const written of commit.writtenFiles) {
 			if (written.filePath === commit.successor?.filePath && written.file) {
@@ -36067,11 +36082,16 @@ export default class OperonPlugin extends Plugin {
 				);
 				continue;
 			}
-			if (written.file) {
+			const liveSource = written.filePath === completedPath ? completedSource : undefined;
+			const file = liveSource?.file ?? written.file;
+			if (file) {
+				if (liveSource && file.path !== completedPath) {
+					throw new Error('File recurrence committed without exact terminal source settlement.');
+				}
 				await this.indexer.forceReindexKnownFileAfterMutation(
-					written.file,
+					file,
 					reindexOptions,
-					written.content,
+					liveSource?.content ?? written.content,
 				);
 			} else {
 				await this.indexer.forceReindexFilePathAfterMutation(
@@ -36088,9 +36108,21 @@ export default class OperonPlugin extends Plugin {
 		if (
 			!completedTask
 			|| completedTask.primary.format !== 'yaml'
-			|| completedTask.primary.filePath !== commit.sourceTaskFinalFilePath
-			|| Object.entries(payload).some(([key, value]) => (
+			|| completedTask.primary.filePath !== completedPath
+			|| Object.entries(indexedFields).some(([key, value]) => (
 				this.getTaskMutationFieldValue(completedTask, key) !== value
+			))
+			|| (completedSource && (
+				completedSource.file.path !== completedPath
+				|| !this.writer.taskFieldsMatchSourceContent(completedPath, completedSource.content, {
+					operonId: completedTask.operonId,
+					format: 'yaml',
+					fieldValues: {},
+					expectedFieldValues: {
+						...(datetimeCreated !== undefined ? { datetimeCreated } : {}),
+						...(datetimeModified !== undefined ? { datetimeModified } : {}),
+					},
+				})
 			))
 		) {
 			throw new Error('File recurrence committed without exact terminal source settlement.');

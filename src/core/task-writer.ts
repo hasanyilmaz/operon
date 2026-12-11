@@ -25,8 +25,8 @@ import {
 	tryPatchAggregateYamlFrontmatter,
 	YamlFrontmatterFormattingPlan,
 } from './task-writer-yaml';
-import { getManagedYamlAliases, getVisiblePropertyName, readLosslessYamlListField } from './yaml-fields';
-import { resolveYamlTaskCreatedBackfillValue } from './yaml-task-file-stat-sync';
+import { getManagedYamlAliases, getVisiblePropertyName, normalizeLegacyCreatedDatetime, readLosslessYamlListField } from './yaml-fields';
+import { resolveYamlTaskCreatedBackfillValue, resolveYamlTaskEffectiveTimestamps } from './yaml-task-file-stat-sync';
 import { WriteQueue } from '../storage/write-queue';
 import { enginePerfLog, enginePerfNow } from './engine-perf';
 import { getManagedTaskFieldType, isManagedTaskFieldCanonicalKey } from './managed-task-fields';
@@ -83,7 +83,7 @@ export type TaskWriterIndexerPort = Pick<OperonIndexer,
 	| 'reindexFilePath'
 	| 'reindexFilesBatch'
 	| 'scheduleReindex'
->;
+> & Partial<Pick<OperonIndexer, 'isIndexedSourceCurrent'>>;
 
 export interface PlainFileTaskPropertyOption {
     canonicalKey: string;
@@ -1095,9 +1095,10 @@ export class TaskWriter {
         });
     }
 
-    /** Adapt normalized index expectations only; raw Runtime guards remain exact. */
+    /** Supply a file only when the timestamp expectations came from the task index. */
     prepareIndexedYamlExpectedFields(
         content: string, expected: Record<string, string>, task?: IndexedTask,
+        file?: TFile,
     ): Record<string, string> | null {
         const result = { ...expected };
         if (result['_checkbox'] !== undefined) {
@@ -1112,16 +1113,38 @@ export class TaskWriter {
             delete result['_checkbox'];
         }
         const keys = ['taskColor', 'taskIcon'].filter(key => expected[key] !== undefined);
-        if (keys.length === 0) return result;
+        const timestamps = file
+            ? (['datetimeCreated', 'datetimeModified'] as const).filter(key => expected[key] !== undefined)
+            : [];
+        if (keys.length === 0 && timestamps.length === 0) return result;
         const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u);
         let parsed: unknown;
         try { parsed = match ? parseYaml(match[1]) : null; } catch { return null; }
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+        const frontmatter = parsed as Record<string, unknown>;
         for (const key of keys) {
-            const source = this.readYamlFieldForConditionalWrite(parsed as Record<string, unknown>, key);
+            const source = this.readYamlFieldForConditionalWrite(frontmatter, key);
             const normalize = key === 'taskColor' ? normalizeTaskColorValue : normalizeTaskIconValue;
             if (source.kind === 'ambiguous' || normalize(source.value) !== normalize(expected[key])) return null;
             result[key] = source.value;
+        }
+        if (file && timestamps.length > 0) {
+            const stored = {
+                datetimeCreated: this.readYamlFieldForConditionalWrite(frontmatter, 'datetimeCreated'),
+                datetimeModified: this.readYamlFieldForConditionalWrite(frontmatter, 'datetimeModified'),
+            };
+            const effective = resolveYamlTaskEffectiveTimestamps({
+                ...file.stat,
+                storedCreated: stored.datetimeCreated.kind === 'value' ? normalizeLegacyCreatedDatetime(stored.datetimeCreated.value) : '',
+                storedModified: stored.datetimeModified.kind === 'value' ? stored.datetimeModified.value : '',
+            });
+            for (const key of timestamps) {
+                const source = stored[key];
+                if (source.kind === 'ambiguous' || effective[key] !== expected[key]) return null;
+                // A stale revision can share the same second-resolution indexed timestamp.
+                if (source.value !== expected[key] && this.indexer.isIndexedSourceCurrent?.(file) !== true) return null;
+                result[key] = source.value;
+            }
         }
         return result;
     }
@@ -1227,7 +1250,8 @@ export class TaskWriter {
         return { ok: true, content: renderedContent, reason: 'none' };
     }
 
-	private taskFieldsMatchSourceContent(
+	/** Compare exact stored field values in a known Markdown source. */
+	taskFieldsMatchSourceContent(
 		filePath: string,
 		content: string,
 		update: GuardedTaskSourceFieldUpdate,
@@ -1597,7 +1621,8 @@ export class TaskWriter {
                         || !canApplyFileTaskPropertyChanges(document.frontmatter, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.())
                         || (draft.body && document.body !== draft.body.expectedContent)) throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
                     if (options.expectedFieldValues) {
-                        const expected = this.prepareIndexedYamlExpectedFields(content, options.expectedFieldValues, task);
+                        const indexedFile = options.expectedFieldValues['_checkbox'] === undefined ? undefined : file;
+                        const expected = this.prepareIndexedYamlExpectedFields(content, options.expectedFieldValues, task, indexedFile);
                         if (!expected || !this.taskFieldsMatchSourceContent(file.path, content, { operonId: task.operonId, format: 'yaml', fieldValues, expectedFieldValues: expected })) throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
                     }
                     nextContent = this.renderFilePropertyDraft(content, task.operonId, fieldValues, draft, options.mode ?? 'replace', file.stat.ctime);
@@ -1629,7 +1654,8 @@ export class TaskWriter {
                     || this.blockDuplicateConflict(task.operonId)) return content;
                 let expectedFieldValues = options.expectedFieldValues;
                 if (task.primary.format === 'yaml' && expectedFieldValues) {
-                    const prepared = this.prepareIndexedYamlExpectedFields(content, expectedFieldValues, task);
+                    const indexedFile = expectedFieldValues['_checkbox'] === undefined ? undefined : file;
+                    const prepared = this.prepareIndexedYamlExpectedFields(content, expectedFieldValues, task, indexedFile);
                     if (!prepared) return content;
                     expectedFieldValues = prepared;
                 }
