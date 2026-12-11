@@ -2,7 +2,7 @@
 Notes: Get notified about a task, either at a fixed moment or at an offset from one of its dates
 Icon: alarm-clock
 Color: "#ca8a04"
-Updated: 2026-10-13T16:48:42+02:00
+Updated: 2026-12-11T15:24:54+01:00
 ---
 
 # Reminders
@@ -83,7 +83,9 @@ A fixed reminder shows just the time when it falls today, and the date with the 
 
 ## Where reminders show up
 
-**Reminder visibility settings are off by default**, including in the Task Editor. In Task Creator, prepared template reminder fields can still appear for the current draft even when their permanent controls are off. This is deliberate: most tasks do not carry reminders, and a control or chip slot that is empty most of the time is wasted space. Turn them on where you actually want them:
+On a fresh setup, both reminder fields are enabled in **Task Editor**, and reminder chips are enabled on compact **Inline Task** and **Filter View** rows. The permanent controls in **Task Creator** and the reminder chips on **Kanban**, in **Task Finder**, and in the **Task Wikilink Overlay** start hidden. A prepared template can still show reminder fields in the current Creator draft. Existing setups keep their saved visibility choices, and older Task Editor setups can have both reminder rows hidden.
+
+You can change visibility for each surface.
 
 - In the **Task Editor**, from **Settings → Operon → Interface → Task Editor**, in **Property Visibility & Order**.
 - In the **Task Creator**, from **Settings → Operon → Interface → Task Chips**, on the **Task Creator Chips** subpage. See [[DOCS-020 Task Creator|Task Creator]].
@@ -107,19 +109,17 @@ Operon picks one of three paths at the moment a reminder comes due, in this orde
 2. **Operon is not focused, and system notifications are on.** You get a desktop notification from your operating system. Clicking it focuses Obsidian and opens the task. This path is desktop-only, and it needs both the setting turned on and the permission granted; Operon requests that permission when you enable the setting.
 3. **Neither applies.** The reminder is held rather than lost, and is delivered once Operon is back in front of you, subject to the catch-up window below.
 
-The second path is desktop-only. On mobile, a reminder still arrives inside Operon while it is open, or is held until you return to it, exactly as above, unless you use the separate companion app covered next.
+On mobile, Operon shows in-app reminders while Obsidian is active and catches up on eligible reminders when you return. A companion app can also schedule native phone notifications.
 
 ## Reminders on your phone, even when Operon is closed
 
-The operating system will not let a closed app schedule its own native notifications, which is why the three paths above are the whole story while Operon is not running. Turn on **Mobile notification snapshot**, in Reminder settings, and Operon keeps a resolved seven-day window of your upcoming reminders ready for a separate **Operon Mobile Notifications** companion app to read and turn into real, native notifications on your phone, even while Operon itself is closed. It is off by default.
+While Obsidian runs on mobile, Operon automatically prepares a snapshot of resolved reminders for the next seven days. The companion app reads that snapshot and schedules native notifications that can arrive after Obsidian closes.
 
 The window's start reuses your **Missed reminders** catch-up setting, covered next: the same length of time Operon would still honor a missed desktop or in-app reminder is how far back the snapshot also reaches, so a reminder that only just became due is not silently left out just because the snapshot had not refreshed yet.
 
 The snapshot stays current on its own: it updates shortly after you change a task or a reminder, and rebuilds in full about once a day, so it never drifts far from what your vault actually contains.
 
 If you keep more than one vault on the same device, each vault writes its own identity into its snapshot, so the companion app never mixes up which vault a reminder belongs to.
-
-Turning the setting off does not just stop new snapshots. Operon writes one last, empty snapshot marked disabled, so the companion app can cleanly cancel everything it had scheduled instead of being left guessing why updates stopped.
 
 ## Catching up on missed reminders
 
@@ -132,11 +132,13 @@ If Operon was closed, or the device asleep, reminders come due with nobody to te
 
 The default is **1 hour**, which catches a closed laptop lid over lunch without dredging up yesterday. A reminder older than your window is quietly retired rather than delivered late.
 
-Missed reminders are tracked **per device**, so a reminder you have already seen on your desktop does not arrive again on your laptop as though it were new, and a device that was off does not miss its turn because another one was on.
+Each device tracks its own reminder deliveries. The same reminder can arrive on both your desktop and your laptop if it qualifies for delivery on each device.
 
 ## Sound
 
 Operon can play an audio file from your vault when reminders are delivered. Point **Reminder sound** at any `mp3`, `wav`, `m4a`, `aac`, or `ogg` file in your vault, and leave it empty for silent reminders.
+
+Use **Test reminder sound** to play the selected file and **Clear reminder sound** to remove the selection. **Download sound pack** adds a collection of sounds to `Operon/Reminder Sounds` in your vault.
 
 The sound plays **once per batch**, not once per reminder, so three reminders arriving together do not stack three overlapping sounds. Playback stops after ten seconds, so a long file cannot keep going.
 
@@ -153,7 +155,7 @@ It is off by default. Turn it on when a reminder means "this now needs to stay i
 Rather than creating a throwaway task with a reminder a minute out, use **Test notifications** at the bottom of Reminder settings:
 
 - **Preview in Operon** shows an example in-app notification.
-- **Send system notification** sends an example desktop notification using your current settings.
+- **Send system notification** sends an example desktop notification using your current settings. The test is available on desktop with **System notifications** enabled and permission granted.
 
 Both use your real notification and sound settings, and neither creates or opens a task. This is the quick way to confirm permission is granted and your sound file works before you rely on any of it.
 
@@ -176,15 +178,17 @@ Both use your real notification and sound settings, and neither creates or opens
 
 **Why did I not get a desktop notification?** System notifications are desktop-only, off by default, and need permission. Check the setting and use **Send system notification** to test.
 
-**Can I get real notifications on my phone?** Turn on **Mobile notification snapshot** in Reminder settings. It feeds a separate companion app that can notify you even while Operon itself is closed.
+**Can I get native notifications on my phone?** The companion app uses the reminder snapshot produced automatically by Operon on mobile. It can deliver notifications after Obsidian closes.
 
-**Will I get the same reminder twice on two devices?** No. Delivery is tracked per device, so each one keeps its own record of what it has already shown you.
+**Can the same reminder arrive on two devices?** Yes. Each device uses its own delivery history.
 
-**I do not see reminder chips on my tasks.** Their visibility settings are off by default. Prepared template fields in Creator are separate from saved-task chip visibility. Turn them on for the surfaces you want under **Settings → Operon → Interface**.
+**I do not see reminder chips on my tasks.** Check that the task has a reminder and that its chip is enabled for that surface under **Settings → Operon → Interface → Task Chips**.
 
 ## Settings
 
-Operon settings for this live in **Settings → Operon → Tasks → Reminders**. **Reminder delivery** contains the missed-reminder catch-up window, in-app notification duration, pin-on-reminder automation, system notifications, mobile notification snapshot, and reminder sound. **Test notifications** contains the two test actions. FlowTime's optional completion-sound toggle is separate, under **Settings → Operon → Tasks → Tracker → TrackTime & FlowTime**, but uses this Reminder sound file.
+Operon settings for this live in **Settings → Operon → Tasks → Reminders**. **Reminder delivery** contains **Missed reminders**, **In-app notification duration**, **Pin task when its reminder time arrives**, **System notifications**, and **Reminder sound**. In-app notifications stay visible for 15 seconds by default. You can choose 30, 45, or 60 seconds.
+
+**Test notifications** contains the two test actions. FlowTime's optional completion-sound toggle lives under **Settings → Operon → Tasks → Tracker → TrackTime & FlowTime** and uses the same reminder sound file.
 
 Where reminders are *shown* is configured separately, under **Settings → Operon → Interface**, in **Task Editor** for the editor's picker rows and **Task Chips** for every chip surface. The two fields' property names and icons are set in **Settings → Operon → Core → Key Mappings → Task Property Mapping**. See [[DOCS-039 Key mappings|Key mappings]].
 

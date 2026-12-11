@@ -2,7 +2,7 @@
 Notes: Task fields, native Markdown alongside the editor, and automatic saving
 Icon: square-pen
 Color: "#ea580c"
-Updated: 2026-12-03T23:18:26+03:00
+Updated: 2026-12-11T15:24:54+01:00
 ---
 
 # Task Editor
@@ -198,7 +198,7 @@ You can always edit the raw `{{key:: value}}` text, and Operon will read it. But
 
 **Why can I not add a reminder rule to this task?** A rule counts back from one of the task's dates, and this task has none yet. Add a due, scheduled, or start date, or a timed block, first.
 
-**I do not see reminder rows in the editor.** They are hidden by default. Turn them on under **Settings → Operon → Interface → Task Editor**, in **Property Visibility & Order**.
+**I do not see reminder rows in the editor.** Both reminder rows are enabled on a fresh setup. Older setups or saved visibility choices can keep them hidden. Check **Property Visibility & Order** under **Settings → Operon → Interface → Task Editor**.
 
 **Can I write a multiline description?** No. The Description remains the task's one-line title. Use Notes for line breaks, paragraphs, and pasted multiline detail.
 

@@ -2,7 +2,7 @@
 Notes: Export, preview, restore, and reset portable Operon settings
 Icon: archive-restore
 Color: "#0891b2"
-Updated: 2026-12-03T23:15:51+03:00
+Updated: 2026-12-11T15:24:54+01:00
 ---
 
 # Back up and restore settings
@@ -57,7 +57,7 @@ The backup does not contain:
 - `.table` files, including each preset's columns, Task Tree expansion, and Gantt layout
 - Table file bindings, order, default Table, initialized state, or Table favorites
 - Working state such as pinned tasks, running timers, or Kanban manual order
-- Device-local interface positions or Developer API grants
+- Device-local interface positions, including the saved **Status Dock** position, and Developer API grants
 - Rebuildable runtime indexes and caches
 
 The target vault keeps those excluded values when settings are restored. For the wider storage model, see [[DOCS-044 Where Operon stores data|Where Operon stores data]] and [[DOCS-114 Table files|Table files]].
