@@ -13,6 +13,13 @@ const RELEASE_NOTE_LIMIT = 5;
 
 export const OPERON_RELEASE_NOTES: OperonReleaseNote[] = [
 	{
+		version: "4.10.1",
+		date: "2026-12-11",
+		title: "Operon 4.10.1",
+		showOnUpdate: true,
+		body: "### Improved\n\n- **Status Dock** returns to its saved position when you reopen Obsidian. Focus the drag handle and press **Home** to reset it.\n\n### Fixes\n\n- **Automation previews** show task counts once indexing finishes.\n- **Mark as done** works on File Tasks edited outside Operon, so recurring tasks can create their next occurrence. ([#356](https://github.com/hasanyilmaz/operon/issues/356))\n- **Reading View** keeps Markdown tables and interactive fields in place when note properties change. ([#360](https://github.com/hasanyilmaz/operon/issues/360))\n- **Lightbox** preserves the formatting of the first Markdown heading after note properties.\n\n### Updated Docs\n\n- [[DOCS-152 Status Dock|Status Dock]]\n- [[DOCS-156 Automations|Automations]]\n- [[DOCS-116 Reminders|Reminders]]\n- [[DOCS-021 Task Editor|Task Editor]]\n- [[DOCS-041 Task chips display and behavior|Task Chips]]\n- [[DOCS-134 Backup and restore settings|Backup and Restore Settings]]",
+	},
+	{
 		version: "4.10.0",
 		date: "2026-12-04",
 		title: "Operon 4.10.0 — Mini Calendar Compact Mode",
