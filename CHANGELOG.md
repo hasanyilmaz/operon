@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Improved
+
+- The **Status Dock** remembers where you move it and restores that position when Obsidian reopens. Focus the drag handle and press **Home** to return it to its default position.
+
 ### Fixed
 
 - Fixed automation rule counters that sometimes stayed on **Could not calculate** after task indexing finished.
@@ -20,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Validation
 
 - Local plugin checks passed, including **304/304** automation tests, **50/50** Reading View refresh tests, and the File Task recurrence checks.
+- Passed **225/225** Status Dock and settings reload tests.
 
 ## [4.10.0] - 2026-12-04
 
