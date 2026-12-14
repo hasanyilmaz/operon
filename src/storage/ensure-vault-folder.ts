@@ -5,8 +5,10 @@ export async function ensureVaultFolder(
 	vault: Vault,
 	folder: string,
 	canMutate: () => boolean | Promise<boolean>,
+	createdOnDisk?: (path: string) => Promise<boolean>,
 ): Promise<boolean> {
 	if (!folder) return await canMutate();
+	if (folder.includes('/') && vault.getAbstractFileByPath(folder) instanceof TFolder) return true;
 	let path = '';
 	for (const part of folder.split('/').filter(Boolean)) {
 		path = path ? `${path}/${part}` : part;
@@ -18,7 +20,7 @@ export async function ensureVaultFolder(
 		try {
 			await vault.createFolder(path);
 		} catch (error) {
-			if (!(vault.getAbstractFileByPath(path) instanceof TFolder)) throw error;
+			if (!(vault.getAbstractFileByPath(path) instanceof TFolder) && !await createdOnDisk?.(path)) throw error;
 		}
 		if (!await canMutate()) return false;
 	}

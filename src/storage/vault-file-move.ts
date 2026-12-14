@@ -30,6 +30,10 @@ function sameRevision(move: PlannedVaultFileMove, stat: TFile['stat']): boolean 
 	return stat.mtime === move.mtime && stat.size === move.size;
 }
 
+export function isVaultMoveSourceCurrent(vault: Vault, move: PlannedVaultFileMove): boolean {
+	return owns(vault, move.file, move.source) && sameRevision(move, move.file.stat);
+}
+
 function allowed(vault: Vault, { file, source, destination }: PlannedVaultFileMove): boolean {
 	const valid = (path: string) => isSafeVaultRelativePath(path) && !isVaultConfigPath(path, vault.configDir);
 	return file instanceof TFile && valid(source) && valid(destination);
@@ -104,7 +108,7 @@ export async function applyVaultFileMove(
 
 	const blocked = () => {
 		if (!canCommit()) return 'cancelled';
-		if (!owns(vault, file, source) || !sameRevision(move, file.stat)) return 'stale';
+		if (!isVaultMoveSourceCurrent(vault, move)) return 'stale';
 		if (source === destination) return 'unchanged';
 		if (vault.getAbstractFileByPath(destination)) return 'occupied';
 		return null;

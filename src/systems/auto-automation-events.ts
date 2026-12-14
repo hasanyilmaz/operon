@@ -95,6 +95,8 @@ interface EventPorts {
 export class AutoAutomationEvents {
 	private readonly rules = new Map<string, string>();
 	private readonly moves = new Map<string, MoveMembership>();
+	// A synchronous Router pass asks once per task, but all graph filters read the same inputs.
+	private readonly routerMatches = new Map<MoveMembership, { day: string; results: ReadonlyMap<string, boolean | undefined> }>();
 	private readonly known = new Map<string, TaskImage>();
 	private pins = new Set<string>();
 	private pending = new Map<string, Map<string, Change>>();
@@ -118,6 +120,7 @@ export class AutoAutomationEvents {
 
 	configure(rules: readonly AutomationRule[]): void {
 		if (this.disposed) return;
+		this.routerMatches.clear();
 		// A save after midnight must not retroactively enroll a newly enabled rule.
 		if (this.observedDay !== undefined) this.observeDay();
 		const previouslyEnabled = this.rules.size > 0;
@@ -181,6 +184,7 @@ export class AutoAutomationEvents {
 		const today = this.ports.today();
 		if (this.observedDay === today) return;
 		this.observedDay = today;
+		this.routerMatches.clear();
 		for (const id of this.dayRules) {
 			const move = this.moves.get(id);
 			if (!move) this.pendingFullScope.add(id);
@@ -205,7 +209,18 @@ export class AutoAutomationEvents {
 					const ids = batch?.rules.get(ruleId);
 					return ids === 'all' || ids?.has(id);
 				})) continue;
-			if (this.ports.moveMatches(state.rule, new Set([id]), this.ports.today()).get(id)) return true;
+			const day = this.ports.today();
+			if (!state.graph) {
+				if (this.ports.moveMatches(state.rule, new Set([id]), day).get(id)) return true;
+				continue;
+			}
+			let matches = this.routerMatches.get(state);
+			if (matches?.day !== day) {
+				matches = { day, results: this.ports.moveMatches(state.rule, undefined, day) };
+				if (!this.routerMatches.size) queueMicrotask(() => this.routerMatches.clear());
+				this.routerMatches.set(state, matches);
+			}
+			if (matches.results.get(id)) return true;
 		}
 		return false;
 	}
@@ -308,6 +323,7 @@ export class AutoAutomationEvents {
 
 	reconcile(ids: Iterable<string>, baseline = false): void {
 		if (!this.watching) return;
+		this.routerMatches.clear();
 		const sequence = ++this.sequence;
 		for (const id of ids) {
 			const before = this.known.get(id), next = this.ports.image(id);
@@ -334,6 +350,7 @@ export class AutoAutomationEvents {
 
 	pinsChanged(): void {
 		if (!this.watching) return;
+		this.routerMatches.clear();
 		const after = new Set(this.ports.pins());
 		for (const id of new Set([...this.pins, ...after])) {
 			const before = this.pins.has(id);

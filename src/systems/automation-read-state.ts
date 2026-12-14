@@ -57,6 +57,13 @@ function onlyMovedLinks(before: string, after: string, referrer: string, source:
 	return true;
 }
 
+// The secondary index lists one location per ID. Other copies may supply blocker edges.
+function* indexedLinkSources(index: OperonIndexer, blockerPaths: ReadonlySet<string>) {
+	const indexed = index.secondary.byFile;
+	yield* indexed.keys();
+	for (const path of blockerPaths) if (!indexed.has(path)) yield path;
+}
+
 /** Fence reads used by Scope, Target and domain projections, including tasks that receive no write. */
 export function captureAutomationReadState(vault: Vault, index: OperonIndexer, pins: PinnedCache, tasks: IndexedTask[], changes: readonly AutomationFieldChange[], config: () => string, watchAuto = false) {
 	const generation = index.getGeneration(), pinGeneration = pins.getGeneration(), configAtStart = config();
@@ -84,6 +91,8 @@ export function captureAutomationReadState(vault: Vault, index: OperonIndexer, p
 			const record = (path: string) => {
 				if (path.toLowerCase().endsWith('.md') && !writing.has(path)) valid = false;
 			};
+			// Even a single targeted field update can cause Obsidian to edit an indexed referrer.
+			const watchIndexedLinks = watchAuto || changes.length > 0;
 			let incoming: Map<string, TFile[]> | undefined;
 			let nativeLinkUpdate: ((file: TFile) => boolean) | undefined;
 			const refs = [vault.on('modify', file => {
@@ -118,8 +127,7 @@ export function captureAutomationReadState(vault: Vault, index: OperonIndexer, p
 					const source = file.path;
 					if (!incoming) {
 						incoming = new Map();
-						// A move-only plan has narrow inputs. A backlink can still change another observed task.
-						const candidates = watchAuto && !changes.length ? index.secondary.byFile.keys() : paths;
+						const candidates = watchIndexedLinks ? indexedLinkSources(index, blockerPaths) : paths;
 						for (const path of candidates) {
 							const links = cache.resolvedLinks[path];
 							if (!links || (moves.size === 1 && !links[source])) continue;
@@ -145,7 +153,7 @@ export function captureAutomationReadState(vault: Vault, index: OperonIndexer, p
 							return true;
 						}
 						const links = cache.resolvedLinks[note.path];
-						if (paths.has(note.path) || (watchAuto && index.secondary.byFile.has(note.path)) || !links?.[source] && !links?.[destination]) return false;
+						if (paths.has(note.path) || (watchIndexedLinks && index.secondary.byFile.has(note.path)) || !links?.[source] && !links?.[destination]) return false;
 						writtenPaths.add(note.path);
 						return true;
 					};

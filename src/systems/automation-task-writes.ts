@@ -13,7 +13,7 @@ import type { TaskWriter, TaskWriterExclusiveMutationPermit } from '../core/task
 import type { IndexedTask, ParsedTask } from '../types/fields';
 import type { OperonSettings } from '../types/settings';
 import type { PinnedCache, PinnedCacheEntrySnapshot } from '../storage/pinned-cache';
-import { applyVaultFileMove, planVaultFileMoves, type PlannedVaultFileMove, type VaultFileMoveResult } from '../storage/vault-file-move';
+import { applyVaultFileMove, isVaultMoveSourceCurrent, planVaultFileMoves, type PlannedVaultFileMove, type VaultFileMoveResult } from '../storage/vault-file-move';
 import { executeTaskSourceRenameTransaction } from '../storage/task-source-rename-transaction';
 import type { TableFilePropertyQueryContext } from '../ui/table/table-file-property';
 import { executePluginUiConversionTransaction, type PluginUiConversionStep } from './plugin-ui-conversion-transaction';
@@ -406,7 +406,14 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 	}
 	if (!ports.readState.ready()) return ports.readState.indexCurrent() ? null : 'index-pending';
 	const moveFiles = moves.size ? requests.map(request => request.file) : undefined;
-	return { identity, moveFiles, apply: async (permitted, pauseGroup) => {
+	const movePreviewCurrent = pending && !plan.changes.length ? () => {
+		for (const { file, move, before } of pending.values()) {
+			if (!move || !isVaultMoveSourceCurrent(ports.app.vault, move) || !ports.indexed(file)
+				|| ports.writer.hasMarkdownSource(file) || !ports.buffersMatch(move.source, before)) return false;
+		}
+		return true;
+	} : undefined;
+	return { identity, moveFiles, movePreviewCurrent, apply: async (permitted, pauseGroup) => {
 		const state = ports.readState.watch(moves, async (file, before, after, moved) => {
 			// A later source in the batch can itself contain a backlink. Preserve that edit when rendering its fields.
 			const source = pending?.get(file);

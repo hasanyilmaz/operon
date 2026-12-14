@@ -1,9 +1,38 @@
 import { TFile, type Vault } from 'obsidian';
 import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers, MovePlanOptions } from '../core/automation-change-plan';
-import { automationRuleIdentity, automationRuleVersion, currentAutomationRules, hasFileTaskMove, readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
+import { automationRuleIdentity, automationRuleUsesNative, automationRuleVersion, currentAutomationRules, hasFileTaskMove, readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
 import { readFileTaskPropertyDocument } from '../core/file-task-property-draft';
 import type { AutomationFileMoves, WaitingMove } from './automation-file-moves';
+import type { OperonIndexer } from '../indexer/indexer';
 import type { OperonStorage } from '../storage/operon-storage';
+
+// Only independent actions can be planned without a workflow, dependency or repeat graph.
+const localMoveFields = new Set(['tags', 'pinned', 'priority', 'description', 'note', 'taskIcon']);
+
+export function selectMoveInputs(rules: readonly AutomationRule[], triggers: AutoTriggers | undefined,
+	index: Pick<OperonIndexer, 'getTask' | 'secondary'>): Set<string> | undefined {
+	if (!triggers) return;
+	const ids = new Set<string>();
+	let aggregates = false;
+	for (const rule of rules) {
+		const entries = triggers.get(rule.id);
+		if (entries === 'all' || !hasFileTaskMove(rule)) return;
+		for (const action of rule.actions) {
+			if (action.operation === 'move') continue;
+			if (!localMoveFields.has(action.field)) return;
+			if (action.field !== 'pinned') aggregates = true;
+		}
+		for (const id of entries ?? []) ids.add(id);
+	}
+	// A native condition can depend on field types discovered in other files.
+	if (rules.some(rule => rule.actions.length > 1) && rules.some(automationRuleUsesNative)) return;
+	if (aggregates) {
+		// Aggregate projection trims parent IDs. The secondary index retains the raw spelling.
+		for (const id of ids) if (index.getTask(id)?.fieldValues.parentTask) return;
+		for (const parent of index.secondary.byParent.keys()) if (ids.has(parent.trim())) return;
+	}
+	return ids;
+}
 
 export async function deactivateAutomationRules(storage: Pick<OperonStorage, 'getSettings' | 'saveAutomationRules'>, rules: AutomationRule[]): Promise<boolean> {
 	const expected = storage.getSettings().automationRules;
@@ -23,6 +52,8 @@ export interface AutomationWork {
 	/** Include source paths, exact before/after content and canonical pin entries. */
 	identity: readonly string[];
 	moveFiles?: readonly TFile[];
+	/** Only for redrawing a pending dialog. The locked read always prepares new work. */
+	movePreviewCurrent?(): boolean;
 	apply(current: () => boolean, pauseGroup?: (ids: ReadonlySet<string>) => boolean): Promise<{ applied: number; uncertain: number; refreshPending?: boolean; moves?: AutomationMoveResult }>;
 }
 export interface AutoRunBatch {
@@ -52,6 +83,8 @@ export interface AutomationRunPorts {
 	validateSavedRule(rule: AutomationRule): 'condition' | 'action' | null;
 	vault: Pick<Vault, 'getAbstractFileByPath' | 'read'>;
 	settings(): AutomationRulesSettings;
+	/** Optional replacement token. Without one, every guard reads and validates the settings. */
+	settingsRevision?(): unknown;
 	now(): string;
 	plan(rules: AutomationRule[], confirmation: AutomationRulesSettings['confirmation'], asOf: string,
 		triggers: AutoTriggers | undefined, getFrontmatter: AutomationPlanSnapshot['getFrontmatter'] | undefined, actionReferenceDay: string, moves?: MovePlanOptions): AutomationChangePlan;
@@ -162,7 +195,7 @@ export class AutomationRunner {
 		let asOf = ports.now();
 		const actionReferenceDay = asOf.slice(0, 10);
 		const seriesIds = new Map<string, string>(); // Stable across approval and the locked recheck.
-		const read = async (allowEmptyProof = false) => {
+		const read = async (allowEmptyProof = false, preview?: { key: string; work: AutomationWork }) => {
 			if (batch) ports.refreshBatch?.(batch);
 			const settings = ports.settings();
 			if (!ports.available() || resumed && !ports.fileMoves?.current(resumed)) return null;
@@ -196,13 +229,14 @@ export class AutomationRunner {
 				indexPending = calculated.issues.some(issue => issue.reason === 'index-unavailable') && ports.indexSettling?.() === true;
 				return calculated;
 			});
-			const preparation = plan.affectedTaskCount ? await ports.prepare(plan, sources, seriesIds, asOf) : null;
+			const limit = hasMoves ? settings.moveConfirmation : undefined;
+			const key = JSON.stringify([hasMoves ? rules.map(automationRuleIdentity) : rules, plan, settings.confirmation, limit]);
+			const preparation = preview?.key === key && preview.work.movePreviewCurrent?.()
+				? preview.work : plan.affectedTaskCount ? await ports.prepare(plan, sources, seriesIds, asOf) : null;
 			if (hasMoves && (revision !== ports.moveRevision?.() || ports.indexSettling?.())) indexPending = true;
 			const reason = indexPending ? 'index-pending' as const : typeof preparation === 'string' ? preparation : undefined;
 			const work = !reason && typeof preparation === 'object' ? preparation : null;
-			const limit = hasMoves ? settings.moveConfirmation : undefined;
-			return { rules, plan, work, reason, hasMoves, observation, policy: settings.confirmation, limit,
-				key: JSON.stringify([hasMoves ? rules.map(automationRuleIdentity) : rules, plan, settings.confirmation, limit]) };
+			return { rules, plan, work, reason, hasMoves, observation, policy: settings.confirmation, limit, key };
 		};
 		let snapshot = await read(true);
 		let askAgain = batch?.confirmAgain ?? false;
@@ -231,7 +265,7 @@ export class AutomationRunner {
 				const refresh = async () => {
 					while (active && dirty) {
 						dirty = false;
-						const fresh = await read();
+						const fresh = await read(false, snapshot?.work ? { key: snapshot.key, work: snapshot.work } : undefined);
 						if (!active || dirty) continue;
 						if (!fresh?.work || !fresh.plan.affectedTaskCount || fresh.reason) {
 							if (fresh?.plan?.affectedTaskCount === 0 && !fresh.reason) {
@@ -305,15 +339,25 @@ export class AutomationRunner {
 				if (batch && fresh.hasMoves && ports.refreshBatch?.(batch)) return { fresh: await read() };
 				const policy = fresh.policy;
 				const savedRules = new Map(rules.map(rule => [rule.id, automationRuleVersion(rule)]));
+				let checkedRevision: unknown;
 				const current = () => {
 					try {
+						if (!ports.available() || ports.now().slice(0, 10) !== asOf.slice(0, 10)) return false;
+						// Auto can withdraw an in-flight trigger independently of a settings write.
+						if (!draft && triggers && rules.some(rule => !triggers.has(rule.id))) return false;
+						const revision = ports.settingsRevision?.();
+						if (revision !== undefined && checkedRevision === revision
+							&& (!batch || !fresh.hasMoves || batch.rules.size === rules.length)) return true;
 						const settings = ports.settings();
 						if (batch && triggers && fresh.hasMoves) {
 							const active = settings.rules.filter(rule => triggers.has(rule.id));
 							if (active.length !== rules.length || active.some((rule, index) => rule.id !== rules[index].id)) return false;
 						}
-						return ports.available() && settings.confirmation === policy && (!fresh.hasMoves || settings.moveConfirmation === fresh.limit) && ports.now().slice(0, 10) === asOf.slice(0, 10)
-							&& (!!draft || rules.every(rule => (!triggers || triggers.has(rule.id)) && automationRuleVersion(settings.rules.find(item => item.id === rule.id)) === savedRules.get(rule.id)));
+						if (settings.confirmation !== policy || fresh.hasMoves && settings.moveConfirmation !== fresh.limit) return false;
+						if (!draft && rules.some(rule =>
+							automationRuleVersion(settings.rules.find(item => item.id === rule.id)) !== savedRules.get(rule.id))) return false;
+						checkedRevision = revision;
+						return true;
 					} catch { return false; }
 				};
 				if (!current() || fresh.observation && !fresh.observation.current()) return { fresh: await read() };

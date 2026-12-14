@@ -21,7 +21,7 @@ await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 	export { withSettingsFixture } from './scripts/test-support/settings-preservation-harness';
 	export { createAutomationRule, readAutomationRules } from './src/core/automation-rules';
 	export { AutomationRuleMembership } from './src/systems/automation-rule-membership';
-	export { deactivateAutomationRules, AutomationRunner } from './src/systems/manual-automation-run';
+	export { deactivateAutomationRules, AutomationRunner, selectMoveInputs } from './src/systems/manual-automation-run';
 	export { filterUsesLocalDay } from './src/core/filter-evaluator';
 	export { localToday } from './src/core/local-time';
 	export { registerWorkspaceDayRefresh } from './src/core/filter-day-refresh';
@@ -69,7 +69,7 @@ await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 		builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ resolveDir: root,
 			contents: "export * from './scripts/test-support/obsidian'; export { parse as parseYaml, stringify as stringifyYaml } from 'yaml';" }));
 	} }] });
-const { Modal, TFile, TFolder, Notice, parseYaml, countNoteScans, withSettingsFixture, createAutomationRule, readAutomationRules, deactivateAutomationRules, AutomationRunner, AutomationRuleMembership, classifyPeriodicFileTask, captureAutomationReadState, prepareAutomationWork, automationApprovalModal, showAutomationResult, AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule, mountAutomationRules, openAutomationEditor, OperonCommandLinks, statusDockDocument, t,
+const { Modal, TFile, TFolder, Notice, parseYaml, countNoteScans, withSettingsFixture, createAutomationRule, readAutomationRules, deactivateAutomationRules, AutomationRunner, selectMoveInputs, AutomationRuleMembership, classifyPeriodicFileTask, captureAutomationReadState, prepareAutomationWork, automationApprovalModal, showAutomationResult, AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule, mountAutomationRules, openAutomationEditor, OperonCommandLinks, statusDockDocument, t,
 	exportOperonSettingsBackupJsonV1, preflightOperonSettingsBackupRestoreV1, createOperonSettingsBackupApplyAcknowledgementV1, requestFloatingPanelCloseForRoot, expandListAction, validAction, collectNativeFieldValueCandidates,
 	WriteQueue, RepeatSeriesStore, RecurrenceService, buildProjectedRecurringCalendarItems, TaskWriter, PinnedCache, fileTaskMoveMatches, planAutomationChanges, AggregateCoordinator, DEFAULT_SETTINGS, scanFileWithMappings,
 	AutomationFileMoves, FileTaskArchiver, FileTaskPipelineMover, AutoAutomationEvents, automationTaskImage, createAutomationSourceObserver, NativePropertyIndex, getNativePropertyIndex, projectIndexedNativeProperties, OperonIndexer, filterUsesLocalDay, registerWorkspaceDayRefresh, localToday, AutomationEditorHost } = await import(pathToFileURL(out).href);
@@ -190,7 +190,7 @@ async function fixture(files, opts = {}) {
 		moveProtection: opts.moveProtection,
 		moveRevision: () => String(pins.getGeneration()),
 		prepare: async (plan, yamlSources, seriesIds, asOf) => {
-			const inputs = !plan.changes.length && plan.fileMoves
+			const inputs = (!plan.changes.length || f.localMoveInputs) && plan.fileMoves
 				? plan.fileMoves.map(move=>tasks.get(move.taskId)).filter(Boolean) : [...tasks.values()];
 			const work = await prepareAutomationWork(plan, { app, writer, settings, pins, yamlSources, repeatStore, recurrence, seriesIds, asOf, native: f.native, getTask: idx.getTask, allTasks: inputs,
 				readState: captureAutomationReadState(vault, idx, pins, inputs, plan.changes, () => JSON.stringify(settings.projectSerialScopes), f.events?.watching), indexed: () => !f.staleIndex,
@@ -3197,6 +3197,82 @@ test('returning from inline to a File Task re-enters a graph move exactly once',
 	events.dispose();
 });
 
+test('Router shares graph matches across one synchronous pass and expires them on input changes', async () => {
+	let eligible = false, visits = 0;
+	const f = eventFixture({ moveMatches: () => {
+		visits += f.tasks.size;
+		return new Map([...f.tasks.keys()].map(key => [key, eligible]));
+	} });
+	f.tasks.clear();
+	for (let i = 0; i < 250; i++) f.tasks.set(id(i), { core: 'open' });
+	const rule = { ...f.rule, target: rootGroup('blockedBy', 'list', 'hasNoActiveBlockers'), actions: [moveAction()] };
+	f.events.configure([rule]);
+	visits = 0;
+	eligible = true;
+	f.tasks.set(id(0), { core: 'closed' });
+	f.events.reconcile([id(0)]);
+	for (const key of f.tasks.keys()) assert.ok(f.events.pendingMove(key));
+	assert.equal(visits, 250);
+	eligible = false;
+	f.tasks.set(id(0), { core: 'open' });
+	f.events.reconcile([id(0)]);
+	assert.equal(f.events.pendingMove(id(1)), false);
+	eligible = true;
+	f.pins.set(id(0), { pinned: true, updatedAt: asOf });
+	f.events.pinsChanged();
+	assert.ok(f.events.pendingMove(id(1)));
+	await Promise.resolve();
+	eligible = false;
+	assert.equal(f.events.pendingMove(id(1)), false);
+	assert.equal(visits, 1000);
+	f.events.dispose();
+});
+
+test('the same Router pass refreshes date-sensitive graph rules across midnight', () => {
+	let day = '2026-11-20';
+	const f = eventFixture({ today: () => day, moveMatches: (_, ids, today) =>
+		new Map([...(ids ?? f.tasks.keys())].map(key => [key, today === '2026-11-20'])) });
+	const rule = { ...f.rule, scope: rootGroup('dateDue', 'date', 'today'),
+		target: rootGroup('blockedBy', 'list', 'hasNoActiveBlockers'), actions: [moveAction()] };
+	f.events.configure([rule]);
+	f.events.requestSavedRule(rule);
+	assert.ok(f.events.pendingMove('a'));
+	day = '2026-11-21';
+	assert.equal(f.events.pendingMove('b'), false);
+	f.events.dispose();
+});
+
+test('native filter catalogs keep context outside a local move and companion action', () => {
+	const rule = { id: ruleId, scope: all, target: rootGroup('file.property:Review', 'text', 'propMissing'),
+		actions: [moveAction(), action('tags', 'ready')] };
+	const inputs = selectMoveInputs([rule], new Map([[ruleId, new Set([id(0)])]]),
+		{ getTask: () => ({ fieldValues: {} }), secondary: { byParent: new Map() } });
+	assert.equal(inputs, undefined);
+});
+
+test('isolated move inputs stay local for simple fields and preserve full projections for related tasks', () => {
+	const task = { fieldValues: {} };
+	const index = { getTask: () => task, secondary: { byParent: new Map() } };
+	const triggers = new Map([[ruleId, new Set([id(0)])]]);
+	const rule = { id: ruleId, scope: all, target: all, actions: [moveAction(), action('tags', 'ready')] };
+	const select = (actions = rule.actions) => selectMoveInputs([{ ...rule, actions }], triggers, index);
+	assert.deepEqual([...select()], [id(0)]);
+	for (const field of ['status', 'dateScheduled', 'blockedBy', 'blocking', 'parentTask', 'repeat', 'file.property:Count']) {
+		assert.equal(select([moveAction(), action(field, 'value')]), undefined, field);
+	}
+	assert.equal(select([action('tags', 'ready')]), undefined);
+	task.fieldValues.parentTask = id(2);
+	assert.equal(select(), undefined);
+	delete task.fieldValues.parentTask;
+	index.secondary.byParent.set(' ' + id(0) + ' ', new Set([id(2)]));
+	assert.equal(select(), undefined, 'aggregate projection trims parent links');
+	assert.deepEqual([...select([moveAction(), action('pinned', 'true')])], [id(0)]);
+	assert.deepEqual([...select([moveAction()])], [id(0)]);
+	triggers.set(ruleId, 'all');
+	assert.equal(select(), undefined);
+	assert.equal(selectMoveInputs([rule], undefined, index), undefined);
+});
+
 test('an unrelated edit with 1000 baseline matches reads only the changed membership and plans no work', async () => {
 	const calls = [];
 	const f = eventFixture({ moveMatches: (_,ids) => {
@@ -3703,6 +3779,18 @@ test('a move plus rename uses FileManager once and distinguishes whole-file link
 });
 
 
+test('a duplicate backlink outside the representative index still protects a companion status write', async () => {
+	const f = await fixture({ 'Old/A.md': fileNote(0), 'Copy.md': inline(id(1)) + '[[Old/A]]', 'Last.md': inline(id(1)) },
+		{ policy: 'none', rule: { actions: [moveAction(), action('status', 'Project.Finished')] } });
+	f.app.metadataCache.resolvedLinks['Copy.md'] = { 'Old/A.md': 1 };
+	f.onRename = () => f.app.vault.process(f.app.vault.getAbstractFileByPath('Copy.md'), text => text.replace('Old/A', 'Archive/A'));
+	const result = await f.run();
+	assert.deepEqual(f.renames, [['Old/A.md', 'Archive/A.md']]);
+	assert.match(await f.read('Copy.md'), /Archive\/A/u);
+	assert.equal(result.applied, 1);
+	assert.match(await f.read('Archive/A.md'), /Project\.Finished/u);
+});
+
 test('FileManager may rewrite links in another indexed note without hiding concurrent edits', async t => {
 	const mention = 'Refs/Mention.md';
 	const original = inline(id(3))+'![[Before#-task002|Alias]] and [see](../Before.md#part)\n';
@@ -3716,6 +3804,7 @@ test('FileManager may rewrite links in another indexed note without hiding concu
 			{policy:'none',rule:{actions:[moveAction(),action('description','After'),action('tags','ready')]}});
 		f.app.metadataCache.resolvedLinks[mention]={'Before.md':2};
 		f.app.metadataCache.getFirstLinkpathDest = name => name==='After' ? f.app.vault.getAbstractFileByPath(kind==='ambiguous'?'Unrelated.md':'Archive/After.md') : null;
+		f.localMoveInputs = true;
 		const read = t.mock.method(f.app.vault,'read');
 		const list = t.mock.method(f.app.vault,'getMarkdownFiles');
 		f.onRename = async () => {
@@ -3967,6 +4056,21 @@ test('archive ignores path-only updates but still handles conversion to terminal
 	assert.deepEqual(f.renames,[]);
 });
 
+test('archive accepts a concurrent folder on disk while the vault cache catches up', async t => {
+	const f = await moveFixture(1);
+	const { archive, task, before, drain } = routerFixture(t, f, true);
+	const create = f.app.vault.createFolder;
+	const lookup = f.app.vault.getAbstractFileByPath;
+	f.app.vault.createFolder = async name => {
+		await create(name);
+		f.app.vault.getAbstractFileByPath = path => path === name ? null : lookup(path);
+		throw Error('concurrent folder creation');
+	};
+	archive.scheduleForIndexedChange(before, task);
+	await drain();
+	assert.deepEqual(f.renames, [['task000.md', 'Finished/task000.md']]);
+});
+
 test('a concurrent pipeline move loses permission across an awaited folder creation',async t=>{
 	const f=await moveFixture(1);
 	const {pipeline,files,task,before,drain}=routerFixture(t,f);
@@ -4053,6 +4157,114 @@ test('several pending Auto matches for one file retain compatible fields and sha
 	assert.deepEqual(f.renames,[['task000.md','Archive/task000.md']]);
 	assert.match(await f.read('Archive/task000.md'),/processed/u);
 	events.dispose();
+});
+
+test('move preview reuses six unchanged sources for unrelated events and reads again under lock', async t => {
+	const { f, events, change, idle } = await watchMoves(7);
+	const opened = Promise.withResolvers(), decision = Promise.withResolvers();
+	const reads = t.mock.method(f.app.vault, 'read');
+	f.confirm = () => { opened.resolve(); return decision.promise; };
+	const updates = t.mock.fn();
+	f.ports.updateApproval = updates;
+	change(0, 6);
+	await opened.promise;
+	assert.equal(reads.mock.callCount(), 6);
+	for (let i = 0; i < 3; i++) {
+		f.tasks.get(id(6)).description = 'unrelated ' + i;
+		events.reconcile([id(6)]);
+		await new Promise(resolve => setImmediate(resolve));
+	}
+	assert.equal(reads.mock.callCount(), 6);
+	assert.equal(updates.mock.callCount(), 0);
+	decision.resolve('apply');
+	await idle();
+	assert.ok(reads.mock.callCount() >= 12);
+	assert.equal(f.renames.length, 6);
+	events.dispose();
+});
+
+test('move preview checks the current source identity and occupancy before reusing a displayed plan', async () => {
+	for (const reason of ['source', 'occupied']) {
+		const { f, events, change, idle } = await watchMoves(7);
+		const opened = Promise.withResolvers(), decision = Promise.withResolvers();
+		f.confirm = () => { opened.resolve(); return decision.promise; };
+		const updates = [];
+		f.ports.updateApproval = plan => { updates.push(plan?.affectedTaskCount); decision.resolve('dismiss'); };
+		change(0, 6);
+		await opened.promise;
+		const vault = f.app.vault;
+		if (reason === 'source') {
+			const file = vault.getAbstractFileByPath('task000.md');
+			file.stat.mtime++;
+			await f.reindexYaml(id(0));
+			f.tasks.get(id(0)).tags = ['eligible'];
+		} else {
+			const get = vault.getAbstractFileByPath;
+			vault.getAbstractFileByPath = path => path === 'Archive/task000.md' ? new TFile(path) : get(path);
+		}
+		f.tasks.get(id(6)).description = 'unrelated';
+		events.reconcile([id(6)]);
+		await idle();
+		assert.deepEqual(updates, [reason === 'source' ? 6 : 5], reason);
+		assert.deepEqual(f.renames, []);
+		events.dispose();
+	}
+});
+
+test('move settings validation stays bounded as the batch grows, including companion fields', async t => {
+	for (const actions of [[moveAction()], [moveAction(), action('tags', 'ready')]]) {
+		const f = await moveFixture(100, 'none', actions);
+		f.ports.settingsRevision = () => f.config;
+		const reads = t.mock.method(f.ports, 'settings');
+		const result = await f.run();
+		assert.equal(result.moves.moved, 100);
+		assert.equal(f.writes.length, actions.length > 1 ? 100 : 0);
+		assert.equal(reads.mock.callCount(), 3);
+	}
+});
+
+test('locked move guards respect withdrawn triggers and changes to rule priority', async () => {
+	for (const reason of ['withdrawn', 'priority']) {
+		const f = await moveFixture(3, 'none', [moveAction(), action('tags', 'ready')]);
+		f.rule.mode = 'auto';
+		const lower = asAuto(f.rule, 'second', { actions: [moveAction('Other')] });
+		f.config.rules.push(lower);
+		let saved = f.config;
+		f.ports.settings = () => readAutomationRules(saved);
+		f.ports.settingsRevision = () => saved;
+		const triggers = new Map([[ruleId, 'all'], [lower.id, 'all']]);
+		f.onRename = () => {
+			if (f.renames.length !== 1) return;
+			if (reason === 'withdrawn') triggers.delete(ruleId);
+			else saved = { ...saved, rules: [lower, f.rule] };
+		};
+		await f.auto(triggers);
+		assert.equal(f.renames.length, 1, reason);
+		assert.equal(f.writes.length, 0, reason);
+	}
+});
+
+test('locked move guards revalidate replacement settings and lifecycle during a batch', async () => {
+	for (const reason of ['name', 'limit', 'change', 'midnight', 'unload']) {
+		const f = await moveFixture(3, 'none', [moveAction(), action('tags', 'ready')]);
+		let saved = f.config;
+		f.ports.settings = () => readAutomationRules(saved);
+		f.ports.settingsRevision = () => saved;
+		f.onRename = () => {
+			if (f.renames.length !== 1) return;
+			if (reason === 'midnight') f.now = '2026-11-21T00:00:00';
+			else if (reason === 'unload') f.ports.available = () => false;
+			else {
+				saved = structuredClone(saved);
+				if (reason === 'name') saved.rules[0].name = 'Renamed';
+				if (reason === 'limit') saved.moveConfirmation = 1;
+				if (reason === 'change') saved.rules[0].actions[0] = moveAction('Elsewhere');
+			}
+		};
+		await f.run();
+		assert.equal(f.renames.length, reason === 'name' ? 3 : 1, reason);
+		assert.equal(f.writes.length, reason === 'name' ? 3 : 0, reason);
+	}
 });
 
 test('live approval merges new entries, stays required after shrinking and closes only at zero', async () => {

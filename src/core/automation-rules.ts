@@ -34,6 +34,15 @@ export function isFileTaskMove(action: unknown, allowDraft = false, configDir?: 
 	return isSafeVaultRelativePath(action.value) && (!configDir || !isVaultConfigPath(action.value, configDir));
 }
 
+function hasNativeCondition(node: FilterNode): boolean {
+	return 'children' in node ? node.children.some(hasNativeCondition) : node.field.startsWith('file.property:');
+}
+
+export function automationRuleUsesNative(rule: AutomationRule): boolean {
+	return hasNativeCondition(rule.scope) || hasNativeCondition(rule.target)
+		|| rule.actions.some(action => action.field.startsWith('file.property:'));
+}
+
 export function hasFileTaskMove(rule: AutomationRule): boolean {
 	return rule.actions.some(action => action.operation === 'move');
 }
