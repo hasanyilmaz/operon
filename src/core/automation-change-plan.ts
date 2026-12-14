@@ -768,6 +768,8 @@ export type AutoTriggers = ReadonlyMap<string, ReadonlySet<string> | 'all'>;
 export interface MovePlanOptions {
 	confirmation?: MoveConfirmation;
 	protectedFile?: (task: IndexedTask) => boolean;
+	/** Executions can hold a matched file and all its actions before planning any writes. */
+	admitMove?: (task: IndexedTask, rule: AutomationRule) => boolean;
 }
 
 function exceeds(limit: AutomationConfirmation | MoveConfirmation, count: number): boolean {
@@ -831,6 +833,7 @@ export function planAutomationChanges(
 			if (targeted !== 'true') continue;
 			count.target++;
 			count.matches?.target.push(task.operonId);
+			if (move && moveOptions?.admitMove?.(task, rule) === false) continue;
 			// Rule order selects only the move. Other actions still share the normal conflict resolver.
 			if (move && !ctx.moves.has(id)) {
 				ctx.moves.set(id, { taskId: id, ruleId: rule.id, actionId: move.id, folder: move.value });

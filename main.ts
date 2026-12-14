@@ -67,6 +67,7 @@ import { getNativePropertyIndex } from './src/indexer/native-property-index';
 import { fileTaskMoveMatches, planAutomationChanges, type AutomationPlanSnapshot, type AutoTriggers, type MovePlanOptions } from './src/core/automation-change-plan';
 import { isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from './src/core/automation-rules';
 import { AutomationRuleMembership } from './src/systems/automation-rule-membership';
+import { AutomationFileMoves, type WaitingMove } from './src/systems/automation-file-moves';
 import { AutoAutomationEvents, automationTaskImage } from './src/systems/auto-automation-events';
 import { deactivateAutomationRules, isSavedAutomationRequest, AutomationRunner, type AutoRunBatch, type ExplicitAutomationRequest } from './src/systems/manual-automation-run';
 import { captureAutomationReadState } from './src/systems/automation-read-state';
@@ -4237,7 +4238,9 @@ export default class OperonPlugin extends Plugin {
 		const currentOperonId = this.timeTracker.getActiveOperonId();
 		const previousOperonId = this.lastActiveTimerTaskId;
 		this.lastActiveTimerTaskId = currentOperonId;
+		if (previousOperonId !== currentOperonId) this.automationFileMoves.timerChanged(source === 'external');
 		if (source === 'external') return;
+		if (previousOperonId !== currentOperonId) this.autoAutomationEvents?.timerChanged();
 		if (!previousOperonId || previousOperonId === currentOperonId) return;
 		this.fileTaskArchiver?.scheduleAfterTimerFinalized(previousOperonId);
 	}
@@ -17080,7 +17083,10 @@ export default class OperonPlugin extends Plugin {
 			() => this.refreshViews({ reason: 'tracker-duration-aggregates' }),
 		);
 		if (Platform.isDesktopApp) {
-			this.registerEvent(this.app.workspace.on('quit', tasks => this.timeTracker.scheduleStopOnQuit(tasks)));
+			this.registerEvent(this.app.workspace.on('quit', tasks => {
+				this.automationFileMoves.close();
+				this.timeTracker.scheduleStopOnQuit(tasks);
+			}));
 		}
 		this.flowTimeBreakController = new FlowTimeBreakController({
 			timeTracker: this.timeTracker,
@@ -17114,10 +17120,14 @@ export default class OperonPlugin extends Plugin {
 			operonId => this.suppressRawTaskCreationNotice(operonId),
 		);
 		this.formatConverter = new FormatConverter(this.app, this.indexer, this.settings);
+		const automationOwns = (task: IndexedTask) => this.automationFileMoves.owns(task)
+			|| !!this.autoAutomationEvents?.pendingMove(task.operonId);
 		this.fileTaskArchiver = new FileTaskArchiver(this.app, this.indexer, () => this.settings, {
+			automationOwns,
 			isTaskActive: operonId => this.timeTracker.isTimerRunning(operonId),
 		});
 		this.fileTaskPipelineMover = new FileTaskPipelineMover(this.app, this.indexer, () => this.settings, {
+			automationOwns,
 			isPeriodicContainer: async task => await this.isPeriodicFileTaskContainer(task),
 			awaitReindexSettlement: async () => await this.awaitSettingsReindexSettlement(),
 			canReconcile: () => (
@@ -17174,6 +17184,7 @@ export default class OperonPlugin extends Plugin {
 			if (!this.startupReady || removedTasks.length === 0) return;
 			for (const task of removedTasks) {
 				if (task.primary.format !== 'yaml') continue;
+				if (!this.indexer.getTask(task.operonId)) this.automationFileMoves.remove(task.operonId);
 				if (this.indexer.getFileTaskByPath(task.primary.filePath)) continue;
 				this.tableFilePropertyIndex?.removeFile(task.primary.filePath);
 			}
@@ -17721,6 +17732,7 @@ export default class OperonPlugin extends Plugin {
 		this.agentRuntimeLifecycle.beginUnloading();
 		this.finishAutomationStartup(false);
 		this.startupAutomationRuns.clear();
+		this.automationFileMoves.close();
 		this.autoAutomationEvents?.dispose();
 		this.autoRuleMembership?.configure([]);
 		this.autoRuleMembership = undefined;
@@ -23667,6 +23679,25 @@ export default class OperonPlugin extends Plugin {
 	}
 
 	private readonly automationRunner = new AutomationRunner();
+	private readonly automationFileMoves = new AutomationFileMoves({
+		task: id => this.indexer.getTask(id),
+		file: path => {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			return file instanceof TFile ? file : null;
+		},
+		activeId: () => this.timeTracker.getActiveOperonId(),
+		settings: () => this.settings,
+		resume: move => {
+			if (move.request === undefined) this.autoAutomationEvents?.resumeMove(move);
+			else void this.resumeManualMove(move.request, move);
+		},
+	});
+
+	private async resumeManualMove(request: ExplicitAutomationRequest, move: WaitingMove): Promise<void> {
+		await this.indexer.awaitRamSettlement();
+		if (this.automationFileMoves.current(move)) await this.runAutomation(request, move);
+	}
+
 	private finishAutomationStartup!: (ready: boolean) => void;
 	private readonly automationStartup = new Promise<boolean>(resolve => { this.finishAutomationStartup = resolve; });
 	private autoAutomationEvents?: AutoAutomationEvents;
@@ -23746,13 +23777,14 @@ export default class OperonPlugin extends Plugin {
 		await this.runAutomation(draft);
 	}
 
-	private async runAutomation(request: ExplicitAutomationRequest | (() => Promise<AutoRunBatch>)): Promise<boolean> {
+	private async runAutomation(request: ExplicitAutomationRequest | (() => Promise<AutoRunBatch>), resume?: WaitingMove): Promise<boolean> {
 		let ruleNames = new Map<string, string>();
 		let shownRules: AutomationRule[] = [];
 		let releaseAutoPersist: (() => void) | undefined;
 		let permit: TaskWriterExclusiveMutationPermit | undefined;
 		try {
 			const ports: import('./src/systems/manual-automation-run').AutomationRunPorts = {
+				fileMoves: this.automationFileMoves, resume,
 				waitForSavedRun: async () => {
 					const ready = await this.automationStartup;
 					if (ready && this.agentRuntimeLifecycle.getPhase() !== 'unloading') await this.indexer.awaitRamSettlement();
@@ -23762,7 +23794,7 @@ export default class OperonPlugin extends Plugin {
 				validateSavedRule: rule => this.settingsTab!.validateAutomationRun(rule),
 				vault: this.app.vault,
 				settings: () => readAutomationRules(this.storage.getSettings().automationRules),
-				available: () => this.startupReady && this.agentRuntimeLifecycle.getPhase() !== 'unloading',
+				available: () => this.startupReady && !this.automationFileMoves.isClosed && this.agentRuntimeLifecycle.getPhase() !== 'unloading',
 				now: localNow,
 				planAutoIfNoChanges: (rules, triggers) => this.taskCardIndexState === 'ready'
 					? this.autoRuleMembership?.planIfNoChanges(rules, triggers, this.settings.keyMappings) ?? null : null,
@@ -23788,6 +23820,9 @@ export default class OperonPlugin extends Plugin {
 						? plan.fileMoves.map(move => this.indexer.getTask(move.taskId)).filter((task): task is IndexedTask => !!task)
 						: this.indexer.getAllTasks();
 					const base = plan.changes.some(c => c.field.startsWith('file.property:')) ? this.getTableFilePropertySnapshot(tasks) : null;
+					const moveIds = new Set(plan.fileMoves?.map(move => move.taskId));
+					const guardTimer = !moveIds.size || plan.changes.some(change =>
+						!moveIds.has(change.taskId) && (change.field === 'status' || change.field === 'checkbox'));
 					return prepareAutomationWork(plan, {
 						yamlSources, seriesIds, asOf, repeatStore: this.storage.repeatSeries, recurrence: this.recurrenceService,
 						app: this.app, writer: this.writer, pins: this.storage.pinned, settings: this.settings, allTasks: tasks,
@@ -23796,7 +23831,7 @@ export default class OperonPlugin extends Plugin {
 							this.settings.calendarWeekStart, this.settings.weeklyNoteFormat, this.settings.defaultPipelineName, this.settings.inheritPropertiesOnParentLink, this.settings.childTaskInheritanceFields,
 							this.settings.autoExpandParentTaskDateRange,
 							this.settings.keepInlineTasksWithParent, this.settings.pinnedDockAutoUnpinFinished, this.settings.fileTaskDisplayTitleEnabled,
-							this.settings.fileTaskDisplayTitleChangeMode, this.timeTracker.getActiveOperonId(),
+							this.settings.fileTaskDisplayTitleChangeMode, guardTimer && this.timeTracker.getActiveOperonId(),
 							getNativePropertyIndex(this.app).getTypes(), this.settings.excludedFolders, this.settings.fileTaskTemplateFolder,
 						])),
 						native: base ? projectIndexedNativeProperties(this.app, base, tasks, this.settings) : undefined,
@@ -23808,15 +23843,23 @@ export default class OperonPlugin extends Plugin {
 						withSources: (paths, allowed, apply) => withExcalidrawMarkdownSources(this.app, this.writer, paths, file => this.isExcalidrawTaskSource(file), allowed, apply),
 						sync: (path, before, after) => this.syncTaskEditorDeleteOpenViews(path, before, after), permit: () => permit,
 						observePin: (taskId, pinned, stamp) => this.autoAutomationEvents?.ownPin(taskId, pinned, stamp),
+						moving: (file, to) => this.automationFileMoves.moving(file, to, this.indexer.getTaskIdsInFileSnapshot(file.path)),
 						observeSource: async (ids, file, path, content, moved) => {
 							const events = this.autoAutomationEvents;
-							if (!events?.watching) return () => {};
-							const since = events.beginSource();
+							if (!events?.watching && (!moveIds.size || moved)) return () => {};
+							const since = events?.watching ? events.beginSource() : undefined;
 							const projected = await this.indexer.projectAutomationSource(file, content);
-							const expected = [...projected.tasks].filter(task => moved || ids.has(task.operonId)).map(task =>
+							const members = [...projected.tasks].filter(task => moved || ids.has(task.operonId));
+							const expected = since === undefined ? [] : members.map(task =>
 								[task.operonId, automationTaskImage(task, projected.native, path)] as const);
 							projected.native.dispose();
-							return () => { for (const [taskId, image] of expected) events.ownSource(taskId, image, since); };
+							return () => {
+								// A companion status change belongs to this move, not to a new Router event.
+								for (const task of members) if (!moved && moveIds.has(task.operonId)) {
+									this.automationFileMoves.claim(task);
+								}
+								if (since !== undefined) for (const [taskId, image] of expected) events?.ownSource(taskId, image, since);
+							};
 						},
 						refresh: async (paths, renamedFrom, committed) => {
 							const onCommittedScan = typeof request === 'function' && committed.size
@@ -27311,6 +27354,7 @@ export default class OperonPlugin extends Plugin {
 			if (before.primary.format !== 'inline') continue;
 			if (after.primary.format !== 'inline') continue;
 			if (before.primary.filePath === after.primary.filePath) continue;
+			if (this.automationFileMoves.movedTogether(after.operonId, before.primary.filePath, after.primary.filePath)) continue;
 			movedIds.add(after.operonId);
 		}
 		return movedIds;
@@ -28539,6 +28583,7 @@ export default class OperonPlugin extends Plugin {
       this.startupPreviousTasks.delete(file.path);
 						const indexedBeforeDelete = this.indexer.getFileTaskByPath(file.path);
 						if (indexedBeforeDelete) {
+							this.automationFileMoves.remove(indexedBeforeDelete.operonId);
 							this.fileTaskArchiver?.cancelForTaskRemoval(indexedBeforeDelete.operonId);
 							this.fileTaskPipelineMover?.cancelForTaskRemoval(indexedBeforeDelete.operonId);
 						}
@@ -28585,6 +28630,7 @@ export default class OperonPlugin extends Plugin {
      this.startupPreviousTasks.delete(oldPath);
      this.startupPreviousTasks.set(file.path, previousTasks.map(task => ({ ...task, primary: { ...task.primary, filePath: file.path } })));
     }
+				this.automationFileMoves.renamed(file, oldPath);
 				const indexedBeforeRename = this.indexer.getFileTaskByPath(oldPath);
 				if (indexedBeforeRename) {
 					this.fileTaskArchiver?.preserveManualLocation(indexedBeforeRename.operonId, oldPath, file.path);

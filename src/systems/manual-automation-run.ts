@@ -2,6 +2,7 @@ import { TFile, type Vault } from 'obsidian';
 import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers, MovePlanOptions } from '../core/automation-change-plan';
 import { hasFileTaskMove, readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
 import { readFileTaskPropertyDocument } from '../core/file-task-property-draft';
+import type { AutomationFileMoves, WaitingMove } from './automation-file-moves';
 import type { OperonStorage } from '../storage/operon-storage';
 
 export async function deactivateAutomationRules(storage: Pick<OperonStorage, 'getSettings' | 'saveAutomationRules'>, rules: AutomationRule[]): Promise<boolean> {
@@ -22,11 +23,12 @@ export interface AutomationWork {
 	/** Include source paths, exact before/after content and canonical pin entries. */
 	identity: readonly string[];
 	moveFiles?: readonly TFile[];
-	apply(current: () => boolean): Promise<{ applied: number; uncertain: number; refreshPending?: boolean; moves?: AutomationMoveResult }>;
+	apply(current: () => boolean, pauseGroup?: (ids: ReadonlySet<string>) => boolean): Promise<{ applied: number; uncertain: number; refreshPending?: boolean; moves?: AutomationMoveResult }>;
 }
 export interface AutoRunBatch {
 	rules: Map<string, Set<string> | 'all'>;
 	confirmAgain: boolean;
+	held?: Map<string, WaitingMove>;
 	retryUntil?: number;
 	hasMoves?: boolean;
 	refreshApproval?: () => void;
@@ -44,6 +46,8 @@ export function isSavedAutomationRequest(request: ExplicitAutomationRequest | un
 }
 
 export interface AutomationRunPorts {
+	fileMoves?: AutomationFileMoves;
+	resume?: WaitingMove;
 	waitForSavedRun(): Promise<'ready' | 'index-unavailable' | 'dismissed'>;
 	validateSavedRule(rule: AutomationRule): 'condition' | 'action' | null;
 	vault: Pick<Vault, 'getAbstractFileByPath' | 'read'>;
@@ -100,6 +104,11 @@ function approvalRules(plan: AutomationChangePlan, rules: AutomationRule[]): Aut
 	return rules.filter(rule => ids.has(rule.id));
 }
 
+export function sameWaitingRule(move: WaitingMove, rule: AutomationRule): boolean {
+	const previous = move.rules.get(rule.id);
+	return !!previous && JSON.stringify({ ...previous, name: rule.name }) === JSON.stringify(rule);
+}
+
 function sameWork(first: AutomationWork, second: AutomationWork): boolean {
 	return first.identity.length === second.identity.length
 		&& first.identity.every((value, i) => value === second.identity[i])
@@ -129,6 +138,7 @@ export class AutomationRunner {
 		}
 		const selection = typeof request === 'string' ? request : structuredClone(request);
 		const id = typeof selection === 'string' ? selection : selection.id;
+		if (ports.resume) return this.enqueue(() => this.runOnce(selection, ports));
 		if (this.pendingManualIds.has(id)) return { status: 'busy' };
 		this.pendingManualIds.add(id);
 		try { return await this.enqueue(() => this.runOnce(selection, ports)); }
@@ -145,14 +155,16 @@ export class AutomationRunner {
 	private async runOnce(selection: ExplicitAutomationRequest | undefined, ports: AutomationRunPorts, batch?: AutoRunBatch): Promise<ManualAutomationResult> {
 		const savedId = isSavedAutomationRequest(selection) ? selection.savedRuleId : undefined;
 		const draft = typeof selection === 'object' && !isSavedAutomationRequest(selection) ? selection : undefined;
-		const triggers = batch?.rules;
+		const resumed = ports.resume;
+		const held = batch ? (batch.held ??= new Map<string, WaitingMove>()) : new Map<string, WaitingMove>();
+		const triggers = batch?.rules ?? (resumed ? new Map([...resumed.rules.keys()].map(id => [id, new Set([resumed.taskId])])) : undefined);
 		let asOf = ports.now();
 		const actionReferenceDay = asOf.slice(0, 10);
 		const seriesIds = new Map<string, string>(); // Stable across approval and the locked recheck.
 		const read = async (allowEmptyProof = false) => {
 			if (batch) ports.refreshBatch?.(batch);
 			const settings = ports.settings();
-			if (!ports.available()) return null;
+			if (!ports.available() || resumed && !ports.fileMoves?.current(resumed)) return null;
 			let rules: AutomationRule[];
 			if (savedId !== undefined) {
 				const rule = settings.rules.find(item => item.id === savedId);
@@ -161,10 +173,10 @@ export class AutomationRunner {
 				if (reason) return { stop: { status: 'invalid-rule', reason } as const };
 				rules = [rule];
 			} else {
-				rules = draft ? [draft] : settings.rules.filter(item => item.active && (triggers
-					? item.mode === 'auto' && triggers.has(item.id) : item.mode === 'manual' && item.id === selection));
+				rules = draft ? [draft] : settings.rules.filter(item => item.active && (batch
+					? item.mode === 'auto' && batch.rules.has(item.id) : item.mode === 'manual' && item.id === selection));
 			}
-			if (!rules.length) return null;
+			if (!rules.length || resumed && !rules.every(rule => sameWaitingRule(resumed, rule))) return null;
 			const now = ports.now();
 			if (now.slice(0, 10) !== asOf.slice(0, 10)) asOf = now;
 			const hasMoves = rules.some(hasFileTaskMove);
@@ -175,10 +187,11 @@ export class AutomationRunner {
 			}
 			const protectedFile = hasMoves ? await ports.moveProtection?.() : undefined;
 			const revision = hasMoves ? ports.moveRevision?.() : undefined;
+			const observation = hasMoves ? ports.fileMoves?.observe(selection, held) : undefined;
 			let indexPending = false;
 			const { plan, sources } = await planWithYamlSources(ports.vault, getFrontmatter => {
 				const calculated = ports.plan(rules, settings.confirmation, asOf, triggers, getFrontmatter, actionReferenceDay,
-					hasMoves ? { confirmation: settings.moveConfirmation, protectedFile } : undefined);
+					hasMoves ? { confirmation: settings.moveConfirmation, protectedFile, admitMove: observation?.matched } : undefined);
 				indexPending = calculated.issues.some(issue => issue.reason === 'index-unavailable') && ports.indexSettling?.() === true;
 				return calculated;
 			});
@@ -187,7 +200,7 @@ export class AutomationRunner {
 			const reason = indexPending ? 'index-pending' as const : typeof preparation === 'string' ? preparation : undefined;
 			const work = !reason && typeof preparation === 'object' ? preparation : null;
 			const limit = hasMoves ? settings.moveConfirmation : undefined;
-			return { rules, plan, work, reason, hasMoves, policy: settings.confirmation, limit,
+			return { rules, plan, work, reason, hasMoves, observation, policy: settings.confirmation, limit,
 				key: JSON.stringify([rules, plan, settings.confirmation, limit]) };
 		};
 		let snapshot = await read(true);
@@ -199,7 +212,10 @@ export class AutomationRunner {
 			const { plan } = snapshot;
 			if (snapshot.reason === 'index-pending' && batch && ports.deferIndexRetry?.(batch, askAgain)) return { status: 'deferred' };
 			if (snapshot.reason) return { status: 'unavailable', plan, reason: snapshot.reason };
-			if (plan.affectedTaskCount === 0) return { status: 'finished', plan, applied: 0, uncertain: 0 };
+			if (plan.affectedTaskCount === 0) {
+				snapshot.observation?.finish();
+				return { status: 'finished', plan, applied: 0, uncertain: 0 };
+			}
 			if (plan.affectedTaskCount === null || !snapshot.work) return { status: 'unavailable', plan };
 			if (askAgain || plan.needsConfirmation) {
 				if (batch && ports.deferConfirmation?.(batch, askAgain || snapshot.hasMoves)) return { status: 'deferred' };
@@ -217,7 +233,10 @@ export class AutomationRunner {
 						const fresh = await read();
 						if (!active || dirty) continue;
 						if (!fresh?.work || !fresh.plan.affectedTaskCount || fresh.reason) {
-							if (fresh?.plan?.affectedTaskCount === 0 && !fresh.reason) empty = fresh.plan;
+							if (fresh?.plan?.affectedTaskCount === 0 && !fresh.reason) {
+								empty = fresh.plan;
+								snapshot = fresh;
+							}
 							else recheck = !!fresh;
 							ports.updateApproval?.(null, []);
 							return;
@@ -252,7 +271,10 @@ export class AutomationRunner {
 					if (batch && ports.deferConfirmation?.(batch, true)) return { status: 'deferred' };
 					snapshot = await read(); continue;
 				}
-				if (decision === 'dismiss' && empty) return { status: 'finished', plan: empty, applied: 0, uncertain: 0 };
+				if (decision === 'dismiss' && empty) {
+					snapshot.observation?.finish();
+					return { status: 'finished', plan: empty, applied: 0, uncertain: 0 };
+				}
 				if (decision === 'dismiss' && !recheck) return { status: 'dismissed' };
 				if (decision === 'replan' || recheck) { snapshot = await read(); continue; }
 				if (decision === 'deactivate') {
@@ -276,7 +298,7 @@ export class AutomationRunner {
 				const current = () => {
 					try {
 						const settings = ports.settings();
-						if (triggers && fresh.hasMoves) {
+						if (batch && triggers && fresh.hasMoves) {
 							const active = settings.rules.filter(rule => triggers.has(rule.id));
 							if (active.length !== rules.length || active.some((rule, index) => rule.id !== rules[index].id)) return false;
 						}
@@ -284,8 +306,9 @@ export class AutomationRunner {
 							&& (!!draft || rules.every(rule => (!triggers || triggers.has(rule.id)) && JSON.stringify(settings.rules.find(item => item.id === rule.id)) === savedRules.get(rule.id)));
 					} catch { return false; }
 				};
-				if (!current()) return { fresh: await read() };
-				const applied = await fresh.work.apply(current);
+				if (!current() || fresh.observation && !fresh.observation.current()) return { fresh: await read() };
+				const applied = await fresh.work.apply(current, fresh.observation?.pauseGroup);
+				fresh.observation?.finish();
 				return { outcome: { status: 'finished' as const, plan: fresh.plan, ...applied } };
 			});
 			if (result.outcome) return result.outcome;

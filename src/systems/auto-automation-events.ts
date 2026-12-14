@@ -1,6 +1,7 @@
 import { clearWindowTimeout, setWindowTimeout, type WindowTimeoutHandle } from '../core/dom-compat';
 import { automationFilterNeedsGraph, filterUsesLocalDay } from '../core/filter-evaluator';
-import type { AutoRunBatch } from './manual-automation-run';
+import { sameWaitingRule, type AutoRunBatch } from './manual-automation-run';
+import type { WaitingMove } from './automation-file-moves';
 import { hasFileTaskMove, type AutomationRule } from '../core/automation-rules';
 import type { NativePropertyIndex } from '../indexer/native-property-index';
 import type { IndexedTask } from '../types/fields';
@@ -31,7 +32,7 @@ function sameImage(a: TaskImage, b: TaskImage): boolean {
 		&& (a.dates === undefined || b.dates === undefined || a.dates === b.dates);
 }
 
-interface Change { silent?: boolean; removed?: boolean; source?: { before?: TaskImage; sequence: number }; pin?: boolean }
+interface Change { resume?: WaitingMove; silent?: boolean; removed?: boolean; source?: { before?: TaskImage; sequence: number }; pin?: boolean }
 interface Pin { pinned: boolean; updatedAt: string }
 interface MoveMembership {
 	rule: AutomationRule;
@@ -149,6 +150,38 @@ export class AutoAutomationEvents {
 		this.schedule();
 	}
 
+	/** A Router write may arrive before the automatic batch gets its turn in the runner. */
+	pendingMove(id: string): boolean {
+		for (const [ruleId, state] of this.moves) {
+			const changes = this.pending.get(ruleId);
+			const change = changes?.get(id);
+			const fresh = !state.matched.has(id) && (change?.source || change?.pin !== undefined || state.graph && changes?.size);
+			if (!fresh && !change?.resume && !this.pendingFullScope.has(ruleId)
+				&& ![this.inFlight, this.retry, this.deferred].some(batch => {
+					const ids = batch?.rules.get(ruleId);
+					return ids === 'all' || ids?.has(id);
+				})) continue;
+			if (this.ports.moveMatches(state.rule, new Set([id]), this.ports.today()).get(id)) return true;
+		}
+		return false;
+	}
+
+	/** Rejoin the normal Auto batch, including any open approval, without widening the scope. */
+	resumeMove(move: WaitingMove): void {
+		for (const id of move.rules.keys()) {
+			const rule = this.moves.get(id)?.rule;
+			if (!rule || !sameWaitingRule(move, rule)) continue;
+			const changes = this.pending.get(id) ?? new Map<string, Change>();
+			changes.set(move.taskId, { ...changes.get(move.taskId), resume: move });
+			this.pending.set(id, changes);
+		}
+		this.schedule();
+	}
+
+	timerChanged(): void {
+		if (this.inFlight?.hasMoves) this.inFlight.refreshApproval?.();
+	}
+
 	wake(): void {
 		if (this.disposed) return;
 		this.observeDay();
@@ -173,7 +206,7 @@ export class AutoAutomationEvents {
 		const now = Date.now();
 		const retryUntil = batch.retryUntil ?? now + 5000;
 		if (now >= retryUntil) return false;
-		this.retry = { rules: new Map(batch.rules), confirmAgain, retryUntil };
+		this.retry = { rules: new Map(batch.rules), held: batch.held, confirmAgain, retryUntil };
 		this.armRetry(batch.retryUntil === undefined ? 350 : retryUntil - now);
 		return true;
 	}
@@ -197,7 +230,7 @@ export class AutoAutomationEvents {
 		if (this.disposed || this.inFlight !== batch || this.ports.foreground()
 			|| (!batch.hasMoves && !Array.from(batch.rules.values()).includes('all'))) return false;
 		// Retain trigger identities only. The runner rebuilds both the plan and physical work on return.
-		this.deferred = { rules: new Map(batch.rules), confirmAgain: alreadyShown || batch.confirmAgain };
+		this.deferred = { rules: new Map(batch.rules), held: batch.held, confirmAgain: alreadyShown || batch.confirmAgain };
 		return true;
 	}
 
@@ -310,6 +343,7 @@ export class AutoAutomationEvents {
 				const existing = batch.rules.get(id);
 				batch.rules.set(id, existing === 'all' || triggers === 'all' ? 'all' : new Set([...existing ?? [], ...triggers]));
 			}
+			for (const [id, move] of this.retry.held ?? []) (batch.held ??= new Map()).set(id, move);
 			batch.confirmAgain ||= this.retry.confirmAgain;
 			batch.retryUntil = this.retry.retryUntil;
 			this.clearRetry();
@@ -338,7 +372,8 @@ export class AutoAutomationEvents {
 			else {
 				// Own writes refresh membership without triggering the rule again.
 				const eligible = triggers.has(id) || (dayChanged && !changes.get(id)?.silent) || (related && !ids.has(id));
-				if (eligible && !state.matched.has(id)) entries.add(id);
+				const resume = changes.get(id)?.resume;
+				if ((resume && this.ports.currentPath(id) === resume.source) || (eligible && !state.matched.has(id))) entries.add(id);
 				state.matched.add(id);
 			}
 		}
@@ -353,6 +388,7 @@ export class AutoAutomationEvents {
 			for (const [id, change] of changes) {
 				const image = this.known.get(id);
 				if (!image) continue;
+				if (change.resume) (batch.held ??= new Map()).set(id, change.resume);
 				if (change.source) {
 					observedSources.add(id);
 					const own = this.ownSources.get(id);

@@ -48,6 +48,7 @@ interface WritePorts {
 	refresh(paths: Set<string>, renamedFrom: ReadonlyMap<string, string>, committed: ReadonlyMap<TFile, string>): Promise<void>;
 	/** Capture only writes this instance attempts, including conditional rollback. */
 	observeSource?(ids: ReadonlySet<string>, file: TFile, path: string, expected: string, moved?: boolean): Promise<() => void>;
+	moving?(file: TFile, to: string): () => void;
 	observePin?(id: string, pinned: boolean, stamp: string): void;
 }
 interface Source {
@@ -192,7 +193,9 @@ async function moveSource(source: Source, move: PlannedVaultFileMove, ids: Set<s
 		if (isOperonExcludedPath(destination, ports.settings)) state.ownExit(file, destination);
 		state.ownPath(path);
 		state.ownPath(destination);
-		const result = await applyVaultFileMove(ports.app, move, () => current() && ports.buffersMatch(path, before));
+		state.ownRename(file, destination, ports.app.metadataCache);
+		const finish = ports.moving?.(file, destination);
+		const result = await applyVaultFileMove(ports.app, move, () => current() && ports.buffersMatch(path, before)).finally(finish);
 		if (result.status === 'failed') {
 			const folder = destination.slice(0, destination.lastIndexOf('/'));
 			if (!(ports.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) return 'folder';
@@ -393,7 +396,7 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 	}
 	if (!ports.readState.ready()) return ports.readState.indexCurrent() ? null : 'index-pending';
 	const moveFiles = moves.size ? requests.map(request => request.file) : undefined;
-	return { identity, moveFiles, apply: async permitted => {
+	return { identity, moveFiles, apply: async (permitted, pauseGroup) => {
 		const state = ports.readState.watch();
 		const current = () => permitted() && state.current() && ports.repeatStore.getRevision() === seriesRevision;
 		let applied = 0, uncertain = 0;
@@ -410,11 +413,15 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 		try {
 			for (const group of groups.values()) {
 				if (!current()) break;
+				let paused = pauseGroup?.(group.ids) ?? false;
+				if (paused) continue;
+				const allowed = () => current() && !(paused ||= pauseGroup?.(group.ids) ?? false);
 				let blocked = false;
 				for (const source of group.sources) {
 					const { path, destination, move } = source;
 					if (!move) continue;
-					const status = await moveSource(source, move, group.ids, ports, state, current);
+					const status = await moveSource(source, move, group.ids, ports, state, allowed);
+					if (paused) { blocked = true; break; }
 					if (status === 'moved') {
 						renamedFrom.set(destination, path);
 						affected.add(path);

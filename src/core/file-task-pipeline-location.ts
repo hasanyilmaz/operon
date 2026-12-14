@@ -1,8 +1,15 @@
 import { buildWorkflowStatusIdentityIndex, resolveConfiguredStatusIdentity } from './workflow-status-identity';
 import { normalizeSettingsFolderPath } from './settings-folder-rules';
 import { isSafeVaultRelativePath } from './vault-path-safety';
+import type { IndexedTask } from '../types/fields';
 import type { Pipeline } from '../types/pipeline';
 import type { FileTaskPipelineLocationRule, OperonSettings } from '../types/settings';
+
+export function fileTaskTerminalState(task: IndexedTask): 'done' | 'cancelled' | null {
+	if (task.checkbox === 'done' || task.checkbox === 'cancelled') return task.checkbox;
+	if (task.fieldValues['dateCompleted']?.trim()) return 'done';
+	return task.fieldValues['dateCancelled']?.trim() ? 'cancelled' : null;
+}
 
 export type FileTaskPipelineLocationResolution =
 	| { pipelineId: string; folder: string; kind: 'pipeline-rule' }

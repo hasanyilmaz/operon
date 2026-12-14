@@ -4,7 +4,7 @@ import type { OperonIndexer } from '../indexer/indexer';
 import type { IndexedTask } from '../types/fields';
 import type { OperonSettings } from '../types/settings';
 import { normalizeSettingsFolderPath } from '../core/settings-folder-rules';
-import { resolveFileTaskPipelineLocation } from '../core/file-task-pipeline-location';
+import { fileTaskTerminalState, resolveFileTaskPipelineLocation } from '../core/file-task-pipeline-location';
 import { isSafeVaultRelativePath } from '../core/vault-path-safety';
 import { clearWindowTimeout, setWindowTimeout, type WindowTimeoutHandle } from '../core/dom-compat';
 import { buildOperonPluginStoragePath } from '../storage/operon-storage-paths';
@@ -118,13 +118,14 @@ interface ScheduleOptions {
 
 type MoveIntent = 'pipeline-rule' | 'converted-note';
 type ResolvedMoveTarget =
-	| { kind: 'target'; folder: string }
+	| { kind: 'target'; folder: string; pipelineId?: string }
 	| { kind: 'none' }
 	| { kind: 'unsafe' };
 
 type MoveOutcome = 'completed' | 'skipped' | 'rescheduled' | 'failed' | 'suspended';
 
 export interface FileTaskPipelineMoverOptions {
+	automationOwns?: (task: IndexedTask) => boolean;
 	/** Uses the shared effective Daily/Weekly provider chain, including Core Daily fallback. */
 	isPeriodicContainer: (task: IndexedTask) => boolean | Promise<boolean>;
 	/** A suspended periodic-container registry must block every mover entrypoint. */
@@ -176,7 +177,7 @@ export class FileTaskPipelineMover {
 				this.poolTransitions.delete(after.operonId);
 		}
 		if (before.primary.format !== 'yaml') {
-			if (after.primary.format !== 'yaml' || !this.getSettings().moveConvertedNotesToPipelineLocation) return;
+			if (!this.isCandidate(after) || !this.getSettings().moveConvertedNotesToPipelineLocation) return;
 			const target = this.resolveTarget(after, 'converted-note');
 			if (target.kind === 'none') return;
 			this.schedule(after.operonId, this.trigger(after, 'converted-note'), { intent: 'converted-note' });
@@ -192,7 +193,7 @@ export class FileTaskPipelineMover {
 			this.cancelTaskWork(after.operonId);
 			return;
 		}
-		if (this.targetTrigger(beforeTarget) === this.targetTrigger(afterTarget)) {
+		if (!fileTaskTerminalState(before) && this.targetTrigger(beforeTarget) === this.targetTrigger(afterTarget)) {
 			if (before.primary.filePath !== after.primary.filePath) {
 				this.cancelTaskWork(after.operonId);
 			}
@@ -206,7 +207,7 @@ export class FileTaskPipelineMover {
 	async settleForIndexedChange(before: IndexedTask, after: IndexedTask, canCommit: () => boolean): Promise<{ ok: boolean; path?: string }> {
 		if (before.operonId !== after.operonId || before.primary.format !== 'yaml' || !this.isCandidate(after)) return { ok: true };
 		const target = this.resolveTarget(after, 'pipeline-rule');
-		if (target.kind === 'none' || this.targetTrigger(this.resolveTarget(before, 'pipeline-rule')) === this.targetTrigger(target)) return { ok: true };
+		if (target.kind === 'none' || !fileTaskTerminalState(before) && this.targetTrigger(this.resolveTarget(before, 'pipeline-rule')) === this.targetTrigger(target)) return { ok: true };
 		const trigger = this.trigger(after, 'pipeline-rule');
 		const pending = this.pendingByTaskId.get(after.operonId) ?? this.readyQueue.find(item => item.operonId === after.operonId);
 		// Do not take ownership of another transition's scheduled move.
@@ -527,20 +528,19 @@ export class FileTaskPipelineMover {
 	private resolveTarget(task: IndexedTask, intent: MoveIntent): ResolvedMoveTarget {
 		const settings = this.getSettings();
 		const pipeline = resolveFileTaskPipelineLocation(settings, task.fieldValues);
-		if (pipeline.kind === 'pipeline-rule') return this.safeTarget(pipeline.folder ?? '');
+		if (pipeline.kind === 'pipeline-rule') return this.safeTarget(pipeline.folder, pipeline.pipelineId);
 		if (pipeline.kind === 'unsafe-rule') return { kind: 'unsafe' };
 		if (intent === 'pipeline-rule') return { kind: 'none' };
 		return this.safeTarget(settings.fileTasksFolder);
 	}
 
-	private safeTarget(folder: string): ResolvedMoveTarget {
-		if (folder === '') return { kind: 'target', folder: '' };
-		if (!isSafeVaultRelativePath(folder)) return { kind: 'unsafe' };
-		return { kind: 'target', folder: normalizeSettingsFolderPath(folder) };
+	private safeTarget(folder: string, pipelineId?: string): ResolvedMoveTarget {
+		if (folder && !isSafeVaultRelativePath(folder)) return { kind: 'unsafe' };
+		return { kind: 'target', folder: normalizeSettingsFolderPath(folder), pipelineId };
 	}
 
 	private isCandidate(task: IndexedTask): boolean {
-		return task.primary.format === 'yaml' && !this.isTerminal(task);
+		return task.primary.format === 'yaml' && !fileTaskTerminalState(task) && !this.options.automationOwns?.(task);
 	}
 
 	private async isEligible(task: IndexedTask): Promise<boolean> {
@@ -557,18 +557,11 @@ export class FileTaskPipelineMover {
 		return !this.destroyed && this.options.canReconcile?.() === false ? 'suspended' : 'skipped';
 	}
 
-	private isTerminal(task: IndexedTask): boolean {
-		return task.checkbox === 'done'
-			|| task.checkbox === 'cancelled'
-			|| !!task.fieldValues['dateCompleted']?.trim()
-			|| !!task.fieldValues['dateCancelled']?.trim();
-	}
-
 	private trigger(task: IndexedTask, intent: MoveIntent): string {
 		return [
 			this.getFolder(task.primary.filePath),
 			task.primary.format,
-			this.isTerminal(task) ? 'terminal' : 'open',
+			fileTaskTerminalState(task) ? 'terminal' : 'open',
 			intent,
 			this.targetTrigger(this.resolveTarget(task, intent)),
 		].join('|');
@@ -582,7 +575,7 @@ export class FileTaskPipelineMover {
 	}
 
 	private targetTrigger(target: ResolvedMoveTarget): string {
-		return target.kind === 'target' ? `target:${target.folder}` : target.kind;
+		return target.kind === 'target' ? JSON.stringify([target.pipelineId, target.folder]) : target.kind;
 	}
 
 	private async renameToExactPath(
@@ -622,7 +615,8 @@ export class FileTaskPipelineMover {
 		const task = this.indexer.getTask(queued.operonId);
 		if (!task || task.primary.filePath !== queued.sourcePath || source.path !== queued.sourcePath) return false;
 		if (!await this.isEligible(task) || this.trigger(task, queued.intent) !== queued.trigger) return false;
-		return queued.canCommit?.() !== false && !this.indexer.hasDuplicateOperonIdConflict(task.operonId) && this.canReconcile();
+		return queued.canCommit?.() !== false && !this.options.automationOwns?.(task)
+			&& !this.indexer.hasDuplicateOperonIdConflict(task.operonId) && this.canReconcile();
 	}
 
 	private getFolder(path: string): string {

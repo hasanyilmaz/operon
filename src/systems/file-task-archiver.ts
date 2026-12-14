@@ -1,7 +1,7 @@
 import { App, TFile, TFolder } from 'obsidian';
 import type { OperonIndexer } from '../indexer/indexer';
 import { clearWindowTimeout, setWindowTimeout, type WindowTimeoutHandle } from '../core/dom-compat';
-import { resolveFileTaskArchiveLocation } from '../core/file-task-pipeline-location';
+import { fileTaskTerminalState, resolveFileTaskArchiveLocation } from '../core/file-task-pipeline-location';
 import { normalizeSettingsFolderPath } from '../core/settings-folder-rules';
 import { writeTextSafely } from '../storage/storage-file-ops';
 import { buildOperonPluginStoragePath } from '../storage/operon-storage-paths';
@@ -60,6 +60,7 @@ interface QueuedArchive {
 type ArchiveOutcome = 'completed' | 'skipped' | 'rescheduled' | 'failed';
 
 interface FileTaskArchiverOptions {
+	automationOwns?: (task: IndexedTask) => boolean;
 	isTaskActive?: (operonId: string) => boolean;
 	onMoveError?: (task: IndexedTask, error: unknown) => void;
 }
@@ -97,7 +98,10 @@ export class FileTaskArchiver {
 			return;
 		}
 		const trigger = this.trigger(afterTask);
-		if (beforeTask && this.trigger(beforeTask) === trigger) return;
+		if (beforeTask?.primary.format === 'yaml' && this.trigger(beforeTask) === trigger) {
+			if (beforeTask.primary.filePath !== afterTask.primary.filePath) this.cancelTaskWork(afterTask.operonId);
+			return;
+		}
 		this.schedule(afterTask.operonId, trigger);
 	}
 
@@ -319,7 +323,8 @@ export class FileTaskArchiver {
 
 	private isCandidate(task: IndexedTask): boolean {
 		return task.primary.format === 'yaml'
-			&& this.isTerminal(task)
+			&& fileTaskTerminalState(task) !== null
+			&& !this.options.automationOwns?.(task)
 			&& !this.isTaskActive(task.operonId)
 			&& this.resolveTargetFolder(task) !== null;
 	}
@@ -329,16 +334,8 @@ export class FileTaskArchiver {
 		return resolution.kind === 'unsafe-rule' ? null : resolution.folder;
 	}
 
-	private isTerminal(task: IndexedTask): boolean {
-		return task.checkbox === 'done'
-			|| task.checkbox === 'cancelled'
-			|| !!task.fieldValues['dateCompleted']?.trim()
-			|| !!task.fieldValues['dateCancelled']?.trim();
-	}
-
 	private trigger(task: IndexedTask): string {
 		return [
-			task.primary.filePath,
 			task.checkbox,
 			task.fieldValues['status'] ?? '',
 			task.fieldValues['dateCompleted'] ?? '',
