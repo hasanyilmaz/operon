@@ -1,6 +1,6 @@
 import { TFile, type Vault } from 'obsidian';
 import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers, MovePlanOptions } from '../core/automation-change-plan';
-import { hasFileTaskMove, readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
+import { automationRuleIdentity, automationRuleVersion, currentAutomationRules, hasFileTaskMove, readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
 import { readFileTaskPropertyDocument } from '../core/file-task-property-draft';
 import type { AutomationFileMoves, WaitingMove } from './automation-file-moves';
 import type { OperonStorage } from '../storage/operon-storage';
@@ -106,7 +106,7 @@ function approvalRules(plan: AutomationChangePlan, rules: AutomationRule[]): Aut
 
 export function sameWaitingRule(move: WaitingMove, rule: AutomationRule): boolean {
 	const previous = move.rules.get(rule.id);
-	return !!previous && JSON.stringify({ ...previous, name: rule.name }) === JSON.stringify(rule);
+	return !!previous && automationRuleVersion(previous) === automationRuleVersion(rule);
 }
 
 function sameWork(first: AutomationWork, second: AutomationWork): boolean {
@@ -202,7 +202,7 @@ export class AutomationRunner {
 			const work = !reason && typeof preparation === 'object' ? preparation : null;
 			const limit = hasMoves ? settings.moveConfirmation : undefined;
 			return { rules, plan, work, reason, hasMoves, observation, policy: settings.confirmation, limit,
-				key: JSON.stringify([rules, plan, settings.confirmation, limit]) };
+				key: JSON.stringify([hasMoves ? rules.map(automationRuleIdentity) : rules, plan, settings.confirmation, limit]) };
 		};
 		let snapshot = await read(true);
 		let askAgain = batch?.confirmAgain ?? false;
@@ -243,7 +243,14 @@ export class AutomationRunner {
 							return;
 						}
 						if (snapshot?.work && fresh.key === snapshot.key && sameWork(snapshot.work, fresh.work)) continue;
-						listed = approvalRules(fresh.plan, fresh.rules);
+						// The rule may have been renamed while the expanded batch was being prepared.
+						const current = currentAutomationRules(approvalRules(fresh.plan, fresh.rules), ports.settings().rules);
+						if (!current) {
+							recheck = true;
+							ports.updateApproval?.(null, []);
+							return;
+						}
+						listed = current;
 						ports.updateApproval?.(fresh.plan, listed);
 						snapshot = fresh;
 					}
@@ -281,8 +288,10 @@ export class AutomationRunner {
 				if (decision === 'deactivate') {
 					if (draft || savedId !== undefined) return { status: 'dismissed' };
 					try {
-						if (!ports.available() || !await ports.deactivate(listed)) return { status: 'rule-changed' };
-						return { status: 'deactivated', names: listed.map(rule => rule.name) };
+						if (!ports.available()) return { status: 'rule-changed' };
+						const current = currentAutomationRules(listed, ports.settings().rules);
+						if (!current || !await ports.deactivate(current)) return { status: 'rule-changed' };
+						return { status: 'deactivated', names: current.map(rule => rule.name) };
 					}
 					catch { return { status: 'save-failed' }; }
 				}
@@ -295,7 +304,7 @@ export class AutomationRunner {
 				// A sixth file can enter while the locked preparation of the first five awaits I/O.
 				if (batch && fresh.hasMoves && ports.refreshBatch?.(batch)) return { fresh: await read() };
 				const policy = fresh.policy;
-				const savedRules = new Map(rules.map(rule => [rule.id, JSON.stringify(rule)]));
+				const savedRules = new Map(rules.map(rule => [rule.id, automationRuleVersion(rule)]));
 				const current = () => {
 					try {
 						const settings = ports.settings();
@@ -304,7 +313,7 @@ export class AutomationRunner {
 							if (active.length !== rules.length || active.some((rule, index) => rule.id !== rules[index].id)) return false;
 						}
 						return ports.available() && settings.confirmation === policy && (!fresh.hasMoves || settings.moveConfirmation === fresh.limit) && ports.now().slice(0, 10) === asOf.slice(0, 10)
-							&& (!!draft || rules.every(rule => (!triggers || triggers.has(rule.id)) && JSON.stringify(settings.rules.find(item => item.id === rule.id)) === savedRules.get(rule.id)));
+							&& (!!draft || rules.every(rule => (!triggers || triggers.has(rule.id)) && automationRuleVersion(settings.rules.find(item => item.id === rule.id)) === savedRules.get(rule.id)));
 					} catch { return false; }
 				};
 				if (!current() || fresh.observation && !fresh.observation.current()) return { fresh: await read() };

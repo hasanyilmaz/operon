@@ -64,8 +64,8 @@ import { prepareCreationCommit, type PreparedCreationContent } from './src/core/
 import { creationDraftParentFields, CreationDraftProperties, type CreationDraftPropertyContext, type CreationDraftFieldInput } from './src/core/task-creation-draft-properties';
 import { PreparedTaskCreatorDraft, type PreparedTaskCreatorSubmission, type PreparedCreatorResult } from './src/ui/task-creator-prepared-draft';
 import { getNativePropertyIndex } from './src/indexer/native-property-index';
-import { fileTaskMoveMatches, planAutomationChanges, type AutomationPlanSnapshot, type AutoTriggers, type MovePlanOptions } from './src/core/automation-change-plan';
-import { isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from './src/core/automation-rules';
+import { fileTaskMoveMatches, planAutomationChanges, type AutomationChangePlan, type AutomationPlanSnapshot, type AutoTriggers, type MovePlanOptions } from './src/core/automation-change-plan';
+import { automationRuleVersion, currentAutomationRules, isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from './src/core/automation-rules';
 import { AutomationRuleMembership } from './src/systems/automation-rule-membership';
 import { AutomationFileMoves, type WaitingMove } from './src/systems/automation-file-moves';
 import { AutoAutomationEvents, automationTaskImage, createAutomationSourceObserver } from './src/systems/auto-automation-events';
@@ -23709,7 +23709,7 @@ export default class OperonPlugin extends Plugin {
 		const saved = this.storage.getSettings().automationRules;
 		const rules = isAutomationRulesSettings(saved) ? saved.rules : [];
 		for (const [id, expected] of this.startupAutomationRuns) {
-			if (JSON.stringify(rules.find(rule => rule.id === id)) !== JSON.stringify(expected)) this.startupAutomationRuns.delete(id);
+			if (automationRuleVersion(rules.find(rule => rule.id === id)) !== automationRuleVersion(expected)) this.startupAutomationRuns.delete(id);
 		}
 		this.autoAutomationEvents?.configure(rules);
 		this.autoRuleMembership?.configure(rules);
@@ -23732,6 +23732,7 @@ export default class OperonPlugin extends Plugin {
 			generation: () => this.indexer.getGeneration(), verified: () => this.indexer.getLiveReadAuthoritySnapshot().state === 'verified',
 		});
 		const events = this.autoAutomationEvents = new AutoAutomationEvents({
+			configDir: this.app.vault.configDir,
 			moveMatches: (rule, ids, day, restore) => {
 				const snapshot = this.automationPlanSnapshot([rule], { asOf: day }, ids);
 				if (restore) snapshot.tasks = snapshot.tasks.concat(restore);
@@ -23782,7 +23783,7 @@ export default class OperonPlugin extends Plugin {
 
 	private async runAutomation(request: ExplicitAutomationRequest | (() => Promise<AutoRunBatch>), resume?: WaitingMove): Promise<boolean> {
 		let ruleNames = new Map<string, string>();
-		let shownRules: AutomationRule[] = [];
+		let shown: { plan: AutomationChangePlan; rules: AutomationRule[] };
 		let releaseAutoPersist: (() => void) | undefined;
 		let permit: TaskWriterExclusiveMutationPermit | undefined;
 		try {
@@ -23863,19 +23864,25 @@ export default class OperonPlugin extends Plugin {
 				refreshBatch: batch => this.autoAutomationEvents?.refreshBatch(batch),
 				deferConfirmation: (batch, shown) => this.autoAutomationEvents?.deferConfirmation(batch, shown) ?? false,
 				updateApproval: (plan, rules) => {
-					shownRules = rules;
-					if (plan) this.automationApproval?.update(plan, rules);
-					else this.automationApproval?.close();
+					if (!plan) { this.automationApproval?.close(); return; }
+					shown = { plan, rules };
+					this.automationApproval?.update(plan, rules);
 				},
 				confirm: (plan, rules, batch) => new Promise(resolve => {
-					shownRules = rules;
+					shown = { plan, rules };
 					const cancelOnly = typeof request === 'object';
 					const draftRun = cancelOnly && !isSavedAutomationRequest(request);
 					const eligible = () => {
 						if (draftRun) return true;
 						const stored = this.storage.getSettings().automationRules;
-						return isAutomationRulesSettings(stored) && shownRules.every(rule =>
-							JSON.stringify(stored.rules.find(item => item.id === rule.id)) === JSON.stringify(rule));
+						if (!isAutomationRulesSettings(stored)) return false;
+						const current = currentAutomationRules(shown.rules, stored.rules);
+						if (!current) return false;
+						if (current.some((rule, i) => rule.name !== shown.rules[i].name)) {
+							shown.rules = current;
+							this.automationApproval?.update(shown.plan, current);
+						}
+						return true;
 					};
 					if (!this.startupReady || this.agentRuntimeLifecycle.getPhase() === 'unloading') { resolve('dismiss'); return; }
 					if (!eligible()) { resolve('replan'); return; }
@@ -23883,7 +23890,7 @@ export default class OperonPlugin extends Plugin {
 					const unsubscribe = this.storage.subscribeAutomationRules(() => {
 						if (!eligible()) { closeReason = 'replan'; this.automationApproval?.close(); }
 					});
-					this.automationApproval = automationApprovalModal(this.app, plan, rules, result => {
+					this.automationApproval = automationApprovalModal(this.app, plan, shown.rules, result => {
 						unsubscribe();
 						this.automationApproval = undefined;
 						this.backgroundAutomationApproval = undefined;

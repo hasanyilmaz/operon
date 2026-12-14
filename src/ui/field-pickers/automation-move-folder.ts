@@ -1,4 +1,5 @@
 import type { Vault } from 'obsidian';
+import { isVaultConfigPath } from '../../core/vault-path-safety';
 import { t } from '../../core/i18n';
 import type { AutomationAction } from '../../core/automation-rules';
 import { createFloatingPanel, scrollChildIntoView, type FloatingPanel } from './common';
@@ -32,7 +33,7 @@ export function bindMoveFolderInput(input: HTMLInputElement, vault: Vault, actio
 	};
 	const render = () => {
 		// Cache only for this interaction. A later opening can see newly created folders.
-		folders ??= vault.getAllFolders(false).map(folder => folder.path).sort();
+		folders ??= vault.getAllFolders(false).map(folder => folder.path).filter(path => !isVaultConfigPath(path, vault.configDir)).sort();
 		const query = action.valueEncoding === 'vault-root-v1' ? '' : input.value.trim().toLowerCase();
 		matches = root.toLowerCase().includes(query) ? ['/'] : [];
 		for (const path of folders) {

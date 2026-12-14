@@ -431,9 +431,12 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 		const renamedFrom = new Map<string, string>();
 		const reportFields = (source: Source) => {
 			const members = files.get(source.move?.source ?? source.path) ?? [];
-			const fields = members.flatMap(task => (byId.get(task.operonId) ?? [])
-				.filter(change => !source.move || change.field !== 'description').map(change => change.field));
-			if (fields.length || uncertain) result.failures.push({ path: source.path, kind: uncertain ? 'unknown' : 'fields', fields });
+			const fields = new Set<string>();
+			for (const task of members) for (const { field } of byId.get(task.operonId) ?? []) {
+				// The file name has already changed. Inline descriptions still need a content write.
+				if (!source.move || task.primary.format !== 'yaml' || field !== 'description') fields.add(field);
+			}
+			if (fields.size || uncertain) result.failures.push({ path: source.path, kind: uncertain ? 'unknown' : 'fields', fields: [...fields] });
 		};
 		try {
 			for (const group of groups.values()) {

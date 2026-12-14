@@ -4617,7 +4617,7 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 	}
 
 	validateAutomationRun(rule: AutomationRule) {
-		return savedAutomationRunError(rule, this.automationEditorSource());
+		return savedAutomationRunError(rule, this.automationEditorSource(), this.app);
 	}
 
 	private automationEditorSource(): AutomationEditorSource {

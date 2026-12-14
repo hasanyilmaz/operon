@@ -4,7 +4,7 @@ import { sameWaitingRule, type AutoRunBatch } from './manual-automation-run';
 import type { TFile } from 'obsidian';
 import type { OperonIndexer } from '../indexer/indexer';
 import type { AutomationFileMoves, WaitingMove } from './automation-file-moves';
-import { hasFileTaskMove, type AutomationRule } from '../core/automation-rules';
+import { automationRuleVersion, hasFileTaskMove, isFileTaskMove, type AutomationRule } from '../core/automation-rules';
 import type { NativePropertyIndex } from '../indexer/native-property-index';
 import type { IndexedTask } from '../types/fields';
 
@@ -76,6 +76,7 @@ interface MoveMembership {
 }
 
 interface EventPorts {
+	configDir: string;
 	moveMatches(rule: AutomationRule, ids: ReadonlySet<string> | undefined, day: string, restore?: IndexedTask[]): ReadonlyMap<string, boolean | undefined>;
 	taskIds(): Iterable<string>;
 	image(id: string): TaskImage | undefined;
@@ -120,7 +121,14 @@ export class AutoAutomationEvents {
 		// A save after midnight must not retroactively enroll a newly enabled rule.
 		if (this.observedDay !== undefined) this.observeDay();
 		const previouslyEnabled = this.rules.size > 0;
-		const next = new Map(rules.filter(rule => rule.active && rule.mode === 'auto').map(rule => [rule.id, JSON.stringify(rule)]));
+		const next = new Map<string, string>();
+		for (const rule of rules) {
+			if (!rule.active || rule.mode !== 'auto') continue;
+			// A restored rule may target this vault's configuration directory.
+			const move = rule.actions.find(action => action.operation === 'move');
+			if (move && !isFileTaskMove(move, false, this.ports.configDir)) continue;
+			next.set(rule.id, automationRuleVersion(rule));
+		}
 		for (const [id, version] of this.rules) if (next.get(id) !== version) {
 			this.moves.delete(id);
 			this.pending.delete(id);
@@ -143,7 +151,9 @@ export class AutoAutomationEvents {
 		this.dayRules = new Set(rules.filter(rule => next.has(rule.id)
 			&& (filterUsesLocalDay(rule.scope) || filterUsesLocalDay(rule.target))).map(rule => rule.id));
 		for (const rule of rules) {
-			if (next.has(rule.id) && !this.moves.has(rule.id) && hasFileTaskMove(rule)) this.seedMove(rule);
+			const state = this.moves.get(rule.id);
+			if (state) state.rule = rule;
+			else if (next.has(rule.id) && hasFileTaskMove(rule)) this.seedMove(rule);
 		}
 		this.rules.clear();
 		for (const [id, version] of next) this.rules.set(id, version);
@@ -179,7 +189,7 @@ export class AutoAutomationEvents {
 	}
 
 	requestSavedRule(rule: AutomationRule): void {
-		if (this.disposed || this.rules.get(rule.id) !== JSON.stringify(rule)) return;
+		if (this.disposed || this.rules.get(rule.id) !== automationRuleVersion(rule)) return;
 		this.pendingFullScope.add(rule.id);
 		this.schedule();
 	}
@@ -407,7 +417,10 @@ export class AutoAutomationEvents {
 		const related = state.graph && (triggers.size > 0 || removed);
 		const entries = new Set<string>();
 		let independent: ReadonlyMap<string, boolean | undefined> | undefined;
-		const matches = this.ports.moveMatches(state.rule, dayChanged || state.graph ? undefined : ids, day);
+		const full = dayChanged || state.graph;
+		const matches = this.ports.moveMatches(state.rule, full ? undefined : ids, day);
+		// Full scans omit inline tasks. Unknown File Tasks are present with an undefined value.
+		if (full) for (const id of ids) if (!matches.has(id)) state.matched.delete(id);
 		for (const [id, match] of matches) {
 			if (match === undefined) continue; // An unsettled property cannot prove an exit.
 			if (!match) state.matched.delete(id);
@@ -417,7 +430,7 @@ export class AutoAutomationEvents {
 				if (resume && this.ports.currentPath(id) === resume.source) entries.add(id);
 				else if (!state.matched.has(id)) {
 					if (triggers.has(id) || (dayChanged && !changes.get(id)?.silent)) entries.add(id);
-					else if (related && !ids.has(id)) {
+					else if (related && !changes.get(id)?.silent) {
 						// An unrelated edit in this batch must not turn our excluded move into a graph trigger.
 						if (exits) independent ??= this.ports.moveMatches(state.rule, undefined, day, exits);
 						if (!independent || independent.get(id)) entries.add(id);

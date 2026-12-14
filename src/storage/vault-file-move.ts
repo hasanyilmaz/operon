@@ -1,5 +1,5 @@
 import { TFile, TFolder, type App, type Vault } from 'obsidian';
-import { isSafeVaultRelativePath } from '../core/vault-path-safety';
+import { isSafeVaultRelativePath, isVaultConfigPath } from '../core/vault-path-safety';
 import { ensureVaultFolder } from './ensure-vault-folder';
 import { renameCanonicalTableFileWithAcknowledgement } from './table-file-rename-acknowledgement';
 
@@ -31,8 +31,7 @@ function sameRevision(move: PlannedVaultFileMove, stat: TFile['stat']): boolean 
 }
 
 function allowed(vault: Vault, { file, source, destination }: PlannedVaultFileMove): boolean {
-	const config = vault.configDir.toLowerCase();
-	const valid = (path: string) => isSafeVaultRelativePath(path) && path.split('/', 1)[0].toLowerCase() !== config;
+	const valid = (path: string) => isSafeVaultRelativePath(path) && !isVaultConfigPath(path, vault.configDir);
 	return file instanceof TFile && valid(source) && valid(destination);
 }
 

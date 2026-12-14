@@ -797,7 +797,8 @@ export function planAutomationChanges(
 	if (!snapshot.ready || tasks.size !== snapshot.tasks.length) issues.push({ reason: 'index-unavailable' });
 	for (const rule of rules) {
 		const move = rule.actions.find(action => action.operation === 'move');
-		const invalidMove = move && (!isFileTaskMove(move) || rule.actions.filter(action => action.operation === 'move').length > 1);
+		const invalidMove = move && (!isFileTaskMove(move, false, snapshot.moveVault?.configDir)
+			|| rule.actions.filter(action => action.operation === 'move').length > 1);
 		if (invalidMove) {
 			issues.push({ reason: 'invalid-value', field: 'fileTask', ruleId: rule.id });
 			// A draft can still preview Scope and Triggers, never its companion actions.

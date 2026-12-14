@@ -72,7 +72,7 @@ function writableNativeTypes(native: TableFilePropertySnapshot | null) {
 }
 
 /** A saved inactive rule may contain unfinished conditions or actions. Use the editor's field and literal checks. */
-export function savedAutomationRunError(rule: AutomationRule, source: AutomationEditorSource) {
+export function savedAutomationRunError(rule: AutomationRule, source: AutomationEditorSource, app: App) {
 	const conditions = [...flattenConditions(rule.scope), ...flattenConditions(rule.target)];
 	const needsNative = conditions.some(c => isFilePropertyColumnKey(c.field)) || rule.actions.some(a => isFilePropertyColumnKey(a.field));
 	const native = needsNative ? source.getNativeSnapshot() : null;
@@ -81,7 +81,7 @@ export function savedAutomationRunError(rule: AutomationRule, source: Automation
 	const invalidGroup = createAutomationConditionValidator(source.getSettings().projectSerialScopes);
 	if (!completeConditions(rule.scope, options, invalidGroup) || !completeConditions(rule.target, options, invalidGroup)) return 'condition';
 	const types = writableNativeTypes(native);
-	const context = { settings: source.getSettings, nativeType: (key: string) => types.get(key) ?? null };
+	const context = { app, settings: source.getSettings, nativeType: (key: string) => types.get(key) ?? null };
 	return rule.actions.length && rule.actions.every(action => validAction(action, context)) ? null : 'action';
 }
 
@@ -356,12 +356,12 @@ export class AutomationRuleModal extends Modal {
 	}
 	private canSave(): boolean {
 		if (!this.draft.name.trim() || this.editors.some(e => e.hasInvalidRawValues || e.validationError === 'weekNumberInvalid')) return false;
-		if (!this.draft.active) return this.draft.actions.every(action => action.operation !== 'move' || isFileTaskMove(action, true));
+		if (!this.draft.active) return this.draft.actions.every(action => action.operation !== 'move' || isFileTaskMove(action, true, this.app.vault.configDir));
 		const actions = this.chosen();
 		return this.conditionValidity().every(Boolean) && actions.length > 0 && actions.every(action => validAction(action, this.actionContext));
 	}
 	private updateSave(): void {
-		const incompleteMove = this.draft.actions.some(action => action.operation === 'move' && !isFileTaskMove(action));
+		const incompleteMove = this.draft.actions.some(action => action.operation === 'move' && !isFileTaskMove(action, false, this.app.vault.configDir));
 		if (this.activeOption) this.activeOption.disabled = incompleteMove;
 		if (this.run && incompleteMove) this.run.disabled = true;
 		if (this.save) this.save.disabled = this.pending || !this.canSave();

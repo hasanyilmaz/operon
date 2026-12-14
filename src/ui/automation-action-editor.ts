@@ -71,8 +71,8 @@ export function expandListAction(action: AutomationAction, ctx: ActionEditorCont
 		: [action];
 }
 
-export function validAction(action: AutomationAction, ctx: Pick<ActionEditorContext, 'settings' | 'nativeType'>): boolean {
-	if (action.operation === 'move') return isFileTaskMove(action);
+export function validAction(action: AutomationAction, ctx: Pick<ActionEditorContext, 'app' | 'settings' | 'nativeType'>): boolean {
+	if (action.operation === 'move') return isFileTaskMove(action, false, ctx.app.vault.configDir);
 	const type = actionType(action.field, ctx);
 	if (!type) return false;
 	try {

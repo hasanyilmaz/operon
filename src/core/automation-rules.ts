@@ -1,4 +1,4 @@
-import { isSafeVaultRelativePath } from './vault-path-safety';
+import { isSafeVaultRelativePath, isVaultConfigPath } from './vault-path-safety';
 import { isWeekNumberOperator, isValidWeekNumber } from './calendar-row-week';
 import { FILTER_FIELD_TYPES, type FilterGroup, type FilterFieldType, type FilterNode, type ProjectSerialScope } from '../types/settings';
 import { normalizeProjectSerialScopes, PROJECT_SERIAL_SCOPE_FILTER_FIELD } from './project-serials';
@@ -25,11 +25,13 @@ export interface FileTaskMoveAction extends AutomationAction {
 }
 
 /** An empty path denotes the root only when explicitly selected. Drafts never authorize a move. */
-export function isFileTaskMove(action: unknown, allowDraft = false): action is FileTaskMoveAction {
+export function isFileTaskMove(action: unknown, allowDraft = false, configDir?: string): action is FileTaskMoveAction {
 	if (!record(action) || !named(action.id) || action.operation !== 'move' || action.field !== 'fileTask') return false;
 	if (action.valueEncoding === 'vault-root-v1') return action.value === '';
-	return action.valueEncoding === undefined && typeof action.value === 'string'
-		&& ((allowDraft && action.value === '') || isSafeVaultRelativePath(action.value));
+	if (action.valueEncoding !== undefined || typeof action.value !== 'string') return false;
+	if (action.value === '') return allowDraft;
+	// Stored rules are portable. Only the editor and execution know the current vault.
+	return isSafeVaultRelativePath(action.value) && (!configDir || !isVaultConfigPath(action.value, configDir));
 }
 
 export function hasFileTaskMove(rule: AutomationRule): boolean {
@@ -44,6 +46,26 @@ export interface AutomationRule {
 	scope: FilterGroup;
 	target: FilterGroup;
 	actions: AutomationAction[];
+}
+
+/** A move rule's display name is independent of its membership and approval. */
+export function automationRuleIdentity(rule: AutomationRule): AutomationRule {
+	return hasFileTaskMove(rule) ? { ...rule, name: '' } : rule;
+}
+
+export function automationRuleVersion(rule: AutomationRule | undefined): string {
+	return rule ? JSON.stringify(automationRuleIdentity(rule)) : '';
+}
+
+export function currentAutomationRules(shown: readonly AutomationRule[], stored: readonly AutomationRule[]): AutomationRule[] | null {
+	const byId = new Map(stored.map(rule => [rule.id, rule]));
+	const current: AutomationRule[] = [];
+	for (const rule of shown) {
+		const saved = byId.get(rule.id);
+		if (!saved || automationRuleVersion(saved) !== automationRuleVersion(rule)) return null;
+		current.push(saved);
+	}
+	return current;
 }
 
 export interface AutomationRulesSettings {
