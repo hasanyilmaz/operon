@@ -335,6 +335,13 @@ interface IndexState {
 	secondary: SecondaryIndexes;
 }
 
+interface SourceRename {
+	from: string;
+	to: string;
+	instances: IndexedTaskInstance[];
+	stamp: string;
+}
+
 interface FullIndexBuild {
 	state: IndexState;
 	workflowStatusSemanticsSignature: string;
@@ -1486,10 +1493,14 @@ export class OperonIndexer {
 	}
 
 	private async doHandleFileRename(oldPath: string, newPath: string): Promise<void> {
-  getNativePropertyIndex(this.app).remove(oldPath);
-		const beforeById = this.snapshotCanonicalTasksByInstanceFile(oldPath);
+		const native = getNativePropertyIndex(this.app);
+		native.remove(oldPath);
+		const state = this.getLiveIndexState();
+		// Freeze the source before changing instance keys, including same-bucket renames.
+		const instances = [...this.instancesForFile(oldPath, state)];
+		const beforeById = this.snapshotCanonicalTasksByInstanceFile(oldPath, instances);
 		if (isOperonExcludedPath(newPath, this.storage.getSettings({ committedMappings: true }))) {
-			const removedTasks = this.removeTasksByFile(oldPath);
+			const removedTasks = this.removeTasksByFile(oldPath, state, instances);
 			this.fileMtimes.delete(oldPath);
 			this.fileMtimes.delete(newPath);
 			this.fileSizes.delete(oldPath);
@@ -1507,12 +1518,9 @@ export class OperonIndexer {
 			this.notifyIndexUpdated();
 			return;
 		}
-		getNativePropertyIndex(this.app).markPending(newPath);
-  const movedInstances = Array.from(this.taskInstances.values())
-			.filter(task => task.primary.filePath === oldPath);
-		const affectedOperonIds = new Set<string>();
-
-		for (const task of movedInstances) {
+		native.markPending(newPath);
+		const moved: IndexedTaskInstance[] = [];
+		for (const task of instances) {
 			const oldKey = task.instanceKey;
 			const nextPrimary = {
 				...task.primary,
@@ -1520,19 +1528,16 @@ export class OperonIndexer {
 			};
 			const newKey = this.buildInstanceKey(nextPrimary);
 			this.taskInstances.delete(oldKey);
-			this.removeSourceInstanceKey(oldPath, oldKey, this.getLiveIndexState());
-			this.taskInstances.set(newKey, {
-				...task,
-				instanceKey: newKey,
-				primary: nextPrimary,
-			});
-			this.addSourceInstanceKey(newPath, newKey, this.getLiveIndexState());
+			this.removeSourceInstanceKey(oldPath, oldKey, state);
+			const next = { ...task, instanceKey: newKey, primary: nextPrimary };
+			this.taskInstances.set(newKey, next);
+			this.addSourceInstanceKey(newPath, newKey, state);
+			moved.push(next);
 			const instanceKeys = this.operonIdInstances.get(task.operonId);
 			if (instanceKeys) {
 				instanceKeys.delete(oldKey);
 				instanceKeys.add(newKey);
 			}
-			affectedOperonIds.add(task.operonId);
 		}
 
 		// Migrate any pending reindex from old path → new path
@@ -1553,17 +1558,20 @@ export class OperonIndexer {
 			this.invalidateV8Coherence();
 		}
 
-		for (const operonId of affectedOperonIds) {
-			this.reconcileOperonId(operonId);
-		}
-		const deltas = this.applySecondaryDeltas(beforeById, affectedOperonIds);
+		for (const operonId of beforeById.keys()) this.reconcileOperonId(operonId, state);
+		const deltas = this.applySecondaryDeltas(beforeById);
 		this.generation += 1;
 		await this.persistIndex({
 			dirtySourcePaths: [oldPath, newPath],
-			affectedOperonIds,
+			affectedOperonIds: beforeById.keys(),
 			perfContext: { source: 'file-rename' },
 		});
-		this.emitIncrementalReconciliation(affectedOperonIds, deltas);
+		// A duplicate (including an expected transition) may switch the representative in another file.
+		const rename = renamedFile instanceof TFile && moved.length
+			&& moved.every(task => this.operonIdInstances.get(task.operonId)?.size === 1)
+			? { from: oldPath, to: newPath, instances: moved, stamp: `${this.fileMtimes.get(newPath)}:${this.fileSizes.get(newPath)}` }
+			: undefined;
+		this.emitIncrementalReconciliation(beforeById.keys(), deltas, rename);
 		this.notifyTaskChanges(deltas);
 
 		// Notify views immediately so filter/editor show updated path
@@ -1744,18 +1752,14 @@ export class OperonIndexer {
 	/**
 	 * Remove all tasks from a specific file.
 	 */
-	private removeTasksByFile(filePath: string, state: IndexState = this.getLiveIndexState()): IndexedTask[] {
+	private removeTasksByFile(filePath: string, state: IndexState = this.getLiveIndexState(),
+		instances: Iterable<IndexedTaskInstance> = this.instancesForFile(filePath, state)): IndexedTask[] {
 		const removedTasks: IndexedTask[] = [];
-  state.nativeSources.delete(filePath);
-  if (state.taskInstances === this.taskInstances) this.nativePublicationPaths.add(filePath);
-		try {
-			if (!state.sourceInstanceKeys.get(normalizeIndexV8SourcePath(filePath))?.size) return removedTasks;
-		} catch {
-			// Preserve the existing scan for paths that cannot be normalized.
-		}
+		state.nativeSources.delete(filePath);
+		if (state.taskInstances === this.taskInstances) this.nativePublicationPaths.add(filePath);
 		const affectedOperonIds = new Set<string>();
-		for (const [instanceKey, task] of state.taskInstances) {
-			if (task.primary.filePath !== filePath) continue;
+		for (const task of instances) {
+			const { instanceKey } = task;
 			removedTasks.push(this.stripInstance(task));
 			state.taskInstances.delete(instanceKey);
 			this.removeSourceInstanceKey(task.primary.filePath, instanceKey, state);
@@ -1850,7 +1854,10 @@ export class OperonIndexer {
 
 	private insertTaskInstance(task: IndexedTaskInstance, state: IndexState = this.getLiveIndexState()): void {
 		const previous = state.taskInstances.get(task.instanceKey);
-		if (previous) this.removeSourceInstanceKey(previous.primary.filePath, task.instanceKey, state);
+		// Map.set retains the position of a replaced instance. Keep the per-file Set in the same order.
+		if (previous && previous.primary.filePath !== task.primary.filePath) {
+			this.removeSourceInstanceKey(previous.primary.filePath, task.instanceKey, state);
+		}
 		state.taskInstances.set(task.instanceKey, {
 			...task,
 			fieldValues: { ...task.fieldValues },
@@ -2987,16 +2994,29 @@ export class OperonIndexer {
 		return snapshot;
 	}
 
-	private snapshotCanonicalTasksByInstanceFile(filePath: string): Map<string, IndexedTask | undefined> {
-		const snapshot = new Map<string, IndexedTask | undefined>();
+	/** Normalized source buckets may contain distinct raw paths and noncanonical copies. */
+	private *instancesForFile(filePath: string, state?: IndexState): IterableIterator<IndexedTaskInstance> {
+		const instances = state?.taskInstances ?? this.taskInstances;
+		let keys: ReadonlySet<string> | undefined;
 		try {
-			if (!this.sourceInstanceKeys.get(normalizeIndexV8SourcePath(filePath))?.size) return snapshot;
+			keys = (state?.sourceInstanceKeys ?? this.sourceInstanceKeys).get(normalizeIndexV8SourcePath(filePath));
 		} catch {
-			// Preserve the existing scan for paths that cannot be normalized.
+			// Retain the exact-path fallback for paths outside the V8 partition contract.
+			for (const task of instances.values()) if (task.primary.filePath === filePath) yield task;
+			return;
 		}
-		for (const instance of this.taskInstances.values()) {
-			if (instance.primary.filePath !== filePath || snapshot.has(instance.operonId)) continue;
-			snapshot.set(instance.operonId, this.tasks.get(instance.operonId));
+		if (!keys) return;
+		for (const key of keys) {
+			const task = instances.get(key);
+			if (task?.primary.filePath === filePath) yield task;
+		}
+	}
+
+	private snapshotCanonicalTasksByInstanceFile(filePath: string,
+		instances: Iterable<IndexedTaskInstance> = this.instancesForFile(filePath)): Map<string, IndexedTask | undefined> {
+		const snapshot = new Map<string, IndexedTask | undefined>();
+		for (const { operonId } of instances) {
+			if (!snapshot.has(operonId)) snapshot.set(operonId, this.tasks.get(operonId));
 		}
 		return snapshot;
 	}
@@ -3038,26 +3058,30 @@ export class OperonIndexer {
 		this.onTasksChanged(changes);
 	}
 
-	private emitIncrementalReconciliation(affectedOperonIds: Iterable<string>, changes: readonly IndexedTaskDelta[] = []): void {
+	private emitIncrementalReconciliation(affectedOperonIds: Iterable<string>, changes: readonly IndexedTaskDelta[] = [], rename?: SourceRename): void {
 		this.emitIndexReconciliation({
 			kind: 'incremental',
 			generation: this.generation,
 			affectedOperonIds: [...new Set(affectedOperonIds)],
 			changes,
-		});
+		}, rename);
 	}
 
-	private emitIndexReconciliation(event: IndexReconciliationEvent): void {
-  const native = getNativePropertyIndex(this.app);
-  native.configure(this.storage.getSettings({ committedMappings: true }));
-  const tasks = [...this.taskInstances.values()];
-  native.reconcile(tasks, new Set(this.duplicateConflicts.keys()), new Map([...this.fileMtimes].map(([path, mtime]) => [path, `${mtime}:${this.fileSizes.get(path) ?? 0}`])));
-  for (const path of this.nativePublicationPaths) native.finishPending(path);
-  this.nativePublicationPaths.clear();
-  native.prepare(tasks);
-  native.publish();
-  // Valid layout-2 fragments are already ready; only exceptional or changed sources need I/O.
-  if (event.kind === 'full') void native.ensure(tasks, false);
+	private emitIndexReconciliation(event: IndexReconciliationEvent, rename?: SourceRename): void {
+		const native = getNativePropertyIndex(this.app);
+		native.configure(this.storage.getSettings({ committedMappings: true }));
+		const renamed = rename && !this.nativePublicationPaths.size
+			&& native.reconcileRename(rename.from, rename.to, rename.instances, rename.stamp);
+		const tasks = renamed ? undefined : [...this.taskInstances.values()];
+		if (tasks) {
+			native.reconcile(tasks, new Set(this.duplicateConflicts.keys()), new Map([...this.fileMtimes].map(([path, mtime]) => [path, `${mtime}:${this.fileSizes.get(path) ?? 0}`])));
+			for (const path of this.nativePublicationPaths) native.finishPending(path);
+			this.nativePublicationPaths.clear();
+			native.prepare(tasks);
+		}
+		native.publish();
+		// Valid layout-2 fragments are already ready; only exceptional or changed sources need I/O.
+		if (event.kind === 'full' && tasks) void native.ensure(tasks, false);
 		for (const listener of this.reconciliationListeners) {
 			try {
 				listener(event);
