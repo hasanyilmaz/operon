@@ -26,6 +26,7 @@ export function captureAutomationReadState(vault: Vault, index: OperonIndexer, p
 				if (file instanceof TFile) rememberRevision(file);
 			}
 			const writtenPaths = new Set<string>(), writing = new Set<string>(), allowedPins = new Map<string, boolean>();
+			const exits = new Map<string, { file: TFile; destination: string }>();
 			const initialPins = new Set(pins.getPinnedIds());
 			const record = (path: string) => {
 				if (path.toLowerCase().endsWith('.md') && !writing.has(path)) valid = false;
@@ -35,7 +36,9 @@ export function captureAutomationReadState(vault: Vault, index: OperonIndexer, p
 			const off = index.subscribeIndexReconciliation(event => {
 				if (event.kind === 'full' || event.affectedOperonIds.some(id => {
 					const task = index.getTask(id);
-					return !task || !writtenPaths.has(task.primary.filePath);
+					if (task) return !writtenPaths.has(task.primary.filePath);
+					const exit = exits.get(id);
+					return !exit || vault.getAbstractFileByPath(exit.destination) !== exit.file;
 				})) valid = false;
 			});
 			return {
@@ -52,6 +55,10 @@ export function captureAutomationReadState(vault: Vault, index: OperonIndexer, p
 						pinRevision = pins.getGeneration();
 					}
 					return valid;
+				},
+				// Excluded destinations retire the source IDs during the rename event itself.
+				ownExit: (file: TFile, destination: string) => {
+					for (const id of index.getTaskIdsInFileSnapshot(file.path)) exits.set(id, { file, destination });
 				},
 				ownPath: (path: string) => { writtenPaths.add(path); writing.add(path); },
 				sourceCommitted: (file: TFile) => { if (blockerRevisions.has(file)) rememberRevision(file); },

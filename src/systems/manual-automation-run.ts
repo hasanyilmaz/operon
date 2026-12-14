@@ -1,5 +1,5 @@
 import { TFile, type Vault } from 'obsidian';
-import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers } from '../core/automation-change-plan';
+import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers, MovePlanOptions } from '../core/automation-change-plan';
 import { hasFileTaskMove, readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
 import { readFileTaskPropertyDocument } from '../core/file-task-property-draft';
 import type { OperonStorage } from '../storage/operon-storage';
@@ -14,15 +14,22 @@ export async function deactivateAutomationRules(storage: Pick<OperonStorage, 'ge
 }
 
 export type AutomationDecision = 'apply' | 'dismiss' | 'deactivate' | 'replan' | 'background';
+export interface AutomationMoveResult {
+	moved: number;
+	failures: { path: string; kind: 'move' | 'fields' | 'unknown'; fields?: string[]; destination?: string; reason?: 'stale' | 'occupied' | 'folder' | 'invalid-path' }[];
+}
 export interface AutomationWork {
 	/** Include source paths, exact before/after content and canonical pin entries. */
 	identity: readonly string[];
-	apply(current: () => boolean): Promise<{ applied: number; uncertain: number; refreshPending?: boolean }>;
+	moveFiles?: readonly TFile[];
+	apply(current: () => boolean): Promise<{ applied: number; uncertain: number; refreshPending?: boolean; moves?: AutomationMoveResult }>;
 }
 export interface AutoRunBatch {
 	rules: Map<string, Set<string> | 'all'>;
 	confirmAgain: boolean;
 	retryUntil?: number;
+	hasMoves?: boolean;
+	refreshApproval?: () => void;
 }
 interface AutomationYamlSource {
 	content: string;
@@ -43,26 +50,28 @@ export interface AutomationRunPorts {
 	settings(): AutomationRulesSettings;
 	now(): string;
 	plan(rules: AutomationRule[], confirmation: AutomationRulesSettings['confirmation'], asOf: string,
-		triggers: AutoTriggers | undefined, getFrontmatter: AutomationPlanSnapshot['getFrontmatter'] | undefined, actionReferenceDay: string): AutomationChangePlan;
+		triggers: AutoTriggers | undefined, getFrontmatter: AutomationPlanSnapshot['getFrontmatter'] | undefined, actionReferenceDay: string, moves?: MovePlanOptions): AutomationChangePlan;
+	moveProtection?(): Promise<MovePlanOptions['protectedFile']>;
+	moveRevision?(): string;
+	updateApproval?(plan: AutomationChangePlan | null, rules: AutomationRule[]): void;
 	planAutoIfNoChanges?(rules: readonly AutomationRule[], triggers: AutoTriggers): AutomationChangePlan | null;
 	prepare(plan: AutomationChangePlan, sources: AutomationYamlSources, seriesIds: Map<string, string>, asOf: string): Promise<AutomationWork | 'index-pending' | 'source-conflict' | null>;
 	confirm(plan: AutomationChangePlan, rules: AutomationRule[], batch?: AutoRunBatch): Promise<AutomationDecision>;
 	deferIndexRetry?(batch: AutoRunBatch, confirmAgain: boolean): boolean;
 	indexSettling?(): boolean;
-	refreshBatch?(batch: AutoRunBatch): void;
+	refreshBatch?(batch: AutoRunBatch): boolean | undefined;
 	deferConfirmation?(batch: AutoRunBatch, alreadyShown: boolean): boolean;
 	deactivate(rules: AutomationRule[]): Promise<boolean>;
 	exclusive<T>(operation: () => Promise<T>): Promise<T>;
 	available(): boolean;
 }
 export type ManualAutomationResult =
-	| { status: 'planned'; plan: AutomationChangePlan }
 	| { status: 'dismissed' | 'deferred' | 'busy' | 'rule-changed' | 'save-failed' | 'index-unavailable' }
 	| { status: 'invalid-rule'; reason: 'condition' | 'action' }
 	| { status: 'rule-missing' }
 	| { status: 'deactivated'; names: string[] }
 	| { status: 'unavailable'; plan: AutomationChangePlan; reason?: 'index-pending' | 'source-conflict' }
-	| { status: 'finished'; plan: AutomationChangePlan; movePlan?: AutomationChangePlan; applied: number; uncertain: number; refreshPending?: boolean };
+	| { status: 'finished'; plan: AutomationChangePlan; moves?: AutomationMoveResult; applied: number; uncertain: number; refreshPending?: boolean };
 
 /** Resolve only the YAML documents the planner consults, including related tasks discovered in a later pass. */
 async function planWithYamlSources(vault: AutomationRunPorts['vault'], calculate: (read: AutomationPlanSnapshot['getFrontmatter']) => AutomationChangePlan) {
@@ -83,6 +92,19 @@ async function planWithYamlSources(vault: AutomationRunPorts['vault'], calculate
 		}
 		missing.clear();
 	}
+}
+
+function approvalRules(plan: AutomationChangePlan, rules: AutomationRule[]): AutomationRule[] {
+	const ids = new Set(plan.changes.flatMap(change => change.origins.map(origin => origin.ruleId)));
+	for (const move of plan.fileMoves ?? []) if (move.status === 'ready') ids.add(move.ruleId);
+	return rules.filter(rule => ids.has(rule.id));
+}
+
+function sameWork(first: AutomationWork, second: AutomationWork): boolean {
+	return first.identity.length === second.identity.length
+		&& first.identity.every((value, i) => value === second.identity[i])
+		&& first.moveFiles?.length === second.moveFiles?.length
+		&& !first.moveFiles?.some((file, i) => file !== second.moveFiles?.[i]);
 }
 
 /** All entry points hold the same queue through confirmation, apply and the index refresh. */
@@ -145,31 +167,28 @@ export class AutomationRunner {
 			if (!rules.length) return null;
 			const now = ports.now();
 			if (now.slice(0, 10) !== asOf.slice(0, 10)) asOf = now;
-			// Plan the entire move rule separately. Even its tags and properties must never
-			// enter prepare/apply alongside executable rules in the same Auto batch.
-			const moveRules = rules.filter(hasFileTaskMove);
-			let movePlan: AutomationChangePlan | undefined;
-			if (moveRules.length) {
-				// Use the same cached frontmatter as a draft. Only executable rules need source reads.
-				movePlan = ports.plan(moveRules, settings.confirmation, asOf, triggers, undefined, actionReferenceDay);
-				rules = rules.filter(rule => !hasFileTaskMove(rule));
-				if (!rules.length) return { stop: { status: 'planned', plan: movePlan } as const };
-			}
-			if (allowEmptyProof && batch && !batch.confirmAgain && batch.retryUntil === undefined) {
+			const hasMoves = rules.some(hasFileTaskMove);
+			if (batch) batch.hasMoves = hasMoves;
+			if (!hasMoves && allowEmptyProof && batch && !batch.confirmAgain && batch.retryUntil === undefined) {
 				const plan = ports.planAutoIfNoChanges?.(rules, batch.rules);
-				if (plan) return { stop: { status: 'finished', plan, applied: 0, uncertain: 0, ...(movePlan && { movePlan }) } as const };
+				if (plan) return { stop: { status: 'finished', plan, applied: 0, uncertain: 0 } as const };
 			}
+			const protectedFile = hasMoves ? await ports.moveProtection?.() : undefined;
+			const revision = hasMoves ? ports.moveRevision?.() : undefined;
 			let indexPending = false;
 			const { plan, sources } = await planWithYamlSources(ports.vault, getFrontmatter => {
-				const calculated = ports.plan(rules, settings.confirmation, asOf, triggers, getFrontmatter, actionReferenceDay);
+				const calculated = ports.plan(rules, settings.confirmation, asOf, triggers, getFrontmatter, actionReferenceDay,
+					hasMoves ? { confirmation: settings.moveConfirmation, protectedFile } : undefined);
 				indexPending = calculated.issues.some(issue => issue.reason === 'index-unavailable') && ports.indexSettling?.() === true;
 				return calculated;
 			});
 			const preparation = plan.affectedTaskCount ? await ports.prepare(plan, sources, seriesIds, asOf) : null;
-			const reason = typeof preparation === 'string' ? preparation
-				: indexPending ? 'index-pending' as const : undefined;
-			const work = typeof preparation === 'object' ? preparation : null;
-			return { rules, plan, work, reason, movePlan, policy: settings.confirmation, key: JSON.stringify([rules, plan, settings.confirmation]) };
+			if (hasMoves && (revision !== ports.moveRevision?.() || ports.indexSettling?.())) indexPending = true;
+			const reason = indexPending ? 'index-pending' as const : typeof preparation === 'string' ? preparation : undefined;
+			const work = !reason && typeof preparation === 'object' ? preparation : null;
+			const limit = hasMoves ? settings.moveConfirmation : undefined;
+			return { rules, plan, work, reason, hasMoves, policy: settings.confirmation, limit,
+				key: JSON.stringify([rules, plan, settings.confirmation, limit]) };
 		};
 		let snapshot = await read(true);
 		let askAgain = batch?.confirmAgain ?? false;
@@ -177,22 +196,65 @@ export class AutomationRunner {
 			if (batch && !batch.rules.size) return { status: 'dismissed' };
 			if (!snapshot) return { status: 'rule-changed' };
 			if (snapshot.stop) return snapshot.stop;
-			const { rules, plan, work, key } = snapshot;
+			const { plan } = snapshot;
 			if (snapshot.reason === 'index-pending' && batch && ports.deferIndexRetry?.(batch, askAgain)) return { status: 'deferred' };
 			if (snapshot.reason) return { status: 'unavailable', plan, reason: snapshot.reason };
-			if (plan.affectedTaskCount === 0) return { status: 'finished', plan, applied: 0, uncertain: 0, ...(snapshot.movePlan && { movePlan: snapshot.movePlan }) };
-			if (plan.affectedTaskCount === null || !work) return { status: 'unavailable', plan };
+			if (plan.affectedTaskCount === 0) return { status: 'finished', plan, applied: 0, uncertain: 0 };
+			if (plan.affectedTaskCount === null || !snapshot.work) return { status: 'unavailable', plan };
 			if (askAgain || plan.needsConfirmation) {
-				const participating = new Set(plan.changes.flatMap(change => change.origins.map(origin => origin.ruleId)));
-				const listed = rules.filter(rule => participating.has(rule.id));
-				if (batch && ports.deferConfirmation?.(batch, askAgain)) return { status: 'deferred' };
-				const decision = await ports.confirm(plan, listed, batch);
+				if (batch && ports.deferConfirmation?.(batch, askAgain || snapshot.hasMoves)) return { status: 'deferred' };
+				let listed = approvalRules(plan, snapshot.rules);
+				// Replan serially while the user is deciding. The exclusive mutation lock
+				// is acquired only after approval, with a second identity check below.
+				let active = true;
+				let dirty = false;
+				let recheck = false;
+				let empty: AutomationChangePlan | undefined;
+				let updating: Promise<void> | undefined;
+				const refresh = async () => {
+					while (active && dirty) {
+						dirty = false;
+						const fresh = await read();
+						if (!active || dirty) continue;
+						if (!fresh?.work || !fresh.plan.affectedTaskCount || fresh.reason) {
+							if (fresh?.plan?.affectedTaskCount === 0 && !fresh.reason) empty = fresh.plan;
+							else recheck = !!fresh;
+							ports.updateApproval?.(null, []);
+							return;
+						}
+						if (snapshot?.work && fresh.key === snapshot.key && sameWork(snapshot.work, fresh.work)) continue;
+						listed = approvalRules(fresh.plan, fresh.rules);
+						ports.updateApproval?.(fresh.plan, listed);
+						snapshot = fresh;
+					}
+				};
+				if (batch && ports.updateApproval) batch.refreshApproval = () => {
+					dirty = true;
+					updating ??= refresh().catch(() => {
+						if (active) {
+							recheck = true;
+							ports.updateApproval?.(null, []);
+						}
+					}).finally(() => {
+						updating = undefined;
+						if (dirty && active) batch.refreshApproval?.();
+					});
+				};
+				let decision: AutomationDecision;
+				try { decision = await ports.confirm(plan, listed, batch); }
+				finally {
+					active = false;
+					if (batch) delete batch.refreshApproval;
+					await updating;
+				}
+				askAgain = true;
 				if (decision === 'background') {
 					if (batch && ports.deferConfirmation?.(batch, true)) return { status: 'deferred' };
-					snapshot = await read(); askAgain = true; continue;
+					snapshot = await read(); continue;
 				}
-				if (decision === 'dismiss') return { status: 'dismissed' };
-				if (decision === 'replan') { snapshot = await read(); askAgain = true; continue; }
+				if (decision === 'dismiss' && empty) return { status: 'finished', plan: empty, applied: 0, uncertain: 0 };
+				if (decision === 'dismiss' && !recheck) return { status: 'dismissed' };
+				if (decision === 'replan' || recheck) { snapshot = await read(); continue; }
 				if (decision === 'deactivate') {
 					if (draft || savedId !== undefined) return { status: 'dismissed' };
 					try {
@@ -202,26 +264,35 @@ export class AutomationRunner {
 					catch { return { status: 'save-failed' }; }
 				}
 			}
+			const { rules, work, key } = snapshot;
+			if (!work) return { status: 'unavailable', plan: snapshot.plan };
 			const result = await ports.exclusive(async () => {
 				const fresh = await read();
-				if (!fresh?.work || fresh.key !== key || fresh.work.identity.length !== work.identity.length
-					|| fresh.work.identity.some((value, index) => value !== work.identity[index])) return { fresh };
+				if (!fresh?.work || fresh.key !== key || !sameWork(work, fresh.work)) return { fresh };
+				// A sixth file can enter while the locked preparation of the first five awaits I/O.
+				if (batch && fresh.hasMoves && ports.refreshBatch?.(batch)) return { fresh: await read() };
 				const policy = fresh.policy;
 				const savedRules = new Map(rules.map(rule => [rule.id, JSON.stringify(rule)]));
 				const current = () => {
 					try {
 						const settings = ports.settings();
-						return ports.available() && settings.confirmation === policy && ports.now().slice(0, 10) === asOf.slice(0, 10)
+						if (triggers && fresh.hasMoves) {
+							const active = settings.rules.filter(rule => triggers.has(rule.id));
+							if (active.length !== rules.length || active.some((rule, index) => rule.id !== rules[index].id)) return false;
+						}
+						return ports.available() && settings.confirmation === policy && (!fresh.hasMoves || settings.moveConfirmation === fresh.limit) && ports.now().slice(0, 10) === asOf.slice(0, 10)
 							&& (!!draft || rules.every(rule => (!triggers || triggers.has(rule.id)) && JSON.stringify(settings.rules.find(item => item.id === rule.id)) === savedRules.get(rule.id)));
 					} catch { return false; }
 				};
 				if (!current()) return { fresh: await read() };
 				const applied = await fresh.work.apply(current);
-				return { outcome: { status: 'finished' as const, plan, ...applied, ...(fresh.movePlan && { movePlan: fresh.movePlan }) } };
+				return { outcome: { status: 'finished' as const, plan: fresh.plan, ...applied } };
 			});
 			if (result.outcome) return result.outcome;
+			// Legacy runs ask again after drift. A move below both limits that
+			// never showed a dialog can still proceed automatically after a refresh.
+			askAgain ||= !snapshot.hasMoves;
 			snapshot = result.fresh;
-			askAgain = true;
 		}
 	}
 }

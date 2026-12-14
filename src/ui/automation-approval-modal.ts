@@ -11,27 +11,40 @@ const pageSize = 4;
 const taskCount = (count: number) => t('filterSets', count === 1 ? 'taskCountOne' : 'taskCountMany', { count: String(count) });
 
 export function automationApprovalModal(app: App, plan: AutomationChangePlan, rules: AutomationRule[],
-	done: (decision: AutomationDecision) => void, cancelOnly: boolean, deps: FilterModalEvalDeps): ConfirmActionModal {
-	const counts = new Map(plan.rules.map(entry => [entry.ruleId, entry]));
-	const rows = rules.map(rule => ({
-		name: rule.name.trim() || (cancelOnly ? t('settings', 'automationUnsavedRule') : rule.id),
-		ids: counts.get(rule.id)?.directTaskIds ?? [],
-	}));
-	const allIds = [...new Set(rows.flatMap(row => row.ids))];
-	const tasks = new Map(allIds.map(id => [id, deps.indexer.getTask(id)]));
+	done: (decision: AutomationDecision) => void, cancelOnly: boolean, deps: FilterModalEvalDeps) {
+	const tasks = new Map<string, ReturnType<typeof deps.indexer.getTask>>();
+	const capture = () => {
+		const counts = new Map(plan.rules.map(entry => [entry.ruleId, entry]));
+		const rows = rules.map(rule => ({
+			id: rule.id, name: rule.name.trim() || (cancelOnly ? t('settings', 'automationUnsavedRule') : rule.id),
+			ids: counts.get(rule.id)?.directTaskIds ?? [],
+		}));
+		const ids = [...new Set(rows.flatMap(row => row.ids))];
+		tasks.clear();
+		for (const id of ids) tasks.set(id, deps.indexer.getTask(id));
+		return { rows, total: { ids, name: rows.length === 1 ? rows[0].name : t('settings', 'automationRuleList') } };
+	};
+	let { rows, total } = capture();
+	let selected: string | undefined;
+	const preview = () => (selected ? rows.find(row => row.id === selected) : total);
 	const actions = t('settings', 'automationActions');
 	let child: FilterPreviewModal | undefined;
 	let dismissed: AutomationDecision = 'dismiss';
 	let closed = false;
 
-	function previewButton(parent: HTMLElement, ids: readonly string[], name: string, inTitle = false): void {
+	function previewButton(parent: HTMLElement, ids: readonly string[], name: string, ruleId?: string): void {
+		const inTitle = !ruleId;
 		const button = parent.createEl('button', { type: 'button',
 			cls: inTitle ? 'operon-approval-total' : 'operon-filter-count-badge', attr: { 'aria-haspopup': 'dialog', 'aria-description': name + ': ' + actions } });
 		if (!inTitle) setIcon(button.createSpan('operon-count-badge-icon'), 'list');
 		button.createSpan({ text: taskCount(ids.length) });
 		button.addEventListener('click', () => {
 			if (closed || child) return;
-			child = scopeSettingsModal(new FilterPreviewModal(app, () => ({ name, section: 'changed', taskIds: ids }), deps, () => {
+			selected = ruleId;
+			child = scopeSettingsModal(new FilterPreviewModal(app, () => {
+				const row = preview() ?? total;
+				return { name: row.name, section: 'changed', taskIds: row.ids };
+			}, deps, () => {
 				child = undefined;
 				if (!closed && button.isConnected) button.focus();
 			}, tasks), true);
@@ -45,17 +58,22 @@ export function automationApprovalModal(app: App, plan: AutomationChangePlan, ru
 			const marker = '{tasks}';
 			const [before, after] = t('settings', 'automationConfirmCount', { count: marker }).split(marker);
 			title.createSpan({ text: before });
-			previewButton(title, allIds, rows.length === 1 ? rows[0].name : t('settings', 'automationRuleList'), true);
+			previewButton(title, total.ids, total.name);
 			title.createSpan({ text: after });
+			const moves = plan.fileMoves?.filter(move => move.status === 'ready');
+			if (moves?.length) {
+				const folders = new Set(moves.map(move => move.destination.slice(0, move.destination.lastIndexOf('/') + 1) || '/'));
+				content.createDiv({ text: [t('settings', 'automationMoveCount') + ' ' + moves.length, ...folders].join(' · '), attr: { 'aria-live': 'polite' } });
+			}
 			const list = content.createDiv('operon-approval-rules');
 			let page = 0;
 			const drawRows = () => {
 				list.empty();
-				for (const { name, ids } of rows.slice(page * pageSize, (page + 1) * pageSize)) {
+				for (const { id, name, ids } of rows.slice(page * pageSize, (page + 1) * pageSize)) {
 					const row = list.createDiv('operon-approval-row');
 					setIcon(row.createSpan('operon-approval-rule-icon'), 'cog');
 					row.createSpan({ cls: 'operon-approval-rule-name', text: name });
-					previewButton(row, ids, name);
+					previewButton(row, ids, name, id);
 				}
 			};
 			drawRows();
@@ -76,7 +94,7 @@ export function automationApprovalModal(app: App, plan: AutomationChangePlan, ru
 			updatePage();
 		},
 		confirmText: t('settings', 'automationApply'),
-		cancelText: t('settings', cancelOnly ? 'automationCancelRun' : rules.length === 1 ? 'automationCancelOne' : 'automationCancelMany'),
+		get cancelText() { return t('settings', cancelOnly ? 'automationCancelRun' : rules.length === 1 ? 'automationCancelOne' : 'automationCancelMany'); },
 		onCancelButton: cancelOnly ? undefined : () => { dismissed = 'deactivate'; },
 	}, confirmed => {
 		closed = true;
@@ -84,5 +102,15 @@ export function automationApprovalModal(app: App, plan: AutomationChangePlan, ru
 		done(confirmed ? 'apply' : dismissed);
 	});
 	modal.modalEl.addClass('operon-automation-approval');
-	return scopeSettingsModal(modal, true);
+	return Object.assign(scopeSettingsModal(modal, true), {
+		update(next: AutomationChangePlan, active: AutomationRule[]) {
+			if (closed) return;
+			plan = next;
+			rules = active;
+			({ rows, total } = capture());
+			modal.redraw();
+			if (preview()) child?.refresh();
+			else child?.close();
+		},
+	});
 }

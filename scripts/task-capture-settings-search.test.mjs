@@ -60,12 +60,14 @@ test('Automation Rules renders below its heading in a full-width settings sectio
  const entries = entriesFor('tasksAutomations');
  const confirmation = entries.find(item => item.id === 'automation.automationRules');
  confirmation.key = 'automationRules';
- harness.buildSettingsSearchControl = entry => ({ key: entry.key });
+ harness.buildSettingsSearchControl = entry => ({ key: entry.key ?? entry.id });
  const entry = entries.find(item => item.id === 'automation.ruleList');
  const page = harness.buildSettingsSearchTabPage({ id: 'tasksAutomations' }, entries);
- assert.equal(page.items.length, 2);
- const [setting, group] = page.items;
+ assert.equal(page.items.length, 3);
+ const [setting, move, group] = page.items;
  assert.equal(setting.control.key, confirmation.key);
+ assert.equal(move.control.key, 'automation.moveConfirmation');
+ assert.equal(move.name, 'automationMoveConfirmation');
  assert.equal(group.type, 'group');
  assert.equal(group.heading, entry.name.key);
  assert.equal(group.items.length, 1);

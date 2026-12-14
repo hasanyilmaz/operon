@@ -64,7 +64,7 @@ import { prepareCreationCommit, type PreparedCreationContent } from './src/core/
 import { creationDraftParentFields, CreationDraftProperties, type CreationDraftPropertyContext, type CreationDraftFieldInput } from './src/core/task-creation-draft-properties';
 import { PreparedTaskCreatorDraft, type PreparedTaskCreatorSubmission, type PreparedCreatorResult } from './src/ui/task-creator-prepared-draft';
 import { getNativePropertyIndex } from './src/indexer/native-property-index';
-import { fileTaskMoveMatches, planAutomationChanges, type AutomationPlanSnapshot, type AutoTriggers } from './src/core/automation-change-plan';
+import { fileTaskMoveMatches, planAutomationChanges, type AutomationPlanSnapshot, type AutoTriggers, type MovePlanOptions } from './src/core/automation-change-plan';
 import { isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from './src/core/automation-rules';
 import { AutomationRuleMembership } from './src/systems/automation-rule-membership';
 import { AutoAutomationEvents, automationTaskImage } from './src/systems/auto-automation-events';
@@ -23735,7 +23735,7 @@ export default class OperonPlugin extends Plugin {
 			if (this.backgroundAutomationApproval && !foreground()) this.backgroundAutomationApproval();
 		});
 	}
-	private automationApproval?: ConfirmActionModal;
+	private automationApproval?: ReturnType<typeof automationApprovalModal>;
 	private backgroundAutomationApproval?: () => void;
 
 	runManualAutomationRule(id: string): Promise<boolean> {
@@ -23748,6 +23748,7 @@ export default class OperonPlugin extends Plugin {
 
 	private async runAutomation(request: ExplicitAutomationRequest | (() => Promise<AutoRunBatch>)): Promise<boolean> {
 		let ruleNames = new Map<string, string>();
+		let shownRules: AutomationRule[] = [];
 		let releaseAutoPersist: (() => void) | undefined;
 		let permit: TaskWriterExclusiveMutationPermit | undefined;
 		try {
@@ -23765,9 +23766,15 @@ export default class OperonPlugin extends Plugin {
 				now: localNow,
 				planAutoIfNoChanges: (rules, triggers) => this.taskCardIndexState === 'ready'
 					? this.autoRuleMembership?.planIfNoChanges(rules, triggers, this.settings.keyMappings) ?? null : null,
-				plan: (rules, policy, asOf, triggers, getFrontmatter, actionReferenceDay) => {
+				plan: (rules, policy, asOf, triggers, getFrontmatter, actionReferenceDay, moveOptions) => {
 					ruleNames = new Map(rules.map(rule => [rule.id, rule.name.trim() || t('settings', 'automationUnsavedRule')]));
-					return this.planAutomationRules(rules, policy, { asOf, triggers, getFrontmatter, actionReferenceDay });
+					return this.planAutomationRules(rules, policy, { asOf, triggers, getFrontmatter, actionReferenceDay, moveOptions });
+				},
+				moveRevision: () => this.indexer.getGeneration() + '/' + this.storage.pinned.getGeneration(),
+				moveProtection: async () => {
+					const configs = await this.resolveHistoricalPeriodicParentConfigs();
+					return task => this.storage.periodicNoteContainers.lookup(task).kind !== 'none'
+						|| classifyPeriodicFileTask(task, configs).kind !== 'none';
 				},
 				prepare: (plan, yamlSources, seriesIds, asOf) => {
 					if (typeof request === 'function' && !releaseAutoPersist) {
@@ -23775,9 +23782,11 @@ export default class OperonPlugin extends Plugin {
 							if (change.field === 'pinned') return false;
 							const task = this.indexer.getTask(change.taskId);
 							return !!task && isPending(task.primary.filePath);
-						}));
+						}) || !!plan.fileMoves?.some(move => move.status === 'ready' && isPending(move.source)));
 					}
-					const tasks = this.indexer.getAllTasks();
+					const tasks = !plan.changes.length && plan.fileMoves
+						? plan.fileMoves.map(move => this.indexer.getTask(move.taskId)).filter((task): task is IndexedTask => !!task)
+						: this.indexer.getAllTasks();
 					const base = plan.changes.some(c => c.field.startsWith('file.property:')) ? this.getTableFilePropertySnapshot(tasks) : null;
 					return prepareAutomationWork(plan, {
 						yamlSources, seriesIds, asOf, repeatStore: this.storage.repeatSeries, recurrence: this.recurrenceService,
@@ -23788,21 +23797,23 @@ export default class OperonPlugin extends Plugin {
 							this.settings.autoExpandParentTaskDateRange,
 							this.settings.keepInlineTasksWithParent, this.settings.pinnedDockAutoUnpinFinished, this.settings.fileTaskDisplayTitleEnabled,
 							this.settings.fileTaskDisplayTitleChangeMode, this.timeTracker.getActiveOperonId(),
-							getNativePropertyIndex(this.app).getTypes(),
+							getNativePropertyIndex(this.app).getTypes(), this.settings.excludedFolders, this.settings.fileTaskTemplateFolder,
 						])),
 						native: base ? projectIndexedNativeProperties(this.app, base, tasks, this.settings) : undefined,
 						getTask: taskId => this.indexer.getTask(taskId), indexed: file => this.indexer.isIndexedSourceCurrent(file),
-						validPath: (path, absent) => this.isPluginTaskWritePathContained(path, absent),
+						validPath: (path, absent, moving) => moving && Platform.isMobile
+							? Promise.resolve(!validateVaultRelativePathV1(path) && path.endsWith('.md'))
+							: this.isPluginTaskWritePathContained(path, absent),
 						buffersMatch: (path, text) => this.taskEditorDeleteOpenViewsMatch(path, text),
 						withSources: (paths, allowed, apply) => withExcalidrawMarkdownSources(this.app, this.writer, paths, file => this.isExcalidrawTaskSource(file), allowed, apply),
 						sync: (path, before, after) => this.syncTaskEditorDeleteOpenViews(path, before, after), permit: () => permit,
 						observePin: (taskId, pinned, stamp) => this.autoAutomationEvents?.ownPin(taskId, pinned, stamp),
-						observeSource: async (ids, file, path, content) => {
+						observeSource: async (ids, file, path, content, moved) => {
 							const events = this.autoAutomationEvents;
 							if (!events?.watching) return () => {};
 							const since = events.beginSource();
 							const projected = await this.indexer.projectAutomationSource(file, content);
-							const expected = [...projected.tasks].filter(task => ids.has(task.operonId)).map(task =>
+							const expected = [...projected.tasks].filter(task => moved || ids.has(task.operonId)).map(task =>
 								[task.operonId, automationTaskImage(task, projected.native, path)] as const);
 							projected.native.dispose();
 							return () => { for (const [taskId, image] of expected) events.ownSource(taskId, image, since); };
@@ -23825,13 +23836,19 @@ export default class OperonPlugin extends Plugin {
 				deferIndexRetry: (batch, shown) => this.autoAutomationEvents?.deferIndexRetry(batch, shown) ?? false,
 				refreshBatch: batch => this.autoAutomationEvents?.refreshBatch(batch),
 				deferConfirmation: (batch, shown) => this.autoAutomationEvents?.deferConfirmation(batch, shown) ?? false,
+				updateApproval: (plan, rules) => {
+					shownRules = rules;
+					if (plan) this.automationApproval?.update(plan, rules);
+					else this.automationApproval?.close();
+				},
 				confirm: (plan, rules, batch) => new Promise(resolve => {
+					shownRules = rules;
 					const cancelOnly = typeof request === 'object';
 					const draftRun = cancelOnly && !isSavedAutomationRequest(request);
 					const eligible = () => {
 						if (draftRun) return true;
 						const stored = this.storage.getSettings().automationRules;
-						return isAutomationRulesSettings(stored) && rules.every(rule =>
+						return isAutomationRulesSettings(stored) && shownRules.every(rule =>
 							JSON.stringify(stored.rules.find(item => item.id === rule.id)) === JSON.stringify(rule));
 					};
 					if (!this.startupReady || this.agentRuntimeLifecycle.getPhase() === 'unloading') { resolve('dismiss'); return; }
@@ -23848,16 +23865,18 @@ export default class OperonPlugin extends Plugin {
 					}, cancelOnly, this.buildFilterModalEvalDeps());
 					if (batch) this.backgroundAutomationApproval = () => {
 						this.autoAutomationEvents?.refreshBatch(batch);
-						if (!Array.from(batch.rules.values()).includes('all')) return;
+						if (!batch.hasMoves && !Array.from(batch.rules.values()).includes('all')) return;
 						closeReason = 'background';
 						this.automationApproval?.close();
 					};
 					this.automationApproval.open();
+					// Drain events that arrived while the initial plan was being prepared.
+					if (batch) this.autoAutomationEvents?.wake();
 				}),
 				deactivate: rules => deactivateAutomationRules(this.storage, rules),
 			};
 			const result = typeof request === 'function' ? await this.automationRunner.runAuto(request, ports) : await this.automationRunner.run(request, ports);
-			if (result.status !== 'planned') showAutomationResult(result, typeof request === 'function', ruleNames);
+			showAutomationResult(result, typeof request === 'function', ruleNames);
 			return result.status === 'deactivated';
 		} catch (error) {
 			console.error('Operon: task automation did not settle', error);
@@ -23870,7 +23889,7 @@ export default class OperonPlugin extends Plugin {
 
 	/** Drafts use cached frontmatter. Executions supply the source documents used to prepare writes. */
 	planAutomationRules(rules: readonly AutomationRule[], confirmation: AutomationConfirmation,
-		options: Partial<Pick<AutomationPlanSnapshot, 'asOf' | 'actionReferenceDay' | 'getFrontmatter' | 'includePreviewTaskIds'>> & { triggers?: AutoTriggers } = {}) {
+		options: Partial<Pick<AutomationPlanSnapshot, 'asOf' | 'actionReferenceDay' | 'getFrontmatter' | 'includePreviewTaskIds'>> & { triggers?: AutoTriggers; moveOptions?: MovePlanOptions } = {}) {
 		const { triggers } = options;
 		// Companion actions may project parent, dependency and workflow effects onto the graph.
 		let ids: Set<string> | undefined;
@@ -23882,7 +23901,7 @@ export default class OperonPlugin extends Plugin {
 				for (const id of entries ?? []) ids.add(id);
 			}
 		}
-		return planAutomationChanges(this.automationPlanSnapshot(rules, options, ids), rules, confirmation, triggers);
+		return planAutomationChanges(this.automationPlanSnapshot(rules, options, ids), rules, confirmation, triggers, options.moveOptions);
 	}
 
 	private automationPlanSnapshot(rules: readonly AutomationRule[],

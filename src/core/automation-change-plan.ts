@@ -5,7 +5,8 @@ import { canonicalizeLocalDatetime } from './local-time';
 import type { IndexedTask } from '../types/fields';
 import type { FilterGroup, FilterFieldType, FilterSetCondition, OperonSettings } from '../types/settings';
 import { resolveAutomationWorkflowStatus, resolveReverseWorkflowFromTerminalDate, resolveWorkflowStatus, shouldTriggerOneShotAutomation } from '../types/pipeline';
-import { createAutomationConditionValidator, hasFileTaskMove, isFileTaskMove, type AutomationAction, type AutomationConfirmation, type AutomationRule } from './automation-rules';
+import { isOperonExcludedPath } from './operon-path-exclusions';
+import { DEFAULT_MOVE_CONFIRMATION, type MoveConfirmation, createAutomationConditionValidator, hasFileTaskMove, isFileTaskMove, type AutomationAction, type AutomationConfirmation, type AutomationRule } from './automation-rules';
 import { getOperatorsForField, prepareFilterGroupMatcher, type FilterEvaluationOptions } from './filter-evaluator';
 import { parseDependencyIdList, getDependencyEdgeForField, validateDependencyEdgeSet,
 	resolveActiveBlockers, resolveDependencyStatusChangeAttempt, isScheduledDependencyPlanningTransition } from './dependency-graph';
@@ -98,7 +99,7 @@ export interface AutomationFileMove extends Origin {
 }
 
 export interface AutomationChangePlan {
-	/** Path decisions only. Never hand a move rule's companion changes to the task writer. */
+	/** Serializable destinations. The writer must bind them to current vault files before approval. */
 	fileMoves?: AutomationFileMove[];
 	rules: Array<{ ruleId: string; scope: number | null; target: number | null; changed: number | null; directTaskIds: readonly string[] | null; taskIds?: AutomationPreviewTaskIds }>;
 	changes: AutomationFieldChange[];
@@ -597,8 +598,23 @@ function checkFileMoves(ctx: PlanContext, changes: AutomationFieldChange[], excl
 			bySource.set(source, move);
 		}
 	}
+	// A separate rename can claim a move's final filename or a required ancestor.
+	const renames = new Map<string, AutomationFieldChange>();
+	for (const change of changes) if (change.field === 'sourcePath') {
+		const file = vault?.getAbstractFileByPath(String(change.before));
+		if (file instanceof TFile) {
+			requests.push({ file, destination: String(change.after) });
+			renames.set(file.path, change);
+		}
+	}
 	if (vault) for (const checked of planVaultFileMoves(vault, requests)) {
-		bySource.get(checked.source)!.status = checked.status;
+		const move = bySource.get(checked.source);
+		if (move) move.status = checked.status;
+		else if (checked.status === 'conflict') {
+			const rename = renames.get(checked.source)!;
+			excluded.add(rename.taskId);
+			issues.push({ taskId: rename.taskId, field: 'sourcePath', reason: 'conflict', origins: rename.origins });
+		}
 	}
 	for (const [id, move] of results) {
 		if (excluded.has(id) || move.status === 'ready' || move.status === 'unchanged') continue;
@@ -636,7 +652,7 @@ function combineBatches(ctx: PlanContext, batches: IntentBatch[], issues: Automa
 		if (previous !== excluded.size + rejected.size) continue;
 		const graph = projectedGraph(ctx.tasks, changes);
 		const destinations = new Map<string, AutomationFieldChange>();
-		for (const change of changes.filter(c => c.field === 'sourcePath')) {
+		if (!ctx.moves.size) for (const change of changes.filter(c => c.field === 'sourcePath')) {
 			const key = String(change.after).toLowerCase();
 			const other = destinations.get(key);
 			if (other) {
@@ -749,10 +765,19 @@ export function fileTaskMoveMatches(snapshot: AutomationPlanSnapshot, rule: Auto
 /** Explicit saves use the entire scope. For moves, a set contains only new entries. */
 export type AutoTriggers = ReadonlyMap<string, ReadonlySet<string> | 'all'>;
 
+export interface MovePlanOptions {
+	confirmation?: MoveConfirmation;
+	protectedFile?: (task: IndexedTask) => boolean;
+}
+
+function exceeds(limit: AutomationConfirmation | MoveConfirmation, count: number): boolean {
+	return limit === 'always' ? count > 0 : typeof limit === 'number' && count > limit;
+}
+
 /** The caller chooses rules for a draft or a run. All matchers and actions read one original graph. */
 export function planAutomationChanges(
 	snapshot: AutomationPlanSnapshot, rules: readonly AutomationRule[], confirmation: AutomationConfirmation,
-	triggerTasks?: AutoTriggers,
+	triggerTasks?: AutoTriggers, moveOptions?: MovePlanOptions,
 ): AutomationChangePlan {
 	const tasks = new Map(snapshot.tasks.map(task => [task.operonId, task]));
 	const issues: AutomationPlanIssue[] = [];
@@ -793,7 +818,8 @@ export function planAutomationChanges(
 		const candidates = move && trigger && trigger !== 'all' ? trigger : tasks.keys();
 		for (const id of candidates) {
 			const task = tasks.get(id);
-			if (!task || (move && !fileTask(task))) continue;
+			if (!task || (move && (!fileTask(task) || moveOptions?.protectedFile?.(task)
+				|| isOperonExcludedPath(task.primary.filePath, snapshot.settings)))) continue;
 			const scoped = scope(task);
 			if (scoped === 'unknown') issues.push({ reason: 'condition-unavailable', field: 'scope', taskId: task.operonId, ruleId: rule.id });
 			if (scoped !== 'true') continue;
@@ -852,10 +878,17 @@ export function planAutomationChanges(
 	for (const ids of directByRule.values()) for (const id of ids) directIds.add(id);
 	const changedTaskCount = unresolved ? null : directIds.size;
 	const affected = new Set(changes.map(change => change.taskId));
-	for (const move of fileMoves.values()) if (move.status === 'ready') affected.add(move.taskId);
+	// Keep the ordinary action threshold independent, even when both sets contain the same task.
+	const actionCount = confirmation === 'always' ? affected.size
+		: fileMoves.size ? new Set(changes.filter(change => !change.indirect).map(change => change.taskId)).size : directIds.size;
+	const moving = new Set<string>();
+	for (const move of fileMoves.values()) if (move.status === 'ready') {
+		moving.add(move.source);
+		affected.add(move.taskId);
+	}
 	const affectedTaskCount = unresolved ? null : affected.size;
-	const needsConfirmation = changedTaskCount === null ? null
-		: (confirmation === 'always' && affected.size > 0) || (typeof confirmation === 'number' && changedTaskCount > confirmation);
+	const needsConfirmation = unresolved ? null : exceeds(confirmation, actionCount)
+		|| exceeds(moveOptions?.confirmation ?? DEFAULT_MOVE_CONFIRMATION, moving.size);
 	return { rules: result, changes, issues, changedTaskCount, affectedTaskCount, needsConfirmation,
 		...(fileMoves.size ? { fileMoves: [...fileMoves.values()] } : {}) };
 }

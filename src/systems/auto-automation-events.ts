@@ -75,6 +75,7 @@ export class AutoAutomationEvents {
 	private readonly activating = new Map<string, Set<string>>();
 	private sequence = 0;
 	private scheduled = false;
+	private refreshingApproval = false;
 	private disposed = false;
 
 	constructor(private readonly ports: EventPorts) {}
@@ -155,12 +156,15 @@ export class AutoAutomationEvents {
 	}
 
 	/** Include signals received while awaiting approval in the same conflict and confirmation calculation. */
-	refreshBatch(batch: AutoRunBatch): void {
-		if (this.disposed || this.inFlight !== batch) return;
+	refreshBatch(batch: AutoRunBatch): boolean {
+		if (this.disposed || this.inFlight !== batch) return false;
 		this.observeDay();
-		if (this.pending.size && this.ports.settled()) this.mergeTaskChanges(batch);
+		const merge = this.pending.size > 0 && this.ports.settled();
+		const refreshed = merge || this.pendingFullScope.size > 0;
+		if (merge) this.mergeTaskChanges(batch);
 		for (const id of this.pendingFullScope) batch.rules.set(id, 'all');
 		this.pendingFullScope.clear();
+		return refreshed;
 	}
 
 	/** Retain trigger identities only. All scope, target and source reads are repeated before approval. */
@@ -191,7 +195,7 @@ export class AutoAutomationEvents {
 
 	deferConfirmation(batch: AutoRunBatch, alreadyShown: boolean): boolean {
 		if (this.disposed || this.inFlight !== batch || this.ports.foreground()
-			|| !Array.from(batch.rules.values()).includes('all')) return false;
+			|| (!batch.hasMoves && !Array.from(batch.rules.values()).includes('all'))) return false;
 		// Retain trigger identities only. The runner rebuilds both the plan and physical work on return.
 		this.deferred = { rules: new Map(batch.rules), confirmAgain: alreadyShown || batch.confirmAgain };
 		return true;
@@ -273,7 +277,16 @@ export class AutoAutomationEvents {
 	}
 
 	private schedule(): void {
-		if (this.scheduled || this.disposed) return;
+		if (this.disposed) return;
+		const batch = this.inFlight;
+		if (batch?.refreshApproval && !this.refreshingApproval && (this.pending.size || this.pendingFullScope.size)
+			&& (batch.hasMoves || [...this.pending.keys(), ...this.pendingFullScope].some(id => this.moves.has(id)))) {
+			this.refreshingApproval = true;
+			void this.ports.settle().finally(() => { this.refreshingApproval = false; }).then(() => {
+				if (!this.disposed && batch === this.inFlight) batch.refreshApproval?.();
+			}).catch(error => this.ports.error(error));
+		}
+		if (this.scheduled) return;
 		if (!this.retryReady && !this.pending.size && !this.pendingFullScope.size && !(this.deferred.rules.size && this.ports.foreground())) return;
 		this.scheduled = true;
 		void this.ports.run(async () => {

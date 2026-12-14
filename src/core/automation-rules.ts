@@ -5,6 +5,9 @@ import { normalizeProjectSerialScopes, PROJECT_SERIAL_SCOPE_FILTER_FIELD } from 
 
 export const AUTOMATION_CONFIRMATIONS = ['always', 5, 10, 15, 20, 25, 50, 100, 'none'] as const;
 export type AutomationConfirmation = typeof AUTOMATION_CONFIRMATIONS[number];
+export const MOVE_CONFIRMATIONS = ['always', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+export type MoveConfirmation = typeof MOVE_CONFIRMATIONS[number];
+export const DEFAULT_MOVE_CONFIRMATION = 5;
 
 export interface AutomationAction {
 	id: string;
@@ -43,6 +46,7 @@ export interface AutomationRule {
 export interface AutomationRulesSettings {
 	version: 1;
 	confirmation: AutomationConfirmation;
+	moveConfirmation?: MoveConfirmation;
 	rules: AutomationRule[];
 }
 
@@ -115,6 +119,7 @@ function validRule(value: unknown): value is AutomationRule {
 
 export function isAutomationRulesSettings(value: unknown): value is AutomationRulesSettings {
 	return record(value) && value.version === 1 && AUTOMATION_CONFIRMATIONS.some(option => option === value.confirmation)
+		&& (value.moveConfirmation === undefined || MOVE_CONFIRMATIONS.some(option => option === value.moveConfirmation))
 		&& Array.isArray(value.rules) && value.rules.every(validRule)
 		&& new Set(value.rules.map(rule => rule.id)).size === value.rules.length;
 }

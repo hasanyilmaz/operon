@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3961,
+  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -1208,11 +1208,20 @@
       "automationDeleteAction": "删除操作",
       "automationEditRule": "编辑自动化规则",
       "automationField": "操作字段",
+      "automationFieldFailure": "字段更新失败",
       "automationFilterOnly": "仅供筛选",
       "automationInactive": "未启用",
       "automationInvalid": "无效值",
       "automationMode": "运行模式",
       "automationModifiedGroup": "最后修改：{{date}}",
+      "automationMoveConfirmation": "移动文件前询问",
+      "automationMoveConfirmationDesc": "要移动的文件数超过此限制时请求确认。重复或跳过的文件不计入总数。",
+      "automationMoveCount": "待移动的文件",
+      "automationMoveFailure": "移动失败",
+      "automationMoveFolderUnavailable": "目标文件夹不可用。",
+      "automationMoveSkipped": "已跳过的文件",
+      "automationMoveUnknown": "请检查结果",
+      "automationMovedCount": "已移动的文件",
       "automationName": "自动化名称",
       "automationNextPage": "下一页",
       "automationNoLimit": "无限制",
@@ -3997,5 +4006,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "4352b007e20aff804a0fa25483060331605db40df5e479dcee9af8ea9165cf7e"
+  "sourceVersion": "501677eaeed97afdd58cd6cd7389cb2eeff0a3f72438bf93faa9039d01857502"
 }

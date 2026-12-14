@@ -101,6 +101,7 @@ export const OPERON_SETTINGS_SEARCH_REGISTRY: readonly OperonSettingsSearchEntry
 	section('taxonomy', 'coreCustomKeys', 'customKeys', 'settings', 'tabCustomKeys', 'customKeysDesc', ['custom keys', 'custom fields', 'custom field', 'custom key', 'canonical custom key', 'add field', 'add custom field', 'show in editor', 'show in creator', 'show in chips', 'surface visibility', 'used in', 'usage', 'reorder custom field']),
 
 	e('automation', 'tasksAutomations', 'automationRules', 'settings', 'automationConfirmation', 'automationConfirmationDesc', 'dropdown', ['automations', 'task limit', 'confirmation']),
+	section('automation', 'tasksAutomations', 'moveConfirmation', 'settings', 'automationMoveConfirmation', 'automationMoveConfirmationDesc', ['automations', 'move file', 'file limit', 'confirmation']),
 	section('automation', 'tasksAutomations', 'ruleList', 'settings', 'automationRuleList', 'automationRuleListDesc', ['automations', 'rule', 'draft']),
 	e('automation', 'tasksTaskRouter', 'inlineTaskSaveMode', 'settings', 'inlineTaskDefaultSavePath', 'inlineTaskDefaultSavePathDesc', 'dropdown', ['new task', 'task creator', 'inline task', 'inline save path', 'active file']),
 	e('automation', 'tasksTaskRouter', 'inlineTaskTargetFile', 'settings', 'inlineTaskTargetFile', 'inlineTaskTargetFileSearchDesc', 'file', ['new task', 'task creator', 'inline task', 'specific file']),

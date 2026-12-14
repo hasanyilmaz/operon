@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3961,
+  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -1208,11 +1208,20 @@
       "automationDeleteAction": "Rimuovi azione",
       "automationEditRule": "Modifica regola di automazione",
       "automationField": "Campo dell’azione",
+      "automationFieldFailure": "Aggiornamento del campo non riuscito",
       "automationFilterOnly": "Solo filtro",
       "automationInactive": "Inattiva",
       "automationInvalid": "Valore non valido",
       "automationMode": "Modalità di esecuzione",
       "automationModifiedGroup": "Ultima modifica: {{date}}",
+      "automationMoveConfirmation": "Chiedi prima di spostare i file",
+      "automationMoveConfirmationDesc": "Chiedi conferma se il numero di file distinti da spostare supera questo limite. I file ignorati non vengono conteggiati.",
+      "automationMoveCount": "File da spostare",
+      "automationMoveFailure": "Spostamento non riuscito",
+      "automationMoveFolderUnavailable": "La cartella di destinazione non è disponibile.",
+      "automationMoveSkipped": "File ignorati",
+      "automationMoveUnknown": "Controlla il risultato",
+      "automationMovedCount": "File spostati",
       "automationName": "Nome automazione",
       "automationNextPage": "Pagina successiva",
       "automationNoLimit": "Nessun limite",
@@ -3997,5 +4006,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "100aab94b18b68e5300d539a35f81c56ab557f246029a4b1f7409e6717a677c9"
+  "sourceVersion": "7322f3ee8b5c422bbaed1ffdfb37764fd1acec921fb9c89940ddc62aaf16d3f1"
 }

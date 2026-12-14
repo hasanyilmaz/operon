@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3961,
+  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -1208,11 +1208,20 @@
       "automationDeleteAction": "Aktion entfernen",
       "automationEditRule": "Automatisierungsregel bearbeiten",
       "automationField": "Aktionsfeld",
+      "automationFieldFailure": "Feld nicht aktualisiert",
       "automationFilterOnly": "Nur Filter",
       "automationInactive": "Inaktiv",
       "automationInvalid": "Ungültiger Wert",
       "automationMode": "Ausführungsmodus",
       "automationModifiedGroup": "Zuletzt geändert: {{date}}",
+      "automationMoveConfirmation": "Vor dem Verschieben von Dateien fragen",
+      "automationMoveConfirmationDesc": "Nachfragen, wenn mehr Dateien als angegeben verschoben werden. Übersprungene Dateien zählen nicht mit.",
+      "automationMoveCount": "Zu verschiebende Dateien",
+      "automationMoveFailure": "Verschieben fehlgeschlagen",
+      "automationMoveFolderUnavailable": "Der Zielordner ist nicht verfügbar.",
+      "automationMoveSkipped": "Übersprungene Dateien",
+      "automationMoveUnknown": "Ergebnis prüfen",
+      "automationMovedCount": "Verschobene Dateien",
       "automationName": "Name der Automatisierung",
       "automationNextPage": "Nächste Seite",
       "automationNoLimit": "Kein Limit",
@@ -3997,5 +4006,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "82651ea1e74a6310358bbc11d9fc3467ab0f9654f3239603077ba05b5b7adcbb"
+  "sourceVersion": "c9ac2d96b5592c4ada9d076ee362a28b2d69e17adbabf60a9b32fe2ff8d7d851"
 }
