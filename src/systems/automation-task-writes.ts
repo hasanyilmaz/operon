@@ -17,6 +17,7 @@ import { applyVaultFileMove, planVaultFileMoves, type PlannedVaultFileMove, type
 import { executeTaskSourceRenameTransaction } from '../storage/task-source-rename-transaction';
 import type { TableFilePropertyQueryContext } from '../ui/table/table-file-property';
 import { executePluginUiConversionTransaction, type PluginUiConversionStep } from './plugin-ui-conversion-transaction';
+import type { createAutomationSourceObserver } from './auto-automation-events';
 import type { captureAutomationReadState } from './automation-read-state';
 import { renderAutomationSource, type AutomationSourceUpdate } from './automation-source-render';
 import type { AutomationMoveResult, AutomationWork, AutomationYamlSources } from './manual-automation-run';
@@ -47,12 +48,13 @@ interface WritePorts {
 	permit(): TaskWriterExclusiveMutationPermit | undefined;
 	refresh(paths: Set<string>, renamedFrom: ReadonlyMap<string, string>, committed: ReadonlyMap<TFile, string>): Promise<void>;
 	/** Capture only writes this instance attempts, including conditional rollback. */
-	observeSource?(ids: ReadonlySet<string>, file: TFile, path: string, expected: string, moved?: boolean): Promise<() => void>;
+	observeSource?: ReturnType<typeof createAutomationSourceObserver>;
 	moving?(file: TFile, to: string): () => void;
 	observePin?(id: string, pinned: boolean, stamp: string): void;
 }
 interface Source {
 	move?: PlannedVaultFileMove;
+	exit?: boolean;
 	file: TFile;
 	path: string;
 	destination: string;
@@ -144,7 +146,8 @@ function sourceStep(s: Source, ports: WritePorts, current: () => boolean, ids: R
 	const matches = async (path: string, text: string) => owns(path) && ports.buffersMatch(path, text) && await writer.readTaskMarkdownSource(s.file) === text;
 	let confirmAfter: (() => void) | undefined;
 	const change = async (from: string, to: string, before: string, after: string, permitted: () => boolean) => {
-		const acknowledged = from !== to || before !== after ? await ports.observeSource?.(ids, s.file, to, after, !!s.move) : undefined;
+		const acknowledged = !s.exit && (from !== to || before !== after)
+			? await ports.observeSource?.(ids, s.file, to, after, s.move ? 'fields' : undefined) : undefined;
 		if (to === s.destination && after === s.after) confirmAfter = acknowledged;
 		else confirmAfter = undefined;
 		const write = async () => {
@@ -189,11 +192,12 @@ async function moveSource(source: Source, move: PlannedVaultFileMove, ids: Set<s
 	try {
 		if (!await ports.validPath(destination, true, true)) return 'invalid-path';
 		if (await ports.writer.readTaskMarkdownSource(file) !== before) return 'stale';
-		const acknowledge = await ports.observeSource?.(ids, file, destination, before, true);
-		if (isOperonExcludedPath(destination, ports.settings)) state.ownExit(file, destination);
+		const exit = isOperonExcludedPath(destination, ports.settings);
+		const acknowledge = await ports.observeSource?.(ids, file, destination, before, exit ? 'exit' : 'move');
+		if (exit) state.ownExit(file, destination);
+		const verifyLinks = await state.ownRename(file, destination, ports.app.metadataCache);
 		state.ownPath(path);
 		state.ownPath(destination);
-		state.ownRename(file, destination, ports.app.metadataCache);
 		const finish = ports.moving?.(file, destination);
 		const result = await applyVaultFileMove(ports.app, move, () => current() && ports.buffersMatch(path, before)).finally(finish);
 		if (result.status === 'failed') {
@@ -202,9 +206,11 @@ async function moveSource(source: Source, move: PlannedVaultFileMove, ids: Set<s
 		}
 		if (result.status === 'moved') {
 			source.path = destination;
+			source.exit = exit;
 			state.sourceCommitted(file);
 			acknowledge?.();
 		}
+		await verifyLinks();
 		return result.status;
 	} catch { return file.path === path ? 'failed' : 'uncertain'; }
 }
@@ -329,6 +335,9 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 		files.set(path, members);
 	}
 	const identity: string[] = [];
+	const render = (path: string, content: string, members: IndexedTask[]) => renderAutomationSource(path, content, members, ports.writer, ports.settings,
+		(task, row) => buildUpdate(task, byId.get(task.operonId) ?? [], content, ports, row));
+	const pending = moves.size ? new Map<TFile, Source>() : undefined;
 	for (const [path, members] of files) {
 		const key = root(path);
 		const group = groups.get(key) ?? { ids: new Set<string>(), sources: [], pins: new Map<string, Pin>(), series: [] };
@@ -388,16 +397,32 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 				primary: { ...task.primary, filePath: destination } };
 			group.series.push(ports.recurrence.planSeriesEntry(projected, seriesId, ports.asOf));
 		}
-		const after = renderAutomationSource(path, before, members, ports.writer, ports.settings,
-			(task, row) => buildUpdate(task, byId.get(task.operonId) ?? [], before, ports, row));
+		const after = render(path, before, members);
 		if (after === null) return ports.readState.indexCurrent() ? 'source-conflict' : 'index-pending';
-		group.sources.push({ file, path, destination, before, after, move });
+		const source = { file, path, destination, before, after, move };
+		group.sources.push(source);
+		pending?.set(file, source);
 		identity.push(path, destination, before, after);
 	}
 	if (!ports.readState.ready()) return ports.readState.indexCurrent() ? null : 'index-pending';
 	const moveFiles = moves.size ? requests.map(request => request.file) : undefined;
 	return { identity, moveFiles, apply: async (permitted, pauseGroup) => {
-		const state = ports.readState.watch();
+		const state = ports.readState.watch(moves, async (file, before, after, moved) => {
+			// A later source in the batch can itself contain a backlink. Preserve that edit when rendering its fields.
+			const source = pending?.get(file);
+			if (source) {
+				if (source.before !== before || !ports.buffersMatch(file.path, after)) return false;
+				const path = source.move?.source ?? source.path;
+				const rendered = render(path, after, files.get(path)!);
+				if (rendered === null) return false;
+				source.before = after;
+				source.after = rendered;
+				if (source.move) source.move = { ...source.move, mtime: file.stat.mtime, size: file.stat.size };
+			}
+			const acknowledge = await ports.observeSource?.(new Set(), file, file.path, after, { linkedFrom: moved });
+			acknowledge?.();
+			return true;
+		});
 		const current = () => permitted() && state.current() && ports.repeatStore.getRevision() === seriesRevision;
 		let applied = 0, uncertain = 0;
 		const result: AutomationMoveResult = { moved: 0, failures: [] };
@@ -440,13 +465,13 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 					break;
 				}
 				if (blocked) {
-					for (const source of group.sources) if (source.move && source.path === source.destination) reportFields(source);
+					if (!paused) for (const source of group.sources) if (source.move && source.path === source.destination) reportFields(source);
 					if (uncertain || !current()) break;
 					state.settled();
 					continue;
 				}
 				const moveOnly = !group.pins.size && !group.series.length && group.sources.every(source => source.move && source.before === source.after);
-				const outcome = moveOnly ? 'committed' : await commitGroup(group, ports, state, current, () => { seriesRevision++; });
+				const outcome = moveOnly ? 'committed' : await commitGroup(group, ports, state, allowed, () => { seriesRevision++; });
 				for (const source of group.sources) {
 					affected.add(source.path);
 					affected.add(source.destination);
@@ -457,6 +482,10 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 				}
 				if (outcome !== 'committed') {
 					if (outcome === 'outcome-unknown') uncertain = group.ids.size;
+					else if (paused && current()) {
+						state.settled();
+						continue;
+					}
 					if (!plan.fileMoves?.length) break;
 					for (const source of group.sources) reportFields(source);
 					if (uncertain || outcome === 'cancelled' || !current()) break;
@@ -464,6 +493,7 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 					continue;
 				}
 				for (const source of group.sources) {
+					pending?.delete(source.file);
 					if (source.path === source.destination && source.before !== source.after) committed.set(source.file, source.after);
 				}
 				applied += group.ids.size;

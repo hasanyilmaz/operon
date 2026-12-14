@@ -20,6 +20,8 @@ export interface WaitingMove {
 	file: TFile;
 	rules: Map<string, AutomationRule>;
 	request?: ExplicitAutomationRequest;
+	/** Other targets in the same indivisible field transaction, never independent files. */
+	related?: WaitingMove[];
 }
 
 interface MoveContext {
@@ -33,6 +35,7 @@ interface MoveContext {
 /** One active tracker per user. Never persist a queued write or a past approval. */
 export class AutomationFileMoves {
 	private readonly decisions = new Map<string, string>();
+	private readonly pendingReasons = new Map<string, string>();
 	private readonly wholeFiles = new WeakMap<TFile, { from: string; to: string; ids: Set<string> }>();
 	private readonly waiting = new Map<string | undefined, WaitingMove>();
 	private closed = false;
@@ -41,14 +44,19 @@ export class AutomationFileMoves {
 
 	get isClosed(): boolean { return this.closed; }
 
-	claim(task: IndexedTask): void {
-		this.decisions.set(task.operonId, routingReason(task, this.context.settings()));
+	claim(task: IndexedTask, companion = false): void {
+		const id = task.operonId, reason = routingReason(task, this.context.settings());
+		const previous = this.decisions.get(id);
+		// During refresh a path-only delta may still carry the pre-write status.
+		if (companion && previous && previous !== reason) this.pendingReasons.set(id, previous);
+		this.decisions.set(id, reason);
 	}
 
 	owns(task: IndexedTask): boolean {
 		const previous = this.decisions.get(task.operonId);
 		if (previous === undefined) return false;
-		if (previous === routingReason(task, this.context.settings())) return true;
+		const reason = routingReason(task, this.context.settings());
+		if (previous === reason || this.pendingReasons.get(task.operonId) === reason) return true;
 		// Indexed notifications can finish out of order. An old delta cannot revoke a newer decision.
 		const current = this.context.task(task.operonId);
 		if (current && current !== task && previous === routingReason(current, this.context.settings())) return true;
@@ -58,7 +66,8 @@ export class AutomationFileMoves {
 
 	remove(id: string): void {
 		this.decisions.delete(id);
-		for (const [key, move] of this.waiting) if (move.taskId === id) this.waiting.delete(key);
+		this.pendingReasons.delete(id);
+		for (const [key, move] of this.waiting) if (move.taskId === id || move.related?.some(peer => peer.taskId === id)) this.waiting.delete(key);
 	}
 
 	/** FileManager maintains links for whole-file renames. Only skip the actual inline deltas once. */
@@ -79,7 +88,7 @@ export class AutomationFileMoves {
 	}
 
 	renamed(file: TFile, from: string): void {
-		for (const [key, move] of this.waiting) if (move.file === file) this.waiting.delete(key);
+		for (const [key, move] of this.waiting) if (move.file === file || move.related?.some(peer => peer.file === file)) this.waiting.delete(key);
 		const move = this.wholeFiles.get(file);
 		if (move && (move.from !== from || move.to !== file.path)) this.wholeFiles.delete(file);
 	}
@@ -90,51 +99,62 @@ export class AutomationFileMoves {
 	}
 
 	current(move: WaitingMove): boolean {
-		return !this.closed && move.file.path === move.source && this.context.file(move.source) === move.file
-			&& this.context.task(move.taskId)?.primary.filePath === move.source;
+		const sameFile = (entry: WaitingMove) => entry.file.path === entry.source && this.context.file(entry.source) === entry.file
+			&& this.context.task(entry.taskId)?.primary.filePath === entry.source;
+		return !this.closed && sameFile(move) && (!move.related || move.related.every(sameFile));
 	}
 
 	/** Repeated reads share only the source identity. Arm the wait on the final accepted read. */
 	observe(request: ExplicitAutomationRequest | undefined, held: Map<string, WaitingMove>) {
 		const path = this.activePath();
-		const rules = new Map<string, Map<string, AutomationRule>>();
+		const matches = new Map<string, WaitingMove>();
 		const paused = new Set<string>();
-		const pause = (id: string, source: string) => {
-			const file = this.context.file(source);
-			if (!file) return;
-			held.set(id, { taskId: id, source, file, request, rules: rules.get(id)! });
-			paused.add(id);
+		// FileManager may have completed the rename before the index sees the new path.
+		const atCurrentPath = (match: WaitingMove) => ({ ...match, source: match.file.path });
+		const pause = (match: WaitingMove, group?: ReadonlySet<string>) => {
+			const move = atCurrentPath(match);
+			if (group && group.size > 1) for (const id of group) {
+				const peer = matches.get(id);
+				if (peer && peer !== match) (move.related ??= []).push(atCurrentPath(peer));
+			}
+			held.set(match.taskId, move);
+			paused.add(match.taskId);
 		};
 		return {
 			matched: (task: IndexedTask, rule: AutomationRule) => {
 				const id = task.operonId;
 				const prior = held.get(id);
 				if (prior && !this.current(prior)) return false;
-				let matched = rules.get(id);
-				if (!matched) {
+				let match = matches.get(id);
+				if (!match) {
 					this.claim(task);
-					matched = new Map();
-					rules.set(id, matched);
+					const source = task.primary.filePath;
+					const file = this.context.file(source);
+					if (!file) return true; // Let the planner report the missing source.
+					match = { taskId: id, source, file, request, rules: new Map() };
+					matches.set(id, match);
 				}
-				matched.set(rule.id, rule);
-				if (task.primary.filePath !== path) return true;
-				pause(id, path);
+				match.rules.set(rule.id, rule);
+				if (match.source !== path) return true;
+				pause(match);
 				return false;
 			},
 			current: () => path === this.activePath() && !this.closed,
-			// A timer can start after another independent file has already committed.
+			// Check both sides of a confirmed move, including a timer on an inline child.
 			pauseGroup: (ids: ReadonlySet<string>) => {
 				const active = this.activePath();
 				if (!active) return false;
 				for (const id of ids) {
-					if (rules.has(id) && this.context.task(id)?.primary.filePath === active) {
-						pause(id, active);
+					const match = matches.get(id);
+					if (match && (match.source === active || match.file.path === active)) {
+						pause(match, ids);
 						return true;
 					}
 				}
 				return false;
 			},
 			finish: () => {
+				this.pendingReasons.clear();
 				if (!paused.size) return;
 				const active = this.activePath();
 				for (const id of paused) {
@@ -170,5 +190,6 @@ export class AutomationFileMoves {
 		this.closed = true;
 		this.waiting.clear();
 		this.decisions.clear();
+		this.pendingReasons.clear();
 	}
 }

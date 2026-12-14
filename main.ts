@@ -68,7 +68,7 @@ import { fileTaskMoveMatches, planAutomationChanges, type AutomationPlanSnapshot
 import { isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from './src/core/automation-rules';
 import { AutomationRuleMembership } from './src/systems/automation-rule-membership';
 import { AutomationFileMoves, type WaitingMove } from './src/systems/automation-file-moves';
-import { AutoAutomationEvents, automationTaskImage } from './src/systems/auto-automation-events';
+import { AutoAutomationEvents, automationTaskImage, createAutomationSourceObserver } from './src/systems/auto-automation-events';
 import { deactivateAutomationRules, isSavedAutomationRequest, AutomationRunner, type AutoRunBatch, type ExplicitAutomationRequest } from './src/systems/manual-automation-run';
 import { captureAutomationReadState } from './src/systems/automation-read-state';
 import { prepareAutomationWork } from './src/systems/automation-task-writes';
@@ -23732,8 +23732,11 @@ export default class OperonPlugin extends Plugin {
 			generation: () => this.indexer.getGeneration(), verified: () => this.indexer.getLiveReadAuthoritySnapshot().state === 'verified',
 		});
 		const events = this.autoAutomationEvents = new AutoAutomationEvents({
-			moveMatches: (rule, ids, day) => fileTaskMoveMatches(
-				this.automationPlanSnapshot([rule], { asOf: day }, ids), rule, ids),
+			moveMatches: (rule, ids, day, restore) => {
+				const snapshot = this.automationPlanSnapshot([rule], { asOf: day }, ids);
+				if (restore) snapshot.tasks = snapshot.tasks.concat(restore);
+				return fileTaskMoveMatches(snapshot, rule, ids);
+			},
 			taskIds: () => this.indexer.getAllTasks().map(task => task.operonId),
 			image: id => {
 				const task = this.indexer.getTask(id);
@@ -23829,7 +23832,7 @@ export default class OperonPlugin extends Plugin {
 							this.settings.keepInlineTasksWithParent, this.settings.pinnedDockAutoUnpinFinished, this.settings.fileTaskDisplayTitleEnabled,
 							this.settings.fileTaskDisplayTitleChangeMode, guardTimer && this.timeTracker.getActiveOperonId(),
 							getNativePropertyIndex(this.app).getTypes(), this.settings.excludedFolders, this.settings.fileTaskTemplateFolder,
-						])),
+						]), this.autoAutomationEvents?.watching),
 						native: base ? projectIndexedNativeProperties(this.app, base, tasks, this.settings) : undefined,
 						getTask: taskId => this.indexer.getTask(taskId), indexed: file => this.indexer.isIndexedSourceCurrent(file),
 						validPath: (path, absent, moving) => moving && Platform.isMobile
@@ -23840,23 +23843,7 @@ export default class OperonPlugin extends Plugin {
 						sync: (path, before, after) => this.syncTaskEditorDeleteOpenViews(path, before, after), permit: () => permit,
 						observePin: (taskId, pinned, stamp) => this.autoAutomationEvents?.ownPin(taskId, pinned, stamp),
 						moving: (file, to) => this.automationFileMoves.moving(file, to, this.indexer.getTaskIdsInFileSnapshot(file.path)),
-						observeSource: async (ids, file, path, content, moved) => {
-							const events = this.autoAutomationEvents;
-							if (!events?.watching && (!moveIds.size || moved)) return () => {};
-							const since = events?.watching ? events.beginSource() : undefined;
-							const projected = await this.indexer.projectAutomationSource(file, content);
-							const members = [...projected.tasks].filter(task => moved || ids.has(task.operonId));
-							const expected = since === undefined ? [] : members.map(task =>
-								[task.operonId, automationTaskImage(task, projected.native, path)] as const);
-							projected.native.dispose();
-							return () => {
-								// A companion status change belongs to this move, not to a new Router event.
-								for (const task of members) if (!moved && moveIds.has(task.operonId)) {
-									this.automationFileMoves.claim(task);
-								}
-								if (since !== undefined) for (const [taskId, image] of expected) events?.ownSource(taskId, image, since);
-							};
-						},
+						observeSource: createAutomationSourceObserver(this.indexer, this.autoAutomationEvents, this.automationFileMoves, moveIds),
 						refresh: async (paths, renamedFrom, committed) => {
 							const onCommittedScan = typeof request === 'function' && committed.size
 								? (file: TFile, scan: FileScanResult) => {

@@ -157,7 +157,8 @@ export class AutomationRunner {
 		const draft = typeof selection === 'object' && !isSavedAutomationRequest(selection) ? selection : undefined;
 		const resumed = ports.resume;
 		const held = batch ? (batch.held ??= new Map<string, WaitingMove>()) : new Map<string, WaitingMove>();
-		const triggers = batch?.rules ?? (resumed ? new Map([...resumed.rules.keys()].map(id => [id, new Set([resumed.taskId])])) : undefined);
+		const resumedIds = resumed && new Set([resumed.taskId, ...resumed.related?.map(peer => peer.taskId) ?? []]);
+		const triggers = batch?.rules ?? (resumed && resumedIds ? new Map([...resumed.rules.keys()].map(id => [id, resumedIds])) : undefined);
 		let asOf = ports.now();
 		const actionReferenceDay = asOf.slice(0, 10);
 		const seriesIds = new Map<string, string>(); // Stable across approval and the locked recheck.

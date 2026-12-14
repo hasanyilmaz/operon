@@ -1,7 +1,9 @@
 import { clearWindowTimeout, setWindowTimeout, type WindowTimeoutHandle } from '../core/dom-compat';
 import { automationFilterNeedsGraph, filterUsesLocalDay } from '../core/filter-evaluator';
 import { sameWaitingRule, type AutoRunBatch } from './manual-automation-run';
-import type { WaitingMove } from './automation-file-moves';
+import type { TFile } from 'obsidian';
+import type { OperonIndexer } from '../indexer/indexer';
+import type { AutomationFileMoves, WaitingMove } from './automation-file-moves';
 import { hasFileTaskMove, type AutomationRule } from '../core/automation-rules';
 import type { NativePropertyIndex } from '../indexer/native-property-index';
 import type { IndexedTask } from '../types/fields';
@@ -32,7 +34,39 @@ function sameImage(a: TaskImage, b: TaskImage): boolean {
 		&& (a.dates === undefined || b.dates === undefined || a.dates === b.dates);
 }
 
-interface Change { resume?: WaitingMove; silent?: boolean; removed?: boolean; source?: { before?: TaskImage; sequence: number }; pin?: boolean }
+/** The move and its companion edits share one observation window, scoped to this work plan. */
+export function createAutomationSourceObserver(index: OperonIndexer, events: AutoAutomationEvents | undefined,
+	moves: AutomationFileMoves, moveIds: ReadonlySet<string>) {
+	const starts = new WeakMap<TFile, number>();
+	return async (ids: ReadonlySet<string>, file: TFile, path: string, content: string, phase?: 'move' | 'exit' | 'fields' | { linkedFrom: TFile }) => {
+		const claim = (!phase || phase === 'fields') && moveIds.size > 0;
+		if (!events?.watching && !claim) return () => {};
+		const linked = typeof phase === 'object' ? starts.get(phase.linkedFrom) : undefined;
+		const since = events?.watching ? starts.get(file) ?? linked ?? events.beginSource() : undefined;
+		if (phase === 'exit') {
+			const retiring = index.getTaskIdsInFileSnapshot(file.path).map(id => index.getTask(id));
+			return () => {
+				if (since === undefined) return;
+				starts.set(file, since);
+				for (const task of retiring) if (task) events?.ownExit(task, since);
+			};
+		}
+		const projected = await index.projectAutomationSource(file, content);
+		try {
+			const members = [...projected.tasks].filter(task => phase || ids.has(task.operonId));
+			const expected = since === undefined ? [] : members.map(task =>
+				[task.operonId, automationTaskImage(task, projected.native, path)] as const);
+			return () => {
+				if (claim) for (const task of members) if (moveIds.has(task.operonId)) moves.claim(task, true);
+				if (since === undefined) return;
+				if (phase) starts.set(file, since);
+				for (const [id, image] of expected) events?.ownSource(id, image, since);
+			};
+		} finally { projected.native.dispose(); }
+	};
+}
+
+interface Change { resume?: WaitingMove; silent?: boolean; removed?: number; source?: { before?: TaskImage; sequence: number }; pin?: boolean }
 interface Pin { pinned: boolean; updatedAt: string }
 interface MoveMembership {
 	rule: AutomationRule;
@@ -42,7 +76,7 @@ interface MoveMembership {
 }
 
 interface EventPorts {
-	moveMatches(rule: AutomationRule, ids: ReadonlySet<string> | undefined, day: string): ReadonlyMap<string, boolean | undefined>;
+	moveMatches(rule: AutomationRule, ids: ReadonlySet<string> | undefined, day: string, restore?: IndexedTask[]): ReadonlyMap<string, boolean | undefined>;
 	taskIds(): Iterable<string>;
 	image(id: string): TaskImage | undefined;
 	pins(): string[];
@@ -71,7 +105,7 @@ export class AutoAutomationEvents {
 	private readonly pendingFullScope = new Set<string>();
 	private observedDay?: string;
 	private deferred: AutoRunBatch = { rules: new Map(), confirmAgain: false };
-	private readonly ownSources = new Map<string, { image: TaskImage; since: number }>();
+	private readonly ownSources = new Map<string, { image: TaskImage; since: number } | { exit: IndexedTask; since: number }>();
 	private readonly ownPins = new Map<string, Pin>();
 	private readonly activating = new Map<string, Set<string>>();
 	private sequence = 0;
@@ -168,11 +202,11 @@ export class AutoAutomationEvents {
 
 	/** Rejoin the normal Auto batch, including any open approval, without widening the scope. */
 	resumeMove(move: WaitingMove): void {
-		for (const id of move.rules.keys()) {
+		for (const entry of [move, ...move.related ?? []]) for (const id of entry.rules.keys()) {
 			const rule = this.moves.get(id)?.rule;
-			if (!rule || !sameWaitingRule(move, rule)) continue;
+			if (!rule || !sameWaitingRule(entry, rule)) continue;
 			const changes = this.pending.get(id) ?? new Map<string, Change>();
-			changes.set(move.taskId, { ...changes.get(move.taskId), resume: move });
+			changes.set(entry.taskId, { ...changes.get(entry.taskId), resume: entry });
 			this.pending.set(id, changes);
 		}
 		this.schedule();
@@ -245,6 +279,9 @@ export class AutoAutomationEvents {
 	ownSource(id: string, image: TaskImage, since: number): void {
 		if (this.watching) this.ownSources.set(id, { image, since });
 	}
+	ownExit(exit: IndexedTask, since: number): void {
+		if (this.moves.size) this.ownSources.set(exit.operonId, { exit, since });
+	}
 	ownPin(id: string, pinned: boolean, updatedAt: string): void {
 		if (this.watching) this.ownPins.set(id, { pinned, updatedAt });
 	}
@@ -266,10 +303,11 @@ export class AutoAutomationEvents {
 			const before = this.known.get(id), next = this.ports.image(id);
 			if (!next) {
 				this.known.delete(id);
-				this.ownSources.delete(id); this.ownPins.delete(id);
+				this.ownPins.delete(id);
 				for (const changes of this.pending.values()) changes.delete(id);
 				// A batch can remove and re-add the same ID before it settles.
-				if (!baseline && before && this.moves.size) this.record(id, change => { change.removed = true; }, false, true);
+				if (!baseline && before && this.moves.size) this.record(id, change => { change.removed = sequence; }, false, true);
+				else this.ownSources.delete(id);
 				continue;
 			}
 			const after = { ...next, native: next.native ?? before?.native, dates: next.dates ?? before?.dates };
@@ -357,23 +395,34 @@ export class AutoAutomationEvents {
 		const dayChanged = this.dayRules.has(state.rule.id) && state.day !== day;
 		const ids = new Set(changes.keys());
 		let removed = false;
+		let exits: IndexedTask[] | undefined;
 		for (const [id, change] of changes) if (change.removed && !this.known.has(id)) {
 			state.matched.delete(id);
-			removed = true;
+			const own = this.ownSources.get(id);
+			if (own && 'exit' in own && change.removed > own.since) (exits ??= []).push(own.exit);
+			else removed = true;
 		}
 		// A blocker or ancestor can change another task's match. Only these filters
 		// need the full in-memory graph. Ordinary rules use the changed IDs alone.
 		const related = state.graph && (triggers.size > 0 || removed);
 		const entries = new Set<string>();
+		let independent: ReadonlyMap<string, boolean | undefined> | undefined;
 		const matches = this.ports.moveMatches(state.rule, dayChanged || state.graph ? undefined : ids, day);
 		for (const [id, match] of matches) {
 			if (match === undefined) continue; // An unsettled property cannot prove an exit.
 			if (!match) state.matched.delete(id);
 			else {
 				// Own writes refresh membership without triggering the rule again.
-				const eligible = triggers.has(id) || (dayChanged && !changes.get(id)?.silent) || (related && !ids.has(id));
 				const resume = changes.get(id)?.resume;
-				if ((resume && this.ports.currentPath(id) === resume.source) || (eligible && !state.matched.has(id))) entries.add(id);
+				if (resume && this.ports.currentPath(id) === resume.source) entries.add(id);
+				else if (!state.matched.has(id)) {
+					if (triggers.has(id) || (dayChanged && !changes.get(id)?.silent)) entries.add(id);
+					else if (related && !ids.has(id)) {
+						// An unrelated edit in this batch must not turn our excluded move into a graph trigger.
+						if (exits) independent ??= this.ports.moveMatches(state.rule, undefined, day, exits);
+						if (!independent || independent.get(id)) entries.add(id);
+					}
+				}
 				state.matched.add(id);
 			}
 		}
@@ -387,12 +436,15 @@ export class AutoAutomationEvents {
 			let triggers = new Set<string>();
 			for (const [id, change] of changes) {
 				const image = this.known.get(id);
-				if (!image) continue;
+				if (!image) {
+					if (change.removed) observedSources.add(id);
+					continue;
+				}
 				if (change.resume) (batch.held ??= new Map()).set(id, change.resume);
 				if (change.source) {
 					observedSources.add(id);
 					const own = this.ownSources.get(id);
-					const echo = own && change.source.sequence > own.since && sameImage(own.image, image);
+					const echo = own && 'image' in own && change.source.sequence > own.since && sameImage(own.image, image);
 					if (echo) change.silent = true;
 					else if (!change.source.before || !sameImage(change.source.before, image)) triggers.add(id);
 				}
