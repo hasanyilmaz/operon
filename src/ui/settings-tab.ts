@@ -21,6 +21,7 @@ import { renderTaskEditorSectionsSettings } from './settings/task-editor-section
 import { editorSectionLabel } from './editor-sections-layout';
 import type { InterfaceIconRowSelection } from './settings/interface-editor-ui';
 import { AUTOMATION_CONFIRMATIONS, DEFAULT_MOVE_CONFIRMATION, MOVE_CONFIRMATIONS, isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from '../core/automation-rules';
+import type { MovePlanOptions } from '../core/automation-change-plan';
 import { savedAutomationRunError, type AutomationEditorSource } from './automation-rule-modal';
 import { projectIndexedNativeProperties } from './table/table-native-property';
 import { automationConfirmationOptions, automationOptionKey, mountAutomationRules, openAutomationEditor } from './settings/automation-rules';
@@ -938,6 +939,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 	private readonly onAutomationSaved?: AutomationEditorSource['runSaved'];
 	private readonly runAutomationDraft?: AutomationEditorSource['runDraft'];
 	private readonly planAutomationRule: AutomationEditorSource['plan'];
+	private readonly automationMoveProtection?: AutomationEditorSource['moveProtection'];
 	private onSettingsChanged: (change?: 'property-icons') => void;
 	private onDockRefreshLayout: () => void;
 	private hasPendingSettingsChange = false;
@@ -1000,7 +1002,15 @@ export class OperonSettingsTab extends PluginSettingTab {
 
 	constructor(
 		app: App,
-		plugin: Plugin & { runAutomationDraft?(draft: AutomationRule): Promise<void>; requestSavedAutomationRun?(rule: AutomationRule): void; planAutomationRules?(rules: readonly AutomationRule[], confirmation: AutomationConfirmation, options: { includePreviewTaskIds: boolean }): ReturnType<AutomationEditorSource['plan']> },
+		plugin: Plugin & {
+			runAutomationDraft?(draft: AutomationRule): Promise<void>;
+			requestSavedAutomationRun?(rule: AutomationRule): void;
+			automationMoveProtection?(preview: boolean): Promise<NonNullable<MovePlanOptions['protectedFile']>>;
+			planAutomationRules?(rules: readonly AutomationRule[], confirmation: AutomationConfirmation, options: {
+				includePreviewTaskIds: boolean;
+				moveOptions?: MovePlanOptions;
+			}): ReturnType<AutomationEditorSource['plan']>;
+		},
 		settings: OperonSettings,
 		storage: OperonStorage,
 		onSettingsChanged: (change?: 'property-icons') => void,
@@ -1053,9 +1063,10 @@ export class OperonSettingsTab extends PluginSettingTab {
 		this.pluginVersion = plugin.manifest.version;
 		if (plugin.requestSavedAutomationRun) this.onAutomationSaved = rule => plugin.requestSavedAutomationRun!(rule);
 		if (plugin.runAutomationDraft) this.runAutomationDraft = draft => plugin.runAutomationDraft!(draft);
-		this.planAutomationRule = rule => {
+		if (plugin.automationMoveProtection) this.automationMoveProtection = () => plugin.automationMoveProtection!(true);
+		this.planAutomationRule = (rule, moveOptions) => {
 			const current = storage.getSettings().automationRules;
-			return plugin.planAutomationRules?.([rule], isAutomationRulesSettings(current) ? current.confirmation : 'always', { includePreviewTaskIds: true });
+			return plugin.planAutomationRules?.([rule], isAutomationRulesSettings(current) ? current.confirmation : 'always', { includePreviewTaskIds: true, moveOptions });
 		};
 		this.onSettingsChanged = onSettingsChanged;
 		this.onDockRefreshLayout = onDockRefreshLayout ?? (() => { });
@@ -4646,8 +4657,9 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 					this.automationEditorSourceListeners.delete(update);
 				};
 			},
-			plan: rule => {
-				const plan = this.planAutomationRule(rule);
+			moveProtection: this.automationMoveProtection,
+			plan: (rule, moveOptions) => {
+				const plan = this.planAutomationRule(rule, moveOptions);
 				if (plan?.issues.some(issue => issue.reason === 'index-unavailable')) refreshAfterSettlement();
 				return plan;
 			},

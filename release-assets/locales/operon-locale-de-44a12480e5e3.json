@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "Vor dem Verschieben von Dateien fragen",
       "automationMoveConfirmationDesc": "Nachfragen, wenn mehr Dateien als angegeben verschoben werden. Übersprungene Dateien zählen nicht mit.",
       "automationMoveCount": "Zu verschiebende Dateien",
+      "automationMoveEmpty": "Wähle einen Ordner oder speichere die Regel als inaktiv.",
       "automationMoveFailure": "Verschieben fehlgeschlagen",
       "automationMoveFolderUnavailable": "Der Zielordner ist nicht verfügbar.",
+      "automationMoveInlineOnly": "Diese Regel gilt nur für Inline-Aufgaben. Zum Verschieben ist eine Dateiaufgabe erforderlich. Keine Aktion wird ausgeführt.",
       "automationMoveSkipped": "Übersprungene Dateien",
+      "automationMoveTo": "Datei verschieben nach",
       "automationMoveUnknown": "Ergebnis prüfen",
       "automationMovedCount": "Verschobene Dateien",
       "automationName": "Name der Automatisierung",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "c9ac2d96b5592c4ada9d076ee362a28b2d69e17adbabf60a9b32fe2ff8d7d851"
+  "sourceVersion": "02870d34fa24c1be1498aecb46290e9672de3e31c364c4316fdeef5ff027d5bf"
 }

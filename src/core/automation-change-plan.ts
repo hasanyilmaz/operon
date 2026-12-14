@@ -589,7 +589,7 @@ function checkFileMoves(ctx: PlanContext, changes: AutomationFieldChange[], excl
 		const source = ctx.tasks.get(id)!.primary.filePath;
 		const renamed = names.get(id);
 		const name = renamed === undefined ? source.slice(source.lastIndexOf('/') + 1) : renamed + '.md';
-		const destination = folder + '/' + name;
+		const destination = folder ? folder + '/' + name : name;
 		const move: AutomationFileMove = { ...origin, source, destination, status: 'stale' };
 		results.set(id, move);
 		const file = vault?.getAbstractFileByPath(source);
@@ -797,9 +797,11 @@ export function planAutomationChanges(
 	if (!snapshot.ready || tasks.size !== snapshot.tasks.length) issues.push({ reason: 'index-unavailable' });
 	for (const rule of rules) {
 		const move = rule.actions.find(action => action.operation === 'move');
-		if (move && (!isFileTaskMove(move) || rule.actions.filter(action => action.operation === 'move').length > 1)) {
+		const invalidMove = move && (!isFileTaskMove(move) || rule.actions.filter(action => action.operation === 'move').length > 1);
+		if (invalidMove) {
 			issues.push({ reason: 'invalid-value', field: 'fileTask', ruleId: rule.id });
-			continue;
+			// A draft can still preview Scope and Triggers, never its companion actions.
+			if (!snapshot.includePreviewTaskIds) continue;
 		}
 		const scope = matcher(rule.scope);
 		const trigger = triggerTasks?.get(rule.id);
@@ -833,7 +835,7 @@ export function planAutomationChanges(
 			if (targeted !== 'true') continue;
 			count.target++;
 			count.matches?.target.push(task.operonId);
-			if (move && moveOptions?.admitMove?.(task, rule) === false) continue;
+			if (invalidMove || (move && moveOptions?.admitMove?.(task, rule) === false)) continue;
 			// Rule order selects only the move. Other actions still share the normal conflict resolver.
 			if (move && !ctx.moves.has(id)) {
 				ctx.moves.set(id, { taskId: id, ruleId: rule.id, actionId: move.id, folder: move.value });

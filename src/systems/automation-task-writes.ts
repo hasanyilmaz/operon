@@ -197,8 +197,8 @@ async function moveSource(source: Source, move: PlannedVaultFileMove, ids: Set<s
 		const finish = ports.moving?.(file, destination);
 		const result = await applyVaultFileMove(ports.app, move, () => current() && ports.buffersMatch(path, before)).finally(finish);
 		if (result.status === 'failed') {
-			const folder = destination.slice(0, destination.lastIndexOf('/'));
-			if (!(ports.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) return 'folder';
+			const folder = destination.substring(0, destination.lastIndexOf('/'));
+			if (folder && !(ports.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) return 'folder';
 		}
 		if (result.status === 'moved') {
 			source.path = destination;

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "Demander avant de déplacer des fichiers",
       "automationMoveConfirmationDesc": "Demander confirmation si le nombre de fichiers distincts à déplacer dépasse cette limite. Les fichiers ignorés ne comptent pas.",
       "automationMoveCount": "Fichiers à déplacer",
+      "automationMoveEmpty": "Choisissez un dossier ou enregistrez la règle comme inactive.",
       "automationMoveFailure": "Échec du déplacement",
       "automationMoveFolderUnavailable": "Le dossier de destination est indisponible.",
+      "automationMoveInlineOnly": "Cette règle ne correspond qu’aux tâches en ligne. Le déplacement exige une tâche de fichier. Aucune action ne sera exécutée.",
       "automationMoveSkipped": "Fichiers ignorés",
+      "automationMoveTo": "Déplacer le fichier vers",
       "automationMoveUnknown": "Vérifiez le résultat",
       "automationMovedCount": "Fichiers déplacés",
       "automationName": "Nom de l’automatisation",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "43d740c7c20e6eabcb9d743129d14b95e5ed771b62317e130b010ab5a3dd1d64"
+  "sourceVersion": "acf9b3cc2aa71214614a16bbae584746b6b5957d78e3cf4324074cc58dbea24d"
 }

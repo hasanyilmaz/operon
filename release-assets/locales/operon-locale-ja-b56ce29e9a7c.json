@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "ファイルを移動する前に確認",
       "automationMoveConfirmationDesc": "移動するファイル数が上限を超える場合に確認します。重複やスキップするファイルは数えません。",
       "automationMoveCount": "移動するファイル",
+      "automationMoveEmpty": "フォルダを選択するか、ルールを無効にして保存してください。",
       "automationMoveFailure": "移動に失敗しました",
       "automationMoveFolderUnavailable": "移動先のフォルダを利用できません。",
+      "automationMoveInlineOnly": "このルールはインラインタスクのみに一致します。移動にはファイルタスクが必要なため、どのアクションも実行されません。",
       "automationMoveSkipped": "スキップしたファイル",
+      "automationMoveTo": "ファイルの移動先",
       "automationMoveUnknown": "結果を確認してください",
       "automationMovedCount": "移動したファイル",
       "automationName": "自動化の名前",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "d692d31dbe5002dff29e20993a71b6fc14e7b03825ede9321ef74cf209ba09a8"
+  "sourceVersion": "99dd2e8ad865d192496c7d6909db0799ce04613e17caa17898c5e328eec91be0"
 }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "移動檔案前詢問",
       "automationMoveConfirmationDesc": "要移動的檔案數超過此限制時要求確認。重複或略過的檔案不列入計算。",
       "automationMoveCount": "待移動的檔案",
+      "automationMoveEmpty": "請選擇資料夾或將規則儲存為未啟用狀態。",
       "automationMoveFailure": "移動失敗",
       "automationMoveFolderUnavailable": "目標資料夾無法使用。",
+      "automationMoveInlineOnly": "此規則僅符合行內任務。移動檔案需要檔案任務，因此不會執行任何動作。",
       "automationMoveSkipped": "已略過的檔案",
+      "automationMoveTo": "將檔案移動到",
       "automationMoveUnknown": "請檢查結果",
       "automationMovedCount": "已移動的檔案",
       "automationName": "自動化名稱",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "de9b891ea60cb42f8f6da86e61d206246d396db77c54f6950e2ce1a2dac7e905"
+  "sourceVersion": "feed53957ca21c9fe1d1924fab114970798ce078ee1903ed9a989386db52fc66"
 }

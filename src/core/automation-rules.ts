@@ -14,19 +14,22 @@ export interface AutomationAction {
 	field: string;
 	operation: 'add' | 'remove' | 'move';
 	value: string | string[];
-	valueEncoding?: 'vault-v1' | 'relative-day-v1';
+	valueEncoding?: 'vault-v1' | 'relative-day-v1' | 'vault-root-v1';
 }
 
 export interface FileTaskMoveAction extends AutomationAction {
 	field: 'fileTask';
 	operation: 'move';
 	value: string;
-	valueEncoding?: never;
+	valueEncoding?: 'vault-root-v1';
 }
 
-export function isFileTaskMove(action: unknown): action is FileTaskMoveAction {
-	return record(action) && named(action.id) && action.operation === 'move' && action.field === 'fileTask'
-		&& action.valueEncoding === undefined && typeof action.value === 'string' && isSafeVaultRelativePath(action.value);
+/** An empty path denotes the root only when explicitly selected. Drafts never authorize a move. */
+export function isFileTaskMove(action: unknown, allowDraft = false): action is FileTaskMoveAction {
+	if (!record(action) || !named(action.id) || action.operation !== 'move' || action.field !== 'fileTask') return false;
+	if (action.valueEncoding === 'vault-root-v1') return action.value === '';
+	return action.valueEncoding === undefined && typeof action.value === 'string'
+		&& ((allowDraft && action.value === '') || isSafeVaultRelativePath(action.value));
 }
 
 export function hasFileTaskMove(rule: AutomationRule): boolean {
@@ -108,7 +111,7 @@ function validRule(value: unknown): value is AutomationRule {
 	for (const action of value.actions as unknown[]) {
 		if (!record(action) || !named(action.id) || ids.has(action.id) || !named(action.field)) return false;
 		if (action.operation === 'move') {
-			if (hasMove || !isFileTaskMove(action)) return false;
+			if (hasMove || !isFileTaskMove(action, !value.active)) return false;
 			hasMove = true;
 		} else if ((action.valueEncoding !== undefined && ((action.valueEncoding !== 'vault-v1' && action.valueEncoding !== 'relative-day-v1') || typeof action.value !== 'string'))
 			|| (action.operation !== 'add' && action.operation !== 'remove') || (typeof action.value !== 'string' && !strings(action.value))) return false;

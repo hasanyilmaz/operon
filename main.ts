@@ -23803,11 +23803,7 @@ export default class OperonPlugin extends Plugin {
 					return this.planAutomationRules(rules, policy, { asOf, triggers, getFrontmatter, actionReferenceDay, moveOptions });
 				},
 				moveRevision: () => this.indexer.getGeneration() + '/' + this.storage.pinned.getGeneration(),
-				moveProtection: async () => {
-					const configs = await this.resolveHistoricalPeriodicParentConfigs();
-					return task => this.storage.periodicNoteContainers.lookup(task).kind !== 'none'
-						|| classifyPeriodicFileTask(task, configs).kind !== 'none';
-				},
+				moveProtection: () => this.automationMoveProtection(),
 				prepare: (plan, yamlSources, seriesIds, asOf) => {
 					if (typeof request === 'function' && !releaseAutoPersist) {
 						releaseAutoPersist = this.indexer.deferPendingPersistForAuto(isPending => plan.changes.some(change => {
@@ -23928,6 +23924,21 @@ export default class OperonPlugin extends Plugin {
 		} finally {
 			releaseAutoPersist?.();
 		}
+	}
+
+	async automationMoveProtection(preview = false): Promise<NonNullable<MovePlanOptions['protectedFile']>> {
+		const configs = await this.resolveHistoricalPeriodicParentConfigs();
+		// Avoid parsing the same date paths on every edit. Registry state is always live.
+		const paths = preview ? new Map<string, boolean>() : undefined;
+		return task => {
+			if (this.storage.periodicNoteContainers.lookup(task).kind !== 'none') return true;
+			const path = task.primary.filePath;
+			const known = paths?.get(path);
+			if (known !== undefined) return known;
+			const periodic = classifyPeriodicFileTask(task, configs).kind !== 'none';
+			paths?.set(path, periodic);
+			return periodic;
+		};
 	}
 
 	/** Drafts use cached frontmatter. Executions supply the source documents used to prepare writes. */

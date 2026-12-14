@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "Chiedi prima di spostare i file",
       "automationMoveConfirmationDesc": "Chiedi conferma se il numero di file distinti da spostare supera questo limite. I file ignorati non vengono conteggiati.",
       "automationMoveCount": "File da spostare",
+      "automationMoveEmpty": "Scegli una cartella o salva la regola come inattiva.",
       "automationMoveFailure": "Spostamento non riuscito",
       "automationMoveFolderUnavailable": "La cartella di destinazione non è disponibile.",
+      "automationMoveInlineOnly": "Questa regola include solo attività in linea. Per lo spostamento serve un’attività su file. Nessuna azione verrà eseguita.",
       "automationMoveSkipped": "File ignorati",
+      "automationMoveTo": "Sposta file in",
       "automationMoveUnknown": "Controlla il risultato",
       "automationMovedCount": "File spostati",
       "automationName": "Nome automazione",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "7322f3ee8b5c422bbaed1ffdfb37764fd1acec921fb9c89940ddc62aaf16d3f1"
+  "sourceVersion": "093a04c9b632c83085fa050f5f73df5e9d3de262f4eebc3ff27097e3755a8a5a"
 }

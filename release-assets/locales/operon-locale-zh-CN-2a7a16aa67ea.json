@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "移动文件前询问",
       "automationMoveConfirmationDesc": "要移动的文件数超过此限制时请求确认。重复或跳过的文件不计入总数。",
       "automationMoveCount": "待移动的文件",
+      "automationMoveEmpty": "请选择文件夹或将规则保存为未启用状态。",
       "automationMoveFailure": "移动失败",
       "automationMoveFolderUnavailable": "目标文件夹不可用。",
+      "automationMoveInlineOnly": "此规则仅匹配行内任务。移动文件需要文件任务，因此所有操作都不会执行。",
       "automationMoveSkipped": "已跳过的文件",
+      "automationMoveTo": "将文件移动到",
       "automationMoveUnknown": "请检查结果",
       "automationMovedCount": "已移动的文件",
       "automationName": "自动化名称",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "501677eaeed97afdd58cd6cd7389cb2eeff0a3f72438bf93faa9039d01857502"
+  "sourceVersion": "fb8033d5ba502df4ef197b67ff761b1d7768dc722f9ffb4c89c714b5079f6166"
 }

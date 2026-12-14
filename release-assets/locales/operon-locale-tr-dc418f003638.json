@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "Dosya taşımadan önce sor",
       "automationMoveConfirmationDesc": "Taşınacak benzersiz dosya sayısı bu sınırı aşarsa onay iste. Atlanan dosyalar sayılmaz.",
       "automationMoveCount": "Taşınacak dosyalar",
+      "automationMoveEmpty": "Klasör seçin veya kuralı İnaktif olarak kaydedin.",
       "automationMoveFailure": "Taşıma başarısız",
       "automationMoveFolderUnavailable": "Hedef klasör kullanılamıyor.",
+      "automationMoveInlineOnly": "Bu kural yalnızca satır içi görevlerle eşleşiyor. Taşıma için dosya görevi gerektiğinden hiçbir işlem çalışmayacak.",
       "automationMoveSkipped": "Atlanan dosyalar",
+      "automationMoveTo": "Dosyayı taşı",
       "automationMoveUnknown": "Sonucu kontrol edin",
       "automationMovedCount": "Taşınan dosyalar",
       "automationName": "Otomasyon adı",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "d0459ffaf96564892009bcaab644cee4922dd936f03d2b51e75af02ae676a530"
+  "sourceVersion": "1d3c24973eba9d37bb26a498ca2f306f9f16d4ce9e7c60ecedb34fbeb2c01d97"
 }

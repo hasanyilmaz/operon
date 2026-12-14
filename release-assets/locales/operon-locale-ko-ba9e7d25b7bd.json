@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "파일 이동 전 확인",
       "automationMoveConfirmationDesc": "이동할 파일 수가 이 한도를 초과하면 확인을 요청합니다. 중복되거나 건너뛴 파일은 제외합니다.",
       "automationMoveCount": "이동할 파일",
+      "automationMoveEmpty": "폴더를 선택하거나 규칙을 비활성 상태로 저장하세요.",
       "automationMoveFailure": "이동 실패",
       "automationMoveFolderUnavailable": "대상 폴더를 사용할 수 없습니다.",
+      "automationMoveInlineOnly": "이 규칙은 인라인 작업에만 적용됩니다. 이동하려면 파일 작업이 필요하므로 어떤 동작도 실행되지 않습니다.",
       "automationMoveSkipped": "건너뛴 파일",
+      "automationMoveTo": "파일 이동 위치",
       "automationMoveUnknown": "결과를 확인하세요",
       "automationMovedCount": "이동한 파일",
       "automationName": "자동화 이름",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "7a6615f3afc041cf74fc164ecf9d38eded2d74c48872017c13e9ad93928f37cd"
+  "sourceVersion": "06e221ca7fb8c18c9eba6e45e876f622af3c118311d0408b70d8ac2eee9810a1"
 }

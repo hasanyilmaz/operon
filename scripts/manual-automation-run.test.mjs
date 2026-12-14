@@ -41,6 +41,7 @@ await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 	export { captureAutomationReadState } from './src/systems/automation-read-state';
 	export { prepareAutomationWork } from './src/systems/automation-task-writes';
 	export { automationApprovalModal, showAutomationResult } from './src/ui/manual-automation-feedback';
+	export { requestFloatingPanelCloseForRoot } from './src/ui/field-pickers/common';
 	export { expandListAction, validAction } from './src/ui/automation-action-editor';
 	export { collectNativeFieldValueCandidates } from './src/ui/custom-field-surfaces';
 	export { AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule } from './src/ui/automation-rule-modal';
@@ -69,7 +70,7 @@ await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 			contents: "export * from './scripts/test-support/obsidian'; export { parse as parseYaml, stringify as stringifyYaml } from 'yaml';" }));
 	} }] });
 const { Modal, TFile, TFolder, Notice, parseYaml, countNoteScans, withSettingsFixture, createAutomationRule, readAutomationRules, deactivateAutomationRules, AutomationRunner, AutomationRuleMembership, classifyPeriodicFileTask, captureAutomationReadState, prepareAutomationWork, automationApprovalModal, showAutomationResult, AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule, mountAutomationRules, openAutomationEditor, OperonCommandLinks, statusDockDocument, t,
-	exportOperonSettingsBackupJsonV1, preflightOperonSettingsBackupRestoreV1, createOperonSettingsBackupApplyAcknowledgementV1, expandListAction, validAction, collectNativeFieldValueCandidates,
+	exportOperonSettingsBackupJsonV1, preflightOperonSettingsBackupRestoreV1, createOperonSettingsBackupApplyAcknowledgementV1, requestFloatingPanelCloseForRoot, expandListAction, validAction, collectNativeFieldValueCandidates,
 	WriteQueue, RepeatSeriesStore, RecurrenceService, buildProjectedRecurringCalendarItems, TaskWriter, PinnedCache, fileTaskMoveMatches, planAutomationChanges, AggregateCoordinator, DEFAULT_SETTINGS, scanFileWithMappings,
 	AutomationFileMoves, FileTaskArchiver, FileTaskPipelineMover, AutoAutomationEvents, automationTaskImage, NativePropertyIndex, getNativePropertyIndex, projectIndexedNativeProperties, OperonIndexer, filterUsesLocalDay, registerWorkspaceDayRefresh, localToday, AutomationEditorHost } = await import(pathToFileURL(out).href);
 const asOf = '2026-11-20T12:45:00';
@@ -179,7 +180,7 @@ async function fixture(files, opts = {}) {
 		}),
 		available: () => true, now: () => f.now ?? asOf, settings: opts.readRules ?? (() => structuredClone(config)),
 		plan: (saved, policy, clock, triggers, getFrontmatter = t => frontmatter.get(t.operonId), actionReferenceDay, moveOptions, includePreviewTaskIds = false) => planAutomationChanges({ moveVault: vault, actionReferenceDay, includePreviewTaskIds, tasks: [...tasks.values()], settings, asOf: clock, ready: f.planReady?.() ?? f.known,
-			conditionFields: new Map([['taskIcon', 'text'], ['description', 'text'], ['pinned', 'pinned'], ['dateDue', 'date'], ['tags', 'tags'], ['projectSerialScope', 'projectSerialScope'], ['blockedBy','list'], ['status','text']]), pins: new Set(pins.getPinnedIds()), activeTimerId: null,
+			conditionFields: new Map([['__taskDataType', 'text'], ['taskIcon', 'text'], ['description', 'text'], ['pinned', 'pinned'], ['dateDue', 'date'], ['tags', 'tags'], ['projectSerialScope', 'projectSerialScope'], ['blockedBy','list'], ['status','text']]), pins: new Set(pins.getPinnedIds()), activeTimerId: null,
 			unavailableIds: new Set(duplicates.keys()), getDuplicateInstances: idx.getAllDuplicateInstanceSnapshots,
 			getInlineList: (task, name) => propertyIndex.readMappedInlineList(task, name), getFrontmatter, getRepeatSkipDates: () => [], native: f.native,
 			fileRenameState: (_, dest) => records.has(dest) ? 'occupied' : 'available',
@@ -229,7 +230,7 @@ async function fixture(files, opts = {}) {
 		Object.assign(task, scan.yamlTask);
 		frontmatter.set(key, parseYaml((await vault.read(file)).split('---')[1]));
 		indexedStats.set(file.path, { ...file.stat });
-	}, preview: draft => ports.plan([draft], config.confirmation, asOf, undefined, undefined, undefined, { confirmation: config.moveConfirmation }, true), reindexInline: async (key, copyPath) => {
+	}, preview: (draft, options) => ports.plan([draft], config.confirmation, asOf, undefined, undefined, undefined, { confirmation: config.moveConfirmation, ...options }, true), reindexInline: async (key, copyPath) => {
 		const task = copyPath ? duplicates.get(key).find(copy => copy.primary.filePath === copyPath) : tasks.get(key);
 		const file = records.get(task.primary.filePath);
 		const scan = await scanFileWithMappings(app, file, settings.keyMappings);
@@ -2603,6 +2604,264 @@ test('typed YAML list rechecks member types after approval and preserves a concu
 
 const moveAction = (folder = 'Archive') => ({ ...action('fileTask', folder, 'move'), id: 'act_move0001' });
 const fileNote = (n, fields = '') => '---\noperonId: ' + id(n) + '\n' + fields + '---\nBody\n';
+
+const rootMove = () => ({ ...moveAction(''), valueEncoding: 'vault-root-v1' });
+
+test('explicit root, named folder and empty draft stay distinct through save, copy and restore', async () => {
+	const rules = [rootMove(), moveAction('Vault root'), moveAction('New/Folder'), moveAction('')].map((move, i) => ({
+		...createAutomationRule('Target ' + i), active: i !== 3, actions: [move],
+	}));
+	const settings = { ...readAutomationRules(undefined), rules };
+	const malformed = [
+		{ ...rules[3], active: true },
+		{ ...rules[3], actions: [moveAction('../Outside')] },
+		{ ...rules[3], actions: [moveAction(''), rootMove()] },
+		{ ...rules[3], actions: [{ ...rootMove(), value: 'Vault root' }] },
+		{ ...rules[3], actions: [{ ...rootMove(), operation: 'add', field: 'tags' }] },
+	];
+	for (const bad of malformed) assert.throws(() => readAutomationRules({ ...settings, rules: [bad] }), /Unsupported/u);
+
+	await withSettingsFixture({ table: false }, async disk => {
+		const storage = disk.createStorage();
+		await storage.initialize();
+		await storage.saveAutomationRules(undefined, settings);
+		const reopened = disk.createStorage();
+		await reopened.initialize();
+		const read = () => readAutomationRules(reopened.getSettings().automationRules);
+		assert.deepEqual(read(), settings);
+		const { doc } = statusDockDocument();
+		const host = doc.body.createDiv();
+		const dispose = mountAutomationRules({}, host, reopened, {});
+		try {
+			for (const rule of rules) {
+				const label = t('table', 'duplicatePreset') + ' · ' + rule.name;
+				const copy = host.querySelectorAll('.operon-settings-list-card-action')
+					.find(button => button.querySelector(':scope > [data-operon-accessible-label="true"]')?.textContent === label);
+				const copied = new Promise(resolve => {
+					const off = reopened.subscribeAutomationRules(() => { off(); resolve(); });
+				});
+				copy.click();
+				await copied;
+				const saved = read().rules;
+				const duplicate = saved[saved.findIndex(item => item.id === rule.id) + 1];
+				assert.equal(duplicate.active, false);
+				assert.deepEqual(duplicate.actions, rule.actions);
+			}
+		} finally { dispose(); }
+		const expected = read();
+		const backup = exportOperonSettingsBackupJsonV1({
+			settings: reopened.getSettings(), createdAt: '2026-11-20T12:00:00.000Z',
+			source: { pluginVersion: '4.8.0', obsidianVersion: '1.13.0', dataPackageSchemaVersion: 2 },
+		});
+		assert.equal(backup.ok, true);
+		await reopened.saveAutomationRules(reopened.getSettings().automationRules, readAutomationRules(undefined));
+		const { restorePlan } = preflightOperonSettingsBackupRestoreV1({
+			sourceJson: backup.json, targetSnapshot: await reopened.captureCommittedSettingsBackupSnapshot(), selectedGroups: ['automations'],
+		});
+		assert.ok(restorePlan);
+		const applied = await reopened.applySettingsBackupRestorePlanV1({
+			sourceJson: backup.json, restorePlan, acknowledgement: createOperonSettingsBackupApplyAcknowledgementV1(restorePlan),
+			appliedAt: '2026-11-20T13:00:00.000Z', refreshedVaultReferenceChecks: restorePlan.vaultReferenceChecks,
+		});
+		assert.equal(applied.status, 'success');
+		assert.deepEqual(read().rules, expected.rules.map(rule => ({ ...rule, active: false })));
+	});
+});
+
+test('root moves use a single final name, respect occupied paths and report rename failures accurately', async t => {
+	for (const outcome of ['ok', 'occupied', 'failed', 'named']) {
+		const named = outcome === 'named';
+		const files = { 'In/Report.md': fileNote(1) };
+		if (outcome === 'occupied') files['Done.md'] = 'untouched';
+		const f = await fixture(files, { rule: { actions: [
+			action('description', 'Done'), named ? moveAction('Vault root') : rootMove(), action('tags', 'ready'),
+		] } });
+		const mkdir = t.mock.method(f.app.vault, 'createFolder');
+		if (outcome === 'failed') f.app.fileManager.renameFile = async () => { throw Error('rename failed'); };
+		const destination = named ? 'Vault root/Done.md' : 'Done.md';
+		assert.equal(f.preview(f.rule).fileMoves[0].destination, destination);
+		const result = await f.run({ savedRuleId: ruleId });
+		assert.equal(mkdir.mock.callCount(), named ? 1 : 0);
+		if (outcome === 'ok' || named) {
+			assert.deepEqual(f.renames, [['In/Report.md', destination]]);
+			assert.deepEqual(f.writes, [destination]);
+			assert.match(await f.read(destination), /ready/u);
+		} else {
+			assert.deepEqual([f.writes, f.renames], [[], []]);
+			assert.equal(await f.read('In/Report.md'), fileNote(1));
+			if (outcome === 'failed') {
+				const notices = [];
+				Notice.onNotice = message => notices.push(message);
+				try { showAutomationResult(result, false, new Map()); } finally { Notice.onNotice = null; }
+				assert.match(notices[0], /Move failed.*In\/Report.md → Done.md/u);
+				assert.doesNotMatch(notices[0], /folder is unavailable/u);
+			} else assert.equal(await f.read('Done.md'), 'untouched');
+		}
+	}
+});
+
+test('an unfinished move keeps File Task scope in preview and cannot run companion actions via draft or saved commands', async () => {
+	const f = await fixture({ 'In/File.md': fileNote(1), 'Inline.md': inline(id(2)) }, { rule: {
+		active: false, actions: [action('tags', 'ready'), moveAction('')],
+	} });
+	const preview = f.preview(f.rule);
+	assert.deepEqual(preview.rules[0].taskIds, { scope: [id(1)], target: [id(1)], changed: [] });
+	assert.deepEqual(preview.changes, []);
+	assert.deepEqual(await f.run({ savedRuleId: ruleId }), { status: 'invalid-rule', reason: 'action' });
+	await f.run(f.rule);
+	assert.deepEqual([f.renames, f.writes, f.prompts], [[], [], []]);
+	f.rule.actions[1] = rootMove();
+	assert.equal((await f.run({ savedRuleId: ruleId })).applied, 1);
+	assert.deepEqual(f.renames, [['In/File.md', 'File.md']]);
+	assert.deepEqual(f.writes, ['File.md']);
+});
+
+async function moveEditor(t, actions, moveProtection) {
+	const f = await fixture({ 'In/File.md': fileNote(1), 'Inline.md': inline(id(2)) }, { rule: { actions } });
+	const ui = statusDockDocument();
+	const proto = ui.doc.defaultView.HTMLElement.prototype;
+	proto.replaceChildren = proto.empty;
+	proto.insertAdjacentElement = function (_, el) { return this.parentElement.appendChild(el); };
+	proto.select = () => {};
+	const editor = new AutomationRuleModal(f.app, {
+		getSettings: () => DEFAULT_SETTINGS, getNativeSnapshot: () => null, getTasks: () => [...f.tasks.values()],
+		plan: f.preview, moveProtection, runDraft: () => assert.fail('unexpected run'),
+	}, f.rule, async () => assert.fail('unexpected save'));
+	editor.contentEl = ui.doc.body.createDiv();
+	editor.section = editor.contentEl.createDiv();
+	editor.run = ui.doc.createElement('button');
+	editor.save = ui.doc.createElement('button');
+	editor.activeOption = ui.doc.createElement('option');
+	editor.loadFields();
+	editor.editors.push({ unmount() {} }, { unmount() {} });
+	for (const action of editor.draft.actions) editor.mountAction(action);
+	editor.updateCounts();
+	t.after(() => editor.onClose());
+	return { editor, ui, f };
+}
+
+test('inline-only warning considers nested groups and negative operators, independent of current matches', async t => {
+	const { editor } = await moveEditor(t, [moveAction()]);
+	const type = (kind, operator = 'is') => rootGroup('__taskDataType', 'text', operator, kind).children[0];
+	const other = rootGroup('description', 'text', 'is', 'no match').children[0];
+	const none = (...children) => ({ ...all, logic: 'none', children });
+	const any = (...children) => ({ ...all, logic: 'any', children });
+	const row = editor.rows.values().next().value;
+	for (const [scope, target, warned] of [
+		[all, all, false], [all, any(other), false], [all, any(other, type('inline')), false],
+		[all, none(type('file')), true], [any(type('file', 'isNot')), all, true],
+		[all, none(any(type('file'), other)), true], [none({ ...all, children: [type('file'), other] }), all, false],
+		[any(type('inline')), all, true], [all, any(type('inline', 'isNot')), false],
+	]) {
+		Object.assign(editor.draft, { scope, target });
+		editor.updateCounts();
+		assert.equal(row.message.textContent.includes('inline tasks'), warned, JSON.stringify([scope, target]));
+		assert.ok(editor.canSave());
+		if (warned) assert.ok(editor.run.disabled);
+	}
+});
+
+test('preview waits for periodic protection once per editor and never runs protected tasks', async t => {
+	const gate = Promise.withResolvers();
+	const load = t.mock.fn(() => gate.promise);
+	const { editor, ui } = await moveEditor(t, [rootMove(), action('tags', 'ready')], load);
+	assert.equal(editor.previewTaskIds.changed, null);
+	assert.ok(editor.run.disabled);
+	editor.updateCounts();
+	gate.resolve(task => task.primary.filePath === 'In/File.md');
+	await new Promise(resolve => setImmediate(resolve));
+	ui.flush();
+	assert.deepEqual(editor.previewTaskIds, { scope: [], target: [], changed: [] });
+	assert.ok(editor.run.disabled);
+	editor.updateCounts();
+	assert.equal(load.mock.callCount(), 1);
+});
+
+test('folder control distinguishes literal names, typed paths and explicit root without a full scan', async t => {
+	const { editor, ui, f } = await moveEditor(t, [moveAction(''), action('tags', 'ready')]);
+	let reads = 0;
+	f.app.vault.getAllLoadedFiles = () => assert.fail('full scan');
+	f.app.vault.getAllFolders = () => { reads++; return ['Vault root', 'Existing/Child'].map(path => new TFolder(path)); };
+	const row = editor.rows.values().next().value;
+	const input = row.valueHost.children[0];
+	const emit = (el, event, data = {}) => {
+		for (const fn of el.handlers.get(event) ?? []) fn({ preventDefault() {}, ...data });
+	};
+	const type = value => { input.value = value; emit(input, 'input'); };
+	const key = key => emit(input, 'keydown', { key });
+	const choices = () => ui.doc.body.querySelectorAll('.operon-searchable-option-picker-item');
+	assert.equal(row.operation.hidden, true);
+	assert.equal(editor.canSave(), false);
+	assert.ok(editor.activeOption.disabled && editor.run.disabled);
+	editor.draft.active = false;
+	assert.ok(editor.canSave());
+	emit(input, 'focus');
+	assert.deepEqual(choices().map(item => item.textContent), ['/ · Vault root', 'Existing/Child', 'Vault root']);
+	for (const button of [1, 2]) {
+		const item = choices()[0];
+		emit(item, 'pointerdown', { pointerType: 'mouse', button });
+		emit(item, 'mousedown', { button });
+		assert.deepEqual(editor.draft.actions[0], moveAction(''));
+	}
+	type('Existing');
+	key('Enter');
+	assert.equal(editor.draft.actions[0].value, 'Existing');
+	type('Existing/');
+	type('Existing/New');
+	type('Existing/New/Nested');
+	assert.equal(reads, 1);
+	assert.ok(editor.canSave());
+	assert.equal(editor.draft.actions[0].value, 'Existing/New/Nested');
+	type('../Outside');
+	assert.equal(editor.canSave(), false);
+	type('');
+	key('ArrowDown');
+	key('Enter');
+	assert.deepEqual(editor.draft.actions[0], rootMove());
+	assert.equal(editor.activeOption.disabled, false);
+	assert.equal(input.value, '/ · Vault root');
+	type('');
+	assert.deepEqual(editor.draft.actions[0], moveAction(''));
+	assert.equal(editor.run.disabled, true);
+	const named = choices().find(item => item.textContent === 'Vault root');
+	emit(named, 'pointerdown', { pointerType: 'touch' });
+	assert.equal(editor.draft.actions[0].value, '');
+	named.click();
+	assert.deepEqual(editor.draft.actions[0], moveAction('Vault root'));
+	editor.refresh();
+	assert.equal(editor.run.disabled, false);
+	assert.deepEqual(editor.previewTaskIds.changed, [id(1)]);
+	emit(input, 'focus');
+	assert.ok(requestFloatingPanelCloseForRoot(editor.contentEl, 'escape', true));
+	assert.equal(choices().length, 0);
+	assert.ok(row.element.isConnected);
+	assert.deepEqual([f.writes, f.renames, f.prompts], [[], [], []]);
+});
+
+test('the Actions picker allows one move, resets the operation on field replacement and releases it on removal', async t => {
+	const { editor, ui } = await moveEditor(t, [action('tags', 'ready'), action('description', 'New')]);
+	editor.options = editor.options.filter(item => ['description', 'tags'].includes(item.field))
+		.map(item => ({ ...item, resolveIcon: undefined }));
+	const [first, second] = editor.rows.values();
+	const options = row => {
+		row.field.button.click();
+		return ui.doc.body.querySelectorAll('.operon-searchable-option-picker-item');
+	};
+	const move = buttons => buttons.find(btn => btn.title === 'Move file to (fileTask)');
+	move(options(first)).click();
+	assert.equal(first.operation.hidden, true);
+	assert.equal(editor.draft.actions[0].operation, 'move');
+	assert.equal(move(options(second)), undefined);
+	second.closePicker();
+	const description = options(first).find(btn => btn.textContent === 'Description' || btn.title?.endsWith('(description)'));
+	description.click();
+	assert.equal(first.operation.hidden, false);
+	assert.equal(editor.draft.actions[0].operation, 'add');
+	move(options(second)).click();
+	second.element.children[0].children.at(-1).click();
+	assert.equal(editor.draft.actions.length, 1);
+	assert.ok(move(options(first)));
+});
 
 test('move rule settings validate one portable folder and round-trip with inactive backup restore', async () => {
 	const rule = { ...createAutomationRule('Move'), active: true, mode: 'auto',

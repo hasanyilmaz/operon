@@ -1,7 +1,7 @@
 import { isWeekNumberOperator } from '../core/calendar-row-week';
 import { App, Modal, Notice, setIcon } from 'obsidian';
-import type { AutomationChangePlan, AutomationPlanIssue, AutomationPreviewTaskIds } from '../core/automation-change-plan';
-import { createAutomationActionId, createAutomationConditionValidator, createAutomationRule, readAutomationRules, type AutomationAction, type AutomationRule } from '../core/automation-rules';
+import type { AutomationChangePlan, AutomationPlanIssue, AutomationPreviewTaskIds, MovePlanOptions } from '../core/automation-change-plan';
+import { createAutomationActionId, createAutomationConditionValidator, createAutomationRule, hasFileTaskMove, isFileTaskMove, readAutomationRules, type AutomationAction, type AutomationRule } from '../core/automation-rules';
 import { automationTypedListMapping, readActionLiteral } from '../core/automation-action-fields';
 import { isFilePropertyColumnKey } from '../core/raw-yaml-property';
 import { getOwnerWindow } from '../core/dom-compat';
@@ -30,7 +30,8 @@ export interface AutomationEditorSource {
 	subscribe(listener: () => void): () => void;
 	runDraft?(rule: AutomationRule): Promise<void>;
 	runSaved?(rule: AutomationRule): void;
-	plan(rule: AutomationRule): AutomationChangePlan | undefined;
+	moveProtection?(): Promise<NonNullable<MovePlanOptions['protectedFile']>>;
+	plan(rule: AutomationRule, moveOptions?: MovePlanOptions): AutomationChangePlan | undefined;
 }
 
 function completeConditions(group: FilterGroup, fields: ReadonlyMap<string, FilterFieldPickerOption>, invalidCondition: ReturnType<typeof createAutomationConditionValidator>): boolean {
@@ -84,6 +85,21 @@ export function savedAutomationRunError(rule: AutomationRule, source: Automation
 	return rule.actions.length && rule.actions.every(action => validAction(action, context)) ? null : 'action';
 }
 
+/** Only Task Data Type is known here. Other conditions may still match either kind. */
+function canMatchType(node: FilterNode, type: 'file' | 'inline', expected = true): boolean {
+	if (!('children' in node)) {
+		if (node.field !== TASK_DATA_TYPE_FIELD_KEY || !isTaskDataType(node.value)) return true;
+		if (node.operator !== 'is' && node.operator !== 'isNot') return true;
+		const matches = node.operator === 'is' ? node.value === type : node.value !== type;
+		return matches === expected;
+	}
+	if (!node.children.length) return expected;
+	// None is the negation of Any, including when nested in a negative group.
+	const childExpected = node.logic === 'none' ? !expected : expected;
+	const possible = (child: FilterNode) => canMatchType(child, type, childExpected);
+	return (node.logic === 'all') === childExpected ? node.children.every(possible) : node.children.some(possible);
+}
+
 function conditionSignature(node: FilterNode): string {
 	if ('children' in node) {
 		const children = node.children.map(conditionSignature).sort();
@@ -105,7 +121,7 @@ export function shouldRunSavedRule(previous: AutomationRule | undefined, saved: 
 	const actions = (rule: AutomationRule) => {
 		const members = new Set<string>();
 		for (const action of rule.actions) {
-			const type = actionType(action.field, ctx);
+			const type = action.operation === 'move' ? null : actionType(action.field, ctx);
 			if (type && action.valueEncoding !== 'relative-day-v1') {
 				try {
 					const literal = readActionLiteral(action, { type, native: isFilePropertyColumnKey(action.field),
@@ -142,6 +158,8 @@ export class AutomationRuleModal extends Modal {
 	private readonly actionContext: ActionEditorContext;
 	private readonly editors: FilterConditionEditor[] = [];
 	private readonly rows = new Map<string, AutomationActionRow>();
+	private movePreview?: MovePlanOptions;
+	private loadingProtection = false;
 	private previewTaskIds?: AutomationPreviewTaskIds;
 	private readonly counters = new Map<keyof AutomationPreviewTaskIds, { button: HTMLButtonElement; label: HTMLElement }>();
 	private previewDeps: FilterModalEvalDeps | null = null;
@@ -152,6 +170,7 @@ export class AutomationRuleModal extends Modal {
 	private section!: HTMLElement;
 	private save!: HTMLButtonElement;
 	private run!: HTMLButtonElement;
+	private activeOption?: HTMLOptionElement;
 	private timer?: number;
 	private unbindTooltips?: () => void;
 	private unbindActions?: () => void;
@@ -167,6 +186,7 @@ export class AutomationRuleModal extends Modal {
 		this.usedActionIds = new Set(this.draft.actions.map(action => action.id));
 		this.fields = automationFieldCatalog(this.draft, source, () => this.native);
 		this.actionContext = { app, settings: source.getSettings, tasks: source.getTasks,
+			canAddMove: () => !hasFileTaskMove(this.draft),
 			subscribeIndexUpdates: listener => source.subscribe(listener), native: () => this.native,
 			nativeType: key => this.nativeTypes.get(key) ?? null, options: () => this.options, changed: () => this.changed() };
 	}
@@ -224,11 +244,13 @@ export class AutomationRuleModal extends Modal {
 			for (const [key, text] of options) select.createEl('option', { value: key, text });
 			select.value = value;
 			select.addEventListener('change', () => { set(select.value); this.updateSave(); });
+			return select;
 		};
 		dropdown(t('settings', 'automationMode'), this.draft.mode, [['manual', t('settings', 'pinnedTaskSortModeManual')], ['auto', t('settings', 'automationAuto')]],
 			mode => { this.draft.mode = mode === 'auto' ? 'auto' : 'manual'; });
-		dropdown(t('settings', 'automationState'), String(this.draft.active), [['false', t('settings', 'automationInactive')], ['true', t('settings', 'automationActive')]],
+		const stateSelect = dropdown(t('settings', 'automationState'), String(this.draft.active), [['false', t('settings', 'automationInactive')], ['true', t('settings', 'automationActive')]],
 			state => { this.draft.active = state === 'true'; this.schedule(); });
+		this.activeOption = stateSelect.options[1];
 		this.save = controls.createEl('button', { type: 'button', cls: 'operon-filter-modal-button operon-filter-modal-add-button', text: t('settings', 'automationSaveRule') });
 		this.save.addEventListener('click', () => { void this.submit(); });
 		this.scope.register([], 'Escape', event => {
@@ -334,18 +356,40 @@ export class AutomationRuleModal extends Modal {
 	}
 	private canSave(): boolean {
 		if (!this.draft.name.trim() || this.editors.some(e => e.hasInvalidRawValues || e.validationError === 'weekNumberInvalid')) return false;
-		if (!this.draft.active) return true;
+		if (!this.draft.active) return this.draft.actions.every(action => action.operation !== 'move' || isFileTaskMove(action, true));
 		const actions = this.chosen();
 		return this.conditionValidity().every(Boolean) && actions.length > 0 && actions.every(action => validAction(action, this.actionContext));
 	}
 	private updateSave(): void {
+		const incompleteMove = this.draft.actions.some(action => action.operation === 'move' && !isFileTaskMove(action));
+		if (this.activeOption) this.activeOption.disabled = incompleteMove;
+		if (this.run && incompleteMove) this.run.disabled = true;
 		if (this.save) this.save.disabled = this.pending || !this.canSave();
 	}
+	/** Load periodic-note settings once per editor. The runner rechecks them before every execution. */
+	private previewPlan(actions: AutomationAction[], moving: boolean): AutomationChangePlan | undefined {
+		if (moving && this.source.moveProtection && !this.movePreview) {
+			if (!this.loadingProtection) {
+				this.loadingProtection = true;
+				void this.source.moveProtection().then(protectedFile => {
+					if (this.closed) return;
+					this.movePreview = { protectedFile };
+					this.schedule();
+				}).catch(error => console.warn('Operon: cannot preview protected File Tasks', error))
+					.finally(() => { this.loadingProtection = false; });
+			}
+			return undefined;
+		}
+		return this.source.plan({ ...this.draft, actions }, moving ? this.movePreview : undefined);
+	}
+
 	private updateCounts(): void {
 		const chosen = this.chosen();
 		const valid = chosen.filter(action => validAction(action, this.actionContext));
+		const move = chosen.find(action => action.operation === 'move');
+		const actions = move && !valid.includes(move) ? [move] : valid;
 		let plan: AutomationChangePlan | undefined;
-		try { plan = this.source.plan({ ...this.draft, actions: valid }); }
+		try { plan = this.previewPlan(actions, !!move); }
 		catch (error) { console.warn('Operon: could not calculate automation changes', error); }
 		const [scopeValid, targetValid] = this.conditionValidity();
 		const missingGroup = plan?.issues.find(issue => issue.projectSerialGroupId);
@@ -367,7 +411,18 @@ export class AutomationRuleModal extends Modal {
 		}
 		for (const action of chosen) {
 			if (valid.includes(action)) continue;
-			messages.set(action.id, new Set([t('settings', action.value.length ? 'automationInvalid' : 'automationCompleteAction')]));
+			const label = action.operation === 'move'
+				? action.value.length ? 'fileTaskPipelineLocationFolderInvalid' : 'automationMoveEmpty'
+				: action.value.length ? 'automationInvalid' : 'automationCompleteAction';
+			messages.set(action.id, new Set([t('settings', label)]));
+		}
+		if (move && scopeValid && targetValid) {
+			const allows = (type: 'file' | 'inline') => canMatchType(this.draft.scope, type) && canMatchType(this.draft.target, type);
+			if (!allows('file') && allows('inline')) {
+				const group = messages.get(move.id) ?? new Set<string>();
+				group.add(t('settings', 'automationMoveInlineOnly'));
+				messages.set(move.id, group);
+			}
 		}
 		for (const [id, row] of this.rows) row.setMessage([...(messages.get(id) ?? [])].join(' · '));
 		const total = diagnostic ? null : plan?.affectedTaskCount;

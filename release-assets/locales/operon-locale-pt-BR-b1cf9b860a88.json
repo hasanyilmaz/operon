@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "Perguntar antes de mover arquivos",
       "automationMoveConfirmationDesc": "Pedir confirmação se o número de arquivos distintos a mover ultrapassar este limite. Arquivos ignorados não contam.",
       "automationMoveCount": "Arquivos a mover",
+      "automationMoveEmpty": "Escolha uma pasta ou salve a regra como inativa.",
       "automationMoveFailure": "Falha ao mover",
       "automationMoveFolderUnavailable": "A pasta de destino não está disponível.",
+      "automationMoveInlineOnly": "Esta regra corresponde apenas a tarefas em linha. Para mover o arquivo é necessária uma tarefa de arquivo. Nenhuma ação será executada.",
       "automationMoveSkipped": "Arquivos ignorados",
+      "automationMoveTo": "Mover arquivo para",
       "automationMoveUnknown": "Confira o resultado",
       "automationMovedCount": "Arquivos movidos",
       "automationName": "Nome da automação",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "fc15d88bc4a0fe53fcb06ff3d3591a9cae35471b32a427765322037dd2d84ca7"
+  "sourceVersion": "77d373f82f58b9a85261e9b8af562d8f7c292bfbd7aa430143d437c2efc8aaff"
 }

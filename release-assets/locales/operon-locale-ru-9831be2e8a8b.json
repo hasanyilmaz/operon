@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3961,
-  "keyFingerprint": "e589faa530018126f7aae0e48a612f85e3d5b15e7d5fcd1764f72ecc3fee4a58",
+  "keyCount": 3964,
+  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -1217,9 +1217,12 @@
       "automationMoveConfirmation": "Спрашивать перед перемещением файлов",
       "automationMoveConfirmationDesc": "Запрашивать подтверждение, если число перемещаемых файлов превышает лимит. Пропущенные файлы не учитываются.",
       "automationMoveCount": "Файлов к перемещению",
+      "automationMoveEmpty": "Выберите папку или сохраните правило как неактивное.",
       "automationMoveFailure": "Не удалось переместить",
       "automationMoveFolderUnavailable": "Папка назначения недоступна.",
+      "automationMoveInlineOnly": "Правило подходит только для встроенных задач. Для перемещения нужна задача-файл. Действия не будут выполнены.",
       "automationMoveSkipped": "Пропущено файлов",
+      "automationMoveTo": "Переместить файл в",
       "automationMoveUnknown": "Проверьте результат",
       "automationMovedCount": "Перемещено файлов",
       "automationName": "Название автоматизации",
@@ -4006,5 +4009,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "39b417764271a9da32978f2222043a851ea0e3d7ed38923da2755d89acbd5d39"
+  "sourceVersion": "b1cebb1f9e20225ed6bd905b2eab43e2be90f611c1d1e02d0f129e45addd1f84"
 }
