@@ -1,4 +1,5 @@
-import { App, TFile, TFolder } from 'obsidian';
+import { App, TFile } from 'obsidian';
+import { ensureVaultFolder } from '../storage/ensure-vault-folder';
 import type { OperonIndexer } from '../indexer/indexer';
 import type { IndexedTask } from '../types/fields';
 import type { OperonSettings } from '../types/settings';
@@ -470,7 +471,7 @@ export class FileTaskPipelineMover {
 		try {
 			const canMutate = async (): Promise<boolean> => await this.isQueuedMoveCurrent(queued, source);
 			if (!await canMutate()) return this.cancelledMoveOutcome();
-			if (!await this.ensureFolder(targetFolder, canMutate)) return this.cancelledMoveOutcome();
+			if (!await ensureVaultFolder(this.app.vault, targetFolder, canMutate)) return this.cancelledMoveOutcome();
 			if (!await canMutate()) return this.cancelledMoveOutcome();
 			if (!await this.renameToExactPath(queued.operonId, source, targetFolder, canMutate, queued.canCommit ? 1 : FileTaskPipelineMover.MAX_RENAME_ATTEMPTS)) {
 				return this.cancelledMoveOutcome();
@@ -582,25 +583,6 @@ export class FileTaskPipelineMover {
 
 	private targetTrigger(target: ResolvedMoveTarget): string {
 		return target.kind === 'target' ? `target:${target.folder}` : target.kind;
-	}
-
-	private async ensureFolder(folder: string, canMutate: () => Promise<boolean>): Promise<boolean> {
-		if (!folder) return await canMutate();
-		let path = '';
-		for (const part of folder.split('/').filter(Boolean)) {
-			path = path ? `${path}/${part}` : part;
-			const existing = this.app.vault.getAbstractFileByPath(path);
-			if (existing instanceof TFolder) continue;
-			if (existing) throw new Error(`A file blocks the target folder: ${path}`);
-			if (!await canMutate()) return false;
-			try {
-				await this.app.vault.createFolder(path);
-			} catch (error) {
-				if (!(this.app.vault.getAbstractFileByPath(path) instanceof TFolder)) throw error;
-			}
-			if (!await canMutate()) return false;
-		}
-		return true;
 	}
 
 	private async renameToExactPath(
