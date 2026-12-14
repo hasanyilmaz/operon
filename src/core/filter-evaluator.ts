@@ -688,6 +688,12 @@ function filterSetUsesDependencyState(filterSet: FilterSet): boolean {
 	return getRootGroup(filterSet).children.some(nodeUsesDependencyState);
 }
 
+export function automationFilterNeedsGraph(node: FilterNode): boolean {
+	if (isFilterGroup(node)) return node.children.some(automationFilterNeedsGraph);
+	return node.fieldType === 'projectTree' || node.fieldType === 'projectSerialScope'
+		|| node.field === 'trackedOn' || nodeUsesDependencyState(node);
+}
+
 function nodeUsesDependencyState(node: FilterNode): boolean {
 	if (isFilterGroup(node)) return node.children.some(nodeUsesDependencyState);
 	return node.operator === 'hasActiveBlockers'

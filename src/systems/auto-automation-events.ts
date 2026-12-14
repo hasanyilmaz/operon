@@ -1,7 +1,7 @@
 import { clearWindowTimeout, setWindowTimeout, type WindowTimeoutHandle } from '../core/dom-compat';
-import { filterUsesLocalDay } from '../core/filter-evaluator';
+import { automationFilterNeedsGraph, filterUsesLocalDay } from '../core/filter-evaluator';
 import type { AutoRunBatch } from './manual-automation-run';
-import type { AutomationRule } from '../core/automation-rules';
+import { hasFileTaskMove, type AutomationRule } from '../core/automation-rules';
 import type { NativePropertyIndex } from '../indexer/native-property-index';
 import type { IndexedTask } from '../types/fields';
 
@@ -31,9 +31,17 @@ function sameImage(a: TaskImage, b: TaskImage): boolean {
 		&& (a.dates === undefined || b.dates === undefined || a.dates === b.dates);
 }
 
-interface Change { source?: { before?: TaskImage; sequence: number }; pin?: boolean }
+interface Change { silent?: boolean; removed?: boolean; source?: { before?: TaskImage; sequence: number }; pin?: boolean }
 interface Pin { pinned: boolean; updatedAt: string }
+interface MoveMembership {
+	rule: AutomationRule;
+	graph: boolean;
+	day: string;
+	matched: Set<string>;
+}
+
 interface EventPorts {
+	moveMatches(rule: AutomationRule, ids: ReadonlySet<string> | undefined, day: string): ReadonlyMap<string, boolean | undefined>;
 	taskIds(): Iterable<string>;
 	image(id: string): TaskImage | undefined;
 	pins(): string[];
@@ -50,6 +58,7 @@ interface EventPorts {
 /** Per-plugin, in-memory observation. Settings and initial hydration only establish a baseline. */
 export class AutoAutomationEvents {
 	private readonly rules = new Map<string, string>();
+	private readonly moves = new Map<string, MoveMembership>();
 	private readonly known = new Map<string, TaskImage>();
 	private pins = new Set<string>();
 	private pending = new Map<string, Map<string, Change>>();
@@ -77,6 +86,7 @@ export class AutoAutomationEvents {
 		const previouslyEnabled = this.rules.size > 0;
 		const next = new Map(rules.filter(rule => rule.active && rule.mode === 'auto').map(rule => [rule.id, JSON.stringify(rule)]));
 		for (const [id, version] of this.rules) if (next.get(id) !== version) {
+			this.moves.delete(id);
 			this.pending.delete(id);
 			this.retry?.rules.delete(id);
 			this.inFlight?.rules.delete(id);
@@ -96,6 +106,9 @@ export class AutoAutomationEvents {
 		if (!this.deferred.rules.size) this.deferred.confirmAgain = false;
 		this.dayRules = new Set(rules.filter(rule => next.has(rule.id)
 			&& (filterUsesLocalDay(rule.scope) || filterUsesLocalDay(rule.target))).map(rule => rule.id));
+		for (const rule of rules) {
+			if (next.has(rule.id) && !this.moves.has(rule.id) && hasFileTaskMove(rule)) this.seedMove(rule);
+		}
 		this.rules.clear();
 		for (const [id, version] of next) this.rules.set(id, version);
 		if (!next.size) this.clear();
@@ -109,11 +122,24 @@ export class AutoAutomationEvents {
 		this.schedule();
 	}
 
+	private seedMove(rule: AutomationRule): void {
+		const day = this.ports.today();
+		const matched = new Set<string>();
+		// Hydration of an unreadable baseline is not evidence of a new match.
+		for (const [id, match] of this.ports.moveMatches(rule, undefined, day)) if (match !== false) matched.add(id);
+		const graph = automationFilterNeedsGraph(rule.scope) || automationFilterNeedsGraph(rule.target);
+		this.moves.set(rule.id, { rule, graph, day, matched });
+	}
+
 	private observeDay(): void {
 		const today = this.ports.today();
 		if (this.observedDay === today) return;
 		this.observedDay = today;
-		for (const id of this.dayRules) this.pendingFullScope.add(id);
+		for (const id of this.dayRules) {
+			const move = this.moves.get(id);
+			if (!move) this.pendingFullScope.add(id);
+			else if (move.day !== today && !this.pending.has(id)) this.pending.set(id, new Map());
+		}
 	}
 
 	requestSavedRule(rule: AutomationRule): void {
@@ -190,6 +216,10 @@ export class AutoAutomationEvents {
 	rebase(): void {
 		if (!this.watching) return;
 		this.reconcile(new Set([...this.known.keys(), ...this.ports.taskIds()]), true);
+		for (const { rule } of this.moves.values()) {
+			this.pending.delete(rule.id);
+			this.seedMove(rule);
+		}
 	}
 
 	reconcile(ids: Iterable<string>, baseline = false): void {
@@ -201,11 +231,18 @@ export class AutoAutomationEvents {
 				this.known.delete(id);
 				this.ownSources.delete(id); this.ownPins.delete(id);
 				for (const changes of this.pending.values()) changes.delete(id);
+				// A batch can remove and re-add the same ID before it settles.
+				if (!baseline && before && this.moves.size) this.record(id, change => { change.removed = true; }, false, true);
 				continue;
 			}
 			const after = { ...next, native: next.native ?? before?.native, dates: next.dates ?? before?.dates };
 			this.known.set(id, after);
-			if (!baseline && (!before || !sameImage(before, after))) this.record(id, change => { change.source ??= { before, sequence }; }, true);
+			if (baseline) continue;
+			if (!before || !sameImage(before, after)) this.record(id, change => { change.source ??= { before, sequence }; }, true);
+			else if (this.moves.size && (before.native !== after.native || before.dates !== after.dates)) {
+				// First readable metadata establishes membership but isn't a user edit.
+				this.record(id, change => { change.silent = true; }, false, true);
+			}
 		}
 		if (this.retry && this.ports.settled()) this.armRetry(Math.min(100, Math.max(0, this.retry.retryUntil - Date.now())));
 	}
@@ -220,13 +257,15 @@ export class AutoAutomationEvents {
 		this.pins = after;
 	}
 
-	private record(id: string, update: (change: Change) => void, source = false): void {
+	private record(id: string, update: (change: Change) => void, source = false, movesOnly = false): void {
 		for (const rule of this.rules.keys()) {
 			const paths = this.activating.get(rule);
-			if (source && paths && !paths.has(this.ports.currentPath(id) ?? '')) continue;
+			const activating = source && paths && !paths.has(this.ports.currentPath(id) ?? '');
+			if ((activating || movesOnly) && !this.moves.has(rule)) continue;
 			const changes = this.pending.get(rule) ?? new Map<string, Change>();
 			const change = changes.get(id) ?? {};
-			update(change);
+			if (activating) change.silent = true;
+			else update(change);
 			changes.set(id, change);
 			this.pending.set(rule, changes);
 		}
@@ -266,10 +305,38 @@ export class AutoAutomationEvents {
 		return batch;
 	}
 
+	private moveEntries(state: MoveMembership, changes: Map<string, Change>, triggers: Set<string>): Set<string> {
+		const day = this.ports.today();
+		const dayChanged = this.dayRules.has(state.rule.id) && state.day !== day;
+		const ids = new Set(changes.keys());
+		let removed = false;
+		for (const [id, change] of changes) if (change.removed && !this.known.has(id)) {
+			state.matched.delete(id);
+			removed = true;
+		}
+		// A blocker or ancestor can change another task's match. Only these filters
+		// need the full in-memory graph. Ordinary rules use the changed IDs alone.
+		const related = state.graph && (triggers.size > 0 || removed);
+		const entries = new Set<string>();
+		const matches = this.ports.moveMatches(state.rule, dayChanged || state.graph ? undefined : ids, day);
+		for (const [id, match] of matches) {
+			if (match === undefined) continue; // An unsettled property cannot prove an exit.
+			if (!match) state.matched.delete(id);
+			else {
+				// Own writes refresh membership without triggering the rule again.
+				const eligible = triggers.has(id) || (dayChanged && !changes.get(id)?.silent) || (related && !ids.has(id));
+				if (eligible && !state.matched.has(id)) entries.add(id);
+				state.matched.add(id);
+			}
+		}
+		state.day = day;
+		return entries;
+	}
+
 	private mergeTaskChanges(batch: AutoRunBatch): void {
 		const observedSources = new Set<string>(), observedPins = new Set<string>();
 		for (const [rule, changes] of this.pending) {
-			const triggers = new Set<string>();
+			let triggers = new Set<string>();
 			for (const [id, change] of changes) {
 				const image = this.known.get(id);
 				if (!image) continue;
@@ -277,14 +344,20 @@ export class AutoAutomationEvents {
 					observedSources.add(id);
 					const own = this.ownSources.get(id);
 					const echo = own && change.source.sequence > own.since && sameImage(own.image, image);
-					if (!echo && (!change.source.before || !sameImage(change.source.before, image))) triggers.add(id);
+					if (echo) change.silent = true;
+					else if (!change.source.before || !sameImage(change.source.before, image)) triggers.add(id);
 				}
 				if (change.pin !== undefined) {
 					observedPins.add(id);
 					const actual = this.ports.pin(id), own = this.ownPins.get(id);
-					if (change.pin !== this.pins.has(id) && (!own || own.updatedAt !== actual?.updatedAt || own.pinned !== actual.pinned)) triggers.add(id);
+					if (change.pin !== this.pins.has(id)) {
+						if (own && own.updatedAt === actual?.updatedAt && own.pinned === actual.pinned) change.silent = true;
+						else triggers.add(id);
+					}
 				}
 			}
+			const move = this.moves.get(rule);
+			if (move) triggers = this.moveEntries(move, changes, triggers);
 			const previous = batch.rules.get(rule);
 			if (triggers.size && previous !== 'all') batch.rules.set(rule, new Set([...previous ?? [], ...triggers]));
 		}
@@ -295,7 +368,7 @@ export class AutoAutomationEvents {
 
 	private clear(): void {
 		this.clearRetry();
-		this.pending.clear(); this.known.clear(); this.pins.clear();
+		this.pending.clear(); this.known.clear(); this.pins.clear(); this.moves.clear();
 		this.ownSources.clear(); this.ownPins.clear(); this.activating.clear();
 		this.pendingFullScope.clear(); this.deferred = { rules: new Map(), confirmAgain: false };
 	}

@@ -1,6 +1,6 @@
 import { App, setIcon } from 'obsidian';
 import { automationTypedListMapping, readAutomationListMembers, isAutomationNativeKeyWritable, managedAutomationFieldType, readActionLiteral } from '../core/automation-action-fields';
-import { createAutomationActionId, type AutomationAction } from '../core/automation-rules';
+import { createAutomationActionId, isFileTaskMove, type AutomationAction } from '../core/automation-rules';
 import { t } from '../core/i18n';
 import { formatCompactDatetimeTime, formatUiTaskDatetime } from '../core/ui-time-format';
 import { parseRepeatRule } from '../core/repeat-rule';
@@ -69,6 +69,7 @@ export function expandListAction(action: AutomationAction, ctx: ActionEditorCont
 }
 
 export function validAction(action: AutomationAction, ctx: Pick<ActionEditorContext, 'settings' | 'nativeType'>): boolean {
+	if (action.operation === 'move') return isFileTaskMove(action);
 	const type = actionType(action.field, ctx);
 	if (!type) return false;
 	try {

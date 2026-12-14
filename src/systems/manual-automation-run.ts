@@ -1,6 +1,6 @@
 import { TFile, type Vault } from 'obsidian';
 import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers } from '../core/automation-change-plan';
-import { readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
+import { hasFileTaskMove, readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
 import { readFileTaskPropertyDocument } from '../core/file-task-property-draft';
 import type { OperonStorage } from '../storage/operon-storage';
 
@@ -43,7 +43,7 @@ export interface AutomationRunPorts {
 	settings(): AutomationRulesSettings;
 	now(): string;
 	plan(rules: AutomationRule[], confirmation: AutomationRulesSettings['confirmation'], asOf: string,
-		triggers: AutoTriggers | undefined, getFrontmatter: AutomationPlanSnapshot['getFrontmatter'], actionReferenceDay: string): AutomationChangePlan;
+		triggers: AutoTriggers | undefined, getFrontmatter: AutomationPlanSnapshot['getFrontmatter'] | undefined, actionReferenceDay: string): AutomationChangePlan;
 	planAutoIfNoChanges?(rules: readonly AutomationRule[], triggers: AutoTriggers): AutomationChangePlan | null;
 	prepare(plan: AutomationChangePlan, sources: AutomationYamlSources, seriesIds: Map<string, string>, asOf: string): Promise<AutomationWork | 'index-pending' | 'source-conflict' | null>;
 	confirm(plan: AutomationChangePlan, rules: AutomationRule[], batch?: AutoRunBatch): Promise<AutomationDecision>;
@@ -56,12 +56,13 @@ export interface AutomationRunPorts {
 	available(): boolean;
 }
 export type ManualAutomationResult =
+	| { status: 'planned'; plan: AutomationChangePlan }
 	| { status: 'dismissed' | 'deferred' | 'busy' | 'rule-changed' | 'save-failed' | 'index-unavailable' }
 	| { status: 'invalid-rule'; reason: 'condition' | 'action' }
 	| { status: 'rule-missing' }
 	| { status: 'deactivated'; names: string[] }
 	| { status: 'unavailable'; plan: AutomationChangePlan; reason?: 'index-pending' | 'source-conflict' }
-	| { status: 'finished'; plan: AutomationChangePlan; applied: number; uncertain: number; refreshPending?: boolean };
+	| { status: 'finished'; plan: AutomationChangePlan; movePlan?: AutomationChangePlan; applied: number; uncertain: number; refreshPending?: boolean };
 
 /** Resolve only the YAML documents the planner consults, including related tasks discovered in a later pass. */
 async function planWithYamlSources(vault: AutomationRunPorts['vault'], calculate: (read: AutomationPlanSnapshot['getFrontmatter']) => AutomationChangePlan) {
@@ -142,12 +143,22 @@ export class AutomationRunner {
 					? item.mode === 'auto' && triggers.has(item.id) : item.mode === 'manual' && item.id === selection));
 			}
 			if (!rules.length) return null;
-			if (allowEmptyProof && batch && !batch.confirmAgain && batch.retryUntil === undefined) {
-				const plan = ports.planAutoIfNoChanges?.(rules, batch.rules);
-				if (plan) return { stop: { status: 'finished', plan, applied: 0, uncertain: 0 } as const };
-			}
 			const now = ports.now();
 			if (now.slice(0, 10) !== asOf.slice(0, 10)) asOf = now;
+			// Plan the entire move rule separately. Even its tags and properties must never
+			// enter prepare/apply alongside executable rules in the same Auto batch.
+			const moveRules = rules.filter(hasFileTaskMove);
+			let movePlan: AutomationChangePlan | undefined;
+			if (moveRules.length) {
+				// Use the same cached frontmatter as a draft. Only executable rules need source reads.
+				movePlan = ports.plan(moveRules, settings.confirmation, asOf, triggers, undefined, actionReferenceDay);
+				rules = rules.filter(rule => !hasFileTaskMove(rule));
+				if (!rules.length) return { stop: { status: 'planned', plan: movePlan } as const };
+			}
+			if (allowEmptyProof && batch && !batch.confirmAgain && batch.retryUntil === undefined) {
+				const plan = ports.planAutoIfNoChanges?.(rules, batch.rules);
+				if (plan) return { stop: { status: 'finished', plan, applied: 0, uncertain: 0, ...(movePlan && { movePlan }) } as const };
+			}
 			let indexPending = false;
 			const { plan, sources } = await planWithYamlSources(ports.vault, getFrontmatter => {
 				const calculated = ports.plan(rules, settings.confirmation, asOf, triggers, getFrontmatter, actionReferenceDay);
@@ -158,7 +169,7 @@ export class AutomationRunner {
 			const reason = typeof preparation === 'string' ? preparation
 				: indexPending ? 'index-pending' as const : undefined;
 			const work = typeof preparation === 'object' ? preparation : null;
-			return { rules, plan, work, reason, policy: settings.confirmation, key: JSON.stringify([rules, plan, settings.confirmation]) };
+			return { rules, plan, work, reason, movePlan, policy: settings.confirmation, key: JSON.stringify([rules, plan, settings.confirmation]) };
 		};
 		let snapshot = await read(true);
 		let askAgain = batch?.confirmAgain ?? false;
@@ -169,7 +180,7 @@ export class AutomationRunner {
 			const { rules, plan, work, key } = snapshot;
 			if (snapshot.reason === 'index-pending' && batch && ports.deferIndexRetry?.(batch, askAgain)) return { status: 'deferred' };
 			if (snapshot.reason) return { status: 'unavailable', plan, reason: snapshot.reason };
-			if (plan.affectedTaskCount === 0) return { status: 'finished', plan, applied: 0, uncertain: 0 };
+			if (plan.affectedTaskCount === 0) return { status: 'finished', plan, applied: 0, uncertain: 0, ...(snapshot.movePlan && { movePlan: snapshot.movePlan }) };
 			if (plan.affectedTaskCount === null || !work) return { status: 'unavailable', plan };
 			if (askAgain || plan.needsConfirmation) {
 				const participating = new Set(plan.changes.flatMap(change => change.origins.map(origin => origin.ruleId)));
@@ -206,7 +217,7 @@ export class AutomationRunner {
 				};
 				if (!current()) return { fresh: await read() };
 				const applied = await fresh.work.apply(current);
-				return { outcome: { status: 'finished' as const, plan, ...applied } };
+				return { outcome: { status: 'finished' as const, plan, ...applied, ...(fresh.movePlan && { movePlan: fresh.movePlan }) } };
 			});
 			if (result.outcome) return result.outcome;
 			snapshot = result.fresh;

@@ -1,3 +1,4 @@
+import { isSafeVaultRelativePath } from './vault-path-safety';
 import { isWeekNumberOperator, isValidWeekNumber } from './calendar-row-week';
 import { FILTER_FIELD_TYPES, type FilterGroup, type FilterFieldType, type FilterNode, type ProjectSerialScope } from '../types/settings';
 import { normalizeProjectSerialScopes, PROJECT_SERIAL_SCOPE_FILTER_FIELD } from './project-serials';
@@ -8,9 +9,25 @@ export type AutomationConfirmation = typeof AUTOMATION_CONFIRMATIONS[number];
 export interface AutomationAction {
 	id: string;
 	field: string;
-	operation: 'add' | 'remove';
+	operation: 'add' | 'remove' | 'move';
 	value: string | string[];
 	valueEncoding?: 'vault-v1' | 'relative-day-v1';
+}
+
+export interface FileTaskMoveAction extends AutomationAction {
+	field: 'fileTask';
+	operation: 'move';
+	value: string;
+	valueEncoding?: never;
+}
+
+export function isFileTaskMove(action: unknown): action is FileTaskMoveAction {
+	return record(action) && named(action.id) && action.operation === 'move' && action.field === 'fileTask'
+		&& action.valueEncoding === undefined && typeof action.value === 'string' && isSafeVaultRelativePath(action.value);
+}
+
+export function hasFileTaskMove(rule: AutomationRule): boolean {
+	return rule.actions.some(action => action.operation === 'move');
 }
 
 export interface AutomationRule {
@@ -83,9 +100,13 @@ function validRule(value: unknown): value is AutomationRule {
 	if (!record(value) || !named(value.id) || !named(value.name) || (value.mode !== 'manual' && value.mode !== 'auto')
 		|| typeof value.active !== 'boolean' || !validRoot(value.scope) || !validRoot(value.target) || !Array.isArray(value.actions)) return false;
 	const ids = new Set<string>();
+	let hasMove = false;
 	for (const action of value.actions as unknown[]) {
-		if (!record(action) || !named(action.id) || ids.has(action.id) || !named(action.field)
-			|| (action.valueEncoding !== undefined && ((action.valueEncoding !== 'vault-v1' && action.valueEncoding !== 'relative-day-v1') || typeof action.value !== 'string'))
+		if (!record(action) || !named(action.id) || ids.has(action.id) || !named(action.field)) return false;
+		if (action.operation === 'move') {
+			if (hasMove || !isFileTaskMove(action)) return false;
+			hasMove = true;
+		} else if ((action.valueEncoding !== undefined && ((action.valueEncoding !== 'vault-v1' && action.valueEncoding !== 'relative-day-v1') || typeof action.value !== 'string'))
 			|| (action.operation !== 'add' && action.operation !== 'remove') || (typeof action.value !== 'string' && !strings(action.value))) return false;
 		ids.add(action.id);
 	}

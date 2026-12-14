@@ -64,7 +64,7 @@ import { prepareCreationCommit, type PreparedCreationContent } from './src/core/
 import { creationDraftParentFields, CreationDraftProperties, type CreationDraftPropertyContext, type CreationDraftFieldInput } from './src/core/task-creation-draft-properties';
 import { PreparedTaskCreatorDraft, type PreparedTaskCreatorSubmission, type PreparedCreatorResult } from './src/ui/task-creator-prepared-draft';
 import { getNativePropertyIndex } from './src/indexer/native-property-index';
-import { planAutomationChanges, type AutomationPlanSnapshot, type AutoTriggers } from './src/core/automation-change-plan';
+import { fileTaskMoveMatches, planAutomationChanges, type AutomationPlanSnapshot, type AutoTriggers } from './src/core/automation-change-plan';
 import { isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from './src/core/automation-rules';
 import { AutomationRuleMembership } from './src/systems/automation-rule-membership';
 import { AutoAutomationEvents, automationTaskImage } from './src/systems/auto-automation-events';
@@ -392,7 +392,7 @@ import {
 import { registerWorkspaceDayRefresh } from './src/core/filter-day-refresh';
 import { CoalescedAsyncScheduler } from './src/core/coalesced-async-scheduler';
 import { ReminderScheduler } from './src/core/reminder-scheduler';
-import { evaluateFilterSet } from './src/core/filter-evaluator';
+import { automationFilterNeedsGraph, evaluateFilterSet } from './src/core/filter-evaluator';
 import { captureFilterFolderRenames } from './src/core/filter-folder-paths';
 import { structuredErrorV1 } from './src/agent-runtime/contracts/v1/primitives';
 import { getAvailableReminderRuleAnchors } from './src/core/reminder-rules';
@@ -23701,6 +23701,8 @@ export default class OperonPlugin extends Plugin {
 			generation: () => this.indexer.getGeneration(), verified: () => this.indexer.getLiveReadAuthoritySnapshot().state === 'verified',
 		});
 		const events = this.autoAutomationEvents = new AutoAutomationEvents({
+			moveMatches: (rule, ids, day) => fileTaskMoveMatches(
+				this.automationPlanSnapshot([rule], { asOf: day }, ids), rule, ids),
 			taskIds: () => this.indexer.getAllTasks().map(task => task.operonId),
 			image: id => {
 				const task = this.indexer.getTask(id);
@@ -23855,7 +23857,7 @@ export default class OperonPlugin extends Plugin {
 				deactivate: rules => deactivateAutomationRules(this.storage, rules),
 			};
 			const result = typeof request === 'function' ? await this.automationRunner.runAuto(request, ports) : await this.automationRunner.run(request, ports);
-			showAutomationResult(result, typeof request === 'function', ruleNames);
+			if (result.status !== 'planned') showAutomationResult(result, typeof request === 'function', ruleNames);
 			return result.status === 'deactivated';
 		} catch (error) {
 			console.error('Operon: task automation did not settle', error);
@@ -23868,9 +23870,28 @@ export default class OperonPlugin extends Plugin {
 
 	/** Drafts use cached frontmatter. Executions supply the source documents used to prepare writes. */
 	planAutomationRules(rules: readonly AutomationRule[], confirmation: AutomationConfirmation,
-		{ asOf = localNow(), actionReferenceDay, triggers, includePreviewTaskIds, getFrontmatter = task => this.getSourceContextFrontmatter(task.primary.filePath) }:
-			Partial<Pick<AutomationPlanSnapshot, 'asOf' | 'actionReferenceDay' | 'getFrontmatter' | 'includePreviewTaskIds'>> & { triggers?: AutoTriggers } = {}) {
-		const tasks = this.indexer.getAllTasks();
+		options: Partial<Pick<AutomationPlanSnapshot, 'asOf' | 'actionReferenceDay' | 'getFrontmatter' | 'includePreviewTaskIds'>> & { triggers?: AutoTriggers } = {}) {
+		const { triggers } = options;
+		// Companion actions may project parent, dependency and workflow effects onto the graph.
+		let ids: Set<string> | undefined;
+		if (triggers && rules.every(rule => rule.actions.length === 1 && rule.actions[0].operation === 'move')) {
+			ids = new Set();
+			for (const rule of rules) {
+				const entries = triggers.get(rule.id);
+				if (entries === 'all') { ids = undefined; break; }
+				for (const id of entries ?? []) ids.add(id);
+			}
+		}
+		return planAutomationChanges(this.automationPlanSnapshot(rules, options, ids), rules, confirmation, triggers);
+	}
+
+	private automationPlanSnapshot(rules: readonly AutomationRule[],
+		{ asOf = localNow(), actionReferenceDay, includePreviewTaskIds, getFrontmatter = task => this.getSourceContextFrontmatter(task.primary.filePath) }:
+			Partial<Pick<AutomationPlanSnapshot, 'asOf' | 'actionReferenceDay' | 'getFrontmatter' | 'includePreviewTaskIds'>>,
+		ids?: ReadonlySet<string>): AutomationPlanSnapshot {
+		const tasks = ids && !rules.some(rule => automationFilterNeedsGraph(rule.scope) || automationFilterNeedsGraph(rule.target))
+			? Array.from(ids, id => this.indexer.getTask(id)).filter((task): task is IndexedTask => !!task)
+			: this.indexer.getAllTasks();
 		const catalog = new FilterFieldCatalog({ keyMappings: this.settings.keyMappings, getRootGroup: () => undefined, getSettings: () => this.settings });
 		const expandParentDates = this.settings.autoExpandParentTaskDateRange;
 		const indexState = this.indexer.getLiveReadAuthoritySnapshot();
@@ -23878,7 +23899,8 @@ export default class OperonPlugin extends Plugin {
 			'children' in child ? needsNative(child) : child.field.startsWith('file.property:'));
 		const base = rules.some(rule => needsNative(rule.scope) || needsNative(rule.target)
 			|| rule.actions.some(action => action.field.startsWith('file.property:'))) ? this.getTableFilePropertySnapshot(tasks) : null;
-		return planAutomationChanges({
+		return {
+			moveVault: this.app.vault,
 			weekNumbering: localWeekNumbering(this.settings.weeklyNoteFormat),
 			tasks, asOf, actionReferenceDay, includePreviewTaskIds, conditionFields: new Map(catalog.getFieldOptions(true).map(option => [option.field, option.type])),
 			ready: this.startupReady && this.taskCardIndexState === 'ready' && indexState.settled
@@ -23900,7 +23922,7 @@ export default class OperonPlugin extends Plugin {
 			native: base ? projectIndexedNativeProperties(this.app, base, tasks, this.settings) : undefined,
 			getRepeatSkipDates: id => this.storage.repeatSeries.getSkipDates(id),
 			projectAggregates: (graph, affected) => this.aggregateCoordinator.projectAutomationAggregateFields(graph, affected, expandParentDates),
-		}, rules, confirmation, triggers);
+		};
 	}
 
 	private getTableFilePropertySnapshot(tasks: readonly IndexedTask[] = this.indexer.getAllTasks()) {
