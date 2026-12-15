@@ -195,24 +195,19 @@ export async function compileIndexV8Incremental(
 	const canonicalInstanceKeys = getIndexV8CanonicalInstanceKeys(input.indexData);
 	assertAuthorityCanonicalContract(input.indexData, canonicalInstanceKeys);
 
-	let indexes = input.sourceIndexes;
-	let indexesTrusted = true;
-	if (indexes) indexesTrusted = isSourceIndexShapeConsistent(input.indexData, indexes);
-	if (!indexes || !indexesTrusted) indexes = buildIndexV8RamSourceIndexes(input.indexData);
-
-	const forceFull = input.dirtyBatch.forceFull
+	// Full builds derive their own source membership directly from the sealed authority.
+	if (input.dirtyBatch.forceFull
 		|| !baseManifest
 		|| !input.baseMembership
 		|| baseManifest.coherenceBasis !== 'verified-full-scan'
 		|| input.coherenceBasis !== 'verified-full-scan'
 		|| baseManifest.indexSemanticsSignature !== input.indexSemanticsSignature
 		|| Date.parse(baseManifest.lastFullScanAt) > Date.parse(input.committedAt)
-		|| !indexesTrusted;
-	if (forceFull) return await compileFull(input, baseManifest, canonicalInstanceKeys);
-	if (!baseManifest) {
-		throw new IndexV8IncrementalCompileError('SOURCE_INDEX_INCONSISTENT', 'Incremental compile requires a base manifest');
+		|| (input.sourceIndexes && !isSourceIndexShapeConsistent(input.indexData, input.sourceIndexes))) {
+		return await compileFull(input, baseManifest, canonicalInstanceKeys);
 	}
 
+	const indexes = input.sourceIndexes ?? buildIndexV8RamSourceIndexes(input.indexData);
 	const closure = collectIndexV8DirtyClosure(input.indexData, indexes, input.dirtyBatch, input.baseMembership);
 	const dirtyShardIds = [...closure.shardIds].sort(compareText);
 	if (dirtyShardIds.length === 0) {

@@ -50,7 +50,7 @@ export interface NativeTaskProperties {
  available: boolean;
  revision: string;
 }
-function sameSourceValue(left: unknown, right: unknown, seen = new WeakMap<object, object>()): boolean {
+export function sameSourceValue(left: unknown, right: unknown, seen = new WeakMap<object, object>()): boolean {
  if (Object.is(left, right)) return true;
  if (!left || !right || typeof left !== 'object' || typeof right !== 'object' || Array.isArray(left) !== Array.isArray(right)) return false;
  if (seen.has(left)) return seen.get(left) === right;

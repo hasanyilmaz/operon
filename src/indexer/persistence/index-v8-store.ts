@@ -226,6 +226,7 @@ export interface IndexV8StoreOptions {
 }
 
 export type IndexV8StorageErrorCode =
+	| 'SOURCE_SCAN_FAILED'
 	| 'RECOVERY_CONTENT_MISMATCH'
 	| 'INVALID_SNAPSHOT'
 	| 'BASE_SNAPSHOT_CHANGED'
@@ -488,7 +489,10 @@ export class IndexV8Store {
 			await this.ensureFolder(this.paths.shardsPath);
 			const ensureFoldersMs = enginePerfNow() - ensureStartedAt;
 
-			// A restore may only fill holes in the exact snapshot that was scanned.
+			// Check before creating any shard. The final compare-and-swap still guards activation.
+			if (sealedSnapshot.expectedBaseMissing && await this.adapter.exists(this.paths.manifestPath)) {
+				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Active V8 manifest already present');
+			}
 			if (restoring && !await this.manifestPayloadMatches(sealedSnapshot.manifestPayload)) {
 				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Active V8 manifest changed before shard restoration');
 			}
@@ -1295,6 +1299,18 @@ export class IndexV8Store {
 		if (!(await this.cleanupManifestMatches(plan))) return false;
 		const marker = await this.inspectRecoveryMarker();
 		return marker.status === 'missing';
+	}
+
+	/** Negative hint only. A present shard always needs normal snapshot validation. */
+	async stillMissingShard(base: Extract<IndexV8LoadResult, { status: 'incomplete' }>): Promise<boolean> {
+		const gap = base.manifest.shards.find(shard => shard.shardId === base.missingShardIds[0]);
+		if (!gap) return false;
+		try {
+			return !await this.adapter.exists(this.getShardPath(gap.shardId, gap.sha256))
+				&& await this.manifestPayloadMatches(base.manifestPayload);
+		} catch {
+			return false;
+		}
 	}
 
 	async manifestPayloadMatches(expectedPayload: string): Promise<boolean> {
