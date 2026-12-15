@@ -4935,7 +4935,7 @@
       "Cannot convert a line that mixes Operon inline fields with Tasks emoji metadata.",
       "Rebuilding index...",
       "Index rebuilt — {{count}} tasks",
-      "The task index is recovering. Opening the source file for now.",
+      "The task index is recovering. You can still work in the source file.",
       "The task index could not recover automatically. Open Index diagnostics to review it.",
       "Inline task line copied to clipboard",
       "Inline task created, but moving the source file to trash failed. Duplicate operonId may remain.",

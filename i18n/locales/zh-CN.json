@@ -163,7 +163,7 @@
 		"miniCalendarOpenFailed": "无法打开此笔记。请重试。",
 		"miniCalendarNoteUnavailable": "无法找到或创建笔记。请检查日记或周记设置。",
 		"miniCalendarEditorUnavailable": "无法验证任务身份。将打开源文件。",
-		"indexRecoveringOpenSource": "正在恢复任务索引。暂时打开源文件。",
+		"indexRecoveringOpenSource": "正在恢复任务索引。你可以继续编辑源文件。",
 		"indexRecoveryNeedsReview": "无法自动恢复任务索引。请打开“索引诊断”进行检查。",
 		"trackerStateChanged": "计时器已更改或无法验证。请检查其当前状态后重试。",
 		"createdInlineTaskOpenFailed": "任务已创建，但无法打开其视图。",

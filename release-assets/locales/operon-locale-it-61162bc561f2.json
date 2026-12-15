@@ -948,7 +948,7 @@
       "hybridTasksEmojiUnsupported": "Impossibile convertire una riga che unisce campi in linea Operon a metadati emoji Tasks.",
       "indexRebuilding": "Ricostruzione dell'indice in corso...",
       "indexRebuilt": "Indice ricostruito — {{count}} attività",
-      "indexRecoveringOpenSource": "Ripristino dell’indice delle attività in corso. Per ora si aprirà il file sorgente.",
+      "indexRecoveringOpenSource": "Ripristino dell’indice delle attività in corso. Puoi continuare a lavorare nel file sorgente.",
       "indexRecoveryNeedsReview": "Impossibile ripristinare automaticamente l’indice delle attività. Apri Diagnostica indice per verificarlo.",
       "inlineCopied": "Riga di attività in linea copiata negli appunti",
       "inlineCreatedTrashFailed": "Attività in linea creata, ma lo spostamento del file di origine nel cestino non è riuscito. Potrebbe rimanere un operonId duplicato.",
@@ -4011,5 +4011,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "d609bd31398f3012ac4d3a18f830e67d863d81e64dae01b109557d9bb30eae0c"
+  "sourceVersion": "e6e1f9923659184e3dd270325b7f7be10f7f3d52fa6bcf157daf6b4a5515c07a"
 }

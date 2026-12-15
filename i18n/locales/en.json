@@ -163,7 +163,7 @@
 		"miniCalendarOpenFailed": "Could not open this note. Please try again.",
 		"miniCalendarNoteUnavailable": "The note could not be resolved. Check your daily or weekly note settings.",
 		"miniCalendarEditorUnavailable": "The task identity could not be verified. Opening the source file instead.",
-		"indexRecoveringOpenSource": "The task index is recovering. Opening the source file for now.",
+		"indexRecoveringOpenSource": "The task index is recovering. You can still work in the source file.",
 		"indexRecoveryNeedsReview": "The task index could not recover automatically. Open Index diagnostics to review it.",
 		"trackerStateChanged": "The timer changed or could not be verified. Check its current state and try again.",
 		"createdInlineTaskOpenFailed": "The task was created, but its view could not be opened.",

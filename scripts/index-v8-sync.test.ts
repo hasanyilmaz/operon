@@ -984,7 +984,7 @@ async function testRecoveryDrift(): Promise<void> {
 	}
 }
 
-async function testPeerBeforeMarkdown(): Promise<void> {
+async function testPeerBeforeMarkdown(trigger: 'mutation' | 'editor'): Promise<void> {
 	const d = await stalledDevice();
 	d.adapter.setFile(d.path, d.payload);
 	const peer = syncDevice(d.adapter);
@@ -1004,8 +1004,19 @@ async function testPeerBeforeMarkdown(): Promise<void> {
 	}
 	equal(d.counts.scans, 2, 'silent rereads are not new Markdown');
 	equal(d.adapter.operations.filter(op => op.startsWith('readBinary:')).length, 0);
+	const reads = d.counts.reads;
+	for (let i = 0; i < 5; i++) check(d.indexer.useSourceDuringRecovery(d.file.path));
+	await d.indexer.awaitRamSettlement();
+	await d.indexer.retryIndexV8Recovery();
+	equal(d.counts.reads, reads + 1, 'coalesce repeated editor requests for the same source');
+	equal(d.counts.scans, 2, 'unchanged Markdown must not restart the full scan');
+	equal(d.adapter.operations.filter(op => op.startsWith('readBinary:')).length, 0);
+	// The peer note can arrive without a successful modify event.
 	d.edit(text);
-	await d.indexer.forceReindexFilePathAfterMutation(d.file.path);
+	if (trigger === 'editor') {
+		check(d.indexer.useSourceDuringRecovery(d.file.path));
+		await d.indexer.awaitRamSettlement();
+	} else await d.indexer.forceReindexFilePathAfterMutation(d.file.path);
 	await d.indexer.retryIndexV8Recovery();
 	equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
 	equal(d.indexer.getTask('child12')?.primary.filePath, d.file.path);
@@ -1551,7 +1562,8 @@ async function run(): Promise<void> {
 	await testRecoveryBoundaries();
 	await testRepairRaceAndEdit();
 	await testRecoveryDrift();
-	await testPeerBeforeMarkdown();
+	await testPeerBeforeMarkdown('mutation');
+	await testPeerBeforeMarkdown('editor');
 	testCoordinatorRuntimePhases();
 	await testBoundedSettleAndVerifiedPersistence();
 	await testSecondCasLossWritesOneRecoveryMarker();

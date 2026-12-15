@@ -948,7 +948,7 @@
       "hybridTasksEmojiUnsupported": "Operon インラインフィールドと Tasks 絵文字メタデータが混在する行は変換できません。",
       "indexRebuilding": "インデックスを再構築中...",
       "indexRebuilt": "インデックスを再構築しました — {{count}} 件のタスク",
-      "indexRecoveringOpenSource": "タスクのインデックスを復旧中です。ひとまずソースファイルを開きます。",
+      "indexRecoveringOpenSource": "タスクのインデックスを復旧中です。元のファイルで作業を続けられます。",
       "indexRecoveryNeedsReview": "タスクのインデックスを自動復旧できませんでした。「インデックス診断」を開いて確認してください。",
       "inlineCopied": "インラインタスク行をクリップボードにコピーしました",
       "inlineCreatedTrashFailed": "インラインタスクを作成しましたが、元ファイルのゴミ箱への移動に失敗しました。重複した operonId が残っている可能性があります。",
@@ -4011,5 +4011,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "eb86a547119dc44239cc78dd149faf2afc156ff2ea53c09558656f78043b6d2b"
+  "sourceVersion": "2f169ad01863f1a039c1a51479495a67000a4313413ab48d4e690e140ebc4679"
 }

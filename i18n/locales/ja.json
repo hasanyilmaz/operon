@@ -163,7 +163,7 @@
 		"miniCalendarOpenFailed": "このノートを開けませんでした。もう一度お試しください。",
 		"miniCalendarNoteUnavailable": "ノートを検索または作成できませんでした。デイリーまたはウィークリーノートの設定を確認してください。",
 		"miniCalendarEditorUnavailable": "タスクの識別情報を確認できませんでした。ソースファイルを開きます。",
-		"indexRecoveringOpenSource": "タスクのインデックスを復旧中です。ひとまずソースファイルを開きます。",
+		"indexRecoveringOpenSource": "タスクのインデックスを復旧中です。元のファイルで作業を続けられます。",
 		"indexRecoveryNeedsReview": "タスクのインデックスを自動復旧できませんでした。「インデックス診断」を開いて確認してください。",
 		"trackerStateChanged": "タイマーが変更されたか、状態を確認できませんでした。現在の状態を確認して、もう一度お試しください。",
 		"createdInlineTaskOpenFailed": "タスクは作成されましたが、表示を開けませんでした。",

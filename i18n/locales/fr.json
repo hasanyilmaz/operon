@@ -163,7 +163,7 @@
 		"miniCalendarOpenFailed": "Impossible d’ouvrir cette note. Veuillez réessayer.",
 		"miniCalendarNoteUnavailable": "Impossible de trouver ou de créer la note. Vérifiez les paramètres des notes quotidiennes ou hebdomadaires.",
 		"miniCalendarEditorUnavailable": "L’identité de la tâche n’a pas pu être vérifiée. Ouverture du fichier source.",
-		"indexRecoveringOpenSource": "La récupération de l’index des tâches est en cours. Le fichier source s’ouvre en attendant.",
+		"indexRecoveringOpenSource": "La récupération de l’index des tâches est en cours. Vous pouvez continuer à travailler dans le fichier source.",
 		"indexRecoveryNeedsReview": "La récupération automatique de l’index des tâches a échoué. Ouvrez Diagnostic de l'index pour le vérifier.",
 		"trackerStateChanged": "Le minuteur a changé ou son état n’a pas pu être vérifié. Vérifiez son état actuel et réessayez.",
 		"createdInlineTaskOpenFailed": "La tâche a été créée, mais sa vue n’a pas pu être ouverte.",

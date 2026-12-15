@@ -948,7 +948,7 @@
       "hybridTasksEmojiUnsupported": "Operon satır içi alanları ile Tasks emoji metadatasını karıştıran satır dönüştürülemez.",
       "indexRebuilding": "İndeks yeniden oluşturuluyor...",
       "indexRebuilt": "İndeks yenilendi — {{count}} görev",
-      "indexRecoveringOpenSource": "Görev indeksi kurtarılıyor. Şimdilik kaynak dosya açılıyor.",
+      "indexRecoveringOpenSource": "Görev indeksi kurtarılıyor. Bu sırada kaynak dosyada çalışabilirsiniz.",
       "indexRecoveryNeedsReview": "Görev indeksi otomatik olarak kurtarılamadı. Kontrol etmek için Dizin tanılaması ekranını açın.",
       "inlineCopied": "Satır içi görev satırı panoya kopyalandı",
       "inlineCreatedTrashFailed": "Satır içi görev oluşturuldu, ancak kaynak dosya çöpe taşınamadı. Yinelenen operonId kalabilir.",
@@ -4011,5 +4011,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "f6bc3ac73db775e2eaaff3b5b799095016dd196becbc9dc6a1446c45e3dc7211"
+  "sourceVersion": "2d6b277871595b24297e0587a9369f8dbe7309f20e393ddfecd8cb1ef9d597be"
 }

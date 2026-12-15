@@ -948,7 +948,7 @@
       "hybridTasksEmojiUnsupported": "無法轉換混合了 Operon 行內欄位與 Tasks 表情符號後設資料的行。",
       "indexRebuilding": "正在重建索引……",
       "indexRebuilt": "索引已重建 — {{count}} 個任務",
-      "indexRecoveringOpenSource": "正在復原任務索引。暫時開啟來源檔案。",
+      "indexRecoveringOpenSource": "正在復原任務索引。你可以繼續編輯來源檔案。",
       "indexRecoveryNeedsReview": "無法自動復原任務索引。請開啟「索引診斷」進行檢查。",
       "inlineCopied": "行內任務行已複製到剪貼簿",
       "inlineCreatedTrashFailed": "已建立行內任務，但將原始檔移至回收站失敗。可能仍存在重複的 operonId。",
@@ -4011,5 +4011,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "58acc5905cd2a3476b7648d57a25beb90a65098225c5cf944f6a876f460c8a14"
+  "sourceVersion": "bd35726df4bea09808b1be617c1b58f320d1c0e3f005741c366a4bc25f7bcf87"
 }

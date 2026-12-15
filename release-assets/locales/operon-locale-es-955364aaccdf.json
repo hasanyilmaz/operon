@@ -948,7 +948,7 @@
       "hybridTasksEmojiUnsupported": "No se puede convertir una línea que mezcla campos en línea de Operon con metadatos de emoji de Tasks.",
       "indexRebuilding": "Reconstruyendo índice...",
       "indexRebuilt": "Índice reconstruido — {{count}} tareas",
-      "indexRecoveringOpenSource": "Se está recuperando el índice de tareas. Por ahora se abrirá el archivo fuente.",
+      "indexRecoveringOpenSource": "Se está recuperando el índice de tareas. Puedes seguir trabajando en el archivo de origen.",
       "indexRecoveryNeedsReview": "No se pudo recuperar el índice de tareas automáticamente. Abre Diagnóstico del índice para revisarlo.",
       "inlineCopied": "Línea de tarea en línea copiada al portapapeles",
       "inlineCreatedTrashFailed": "Tarea en línea creada, pero falló mover el archivo de origen a la papelera. Puede quedar un operonId duplicado.",
@@ -4011,5 +4011,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "bc0c48081bc3e0bac633c1eba93e244d5eb516b2192df01ce27da4b84521fc9c"
+  "sourceVersion": "2295f3bd2f763be9cf76855fe7e2679c590c1e2c632d8853c9da46915a626d2e"
 }

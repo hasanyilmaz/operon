@@ -35,6 +35,7 @@ import { SecondaryIndexes } from './secondary-indexes';
 import { clonePipeline, Pipeline, resolveWorkflowStatus } from '../types/pipeline';
 import { resolveYamlTaskEffectiveTimestamps } from '../core/yaml-task-file-stat-sync';
 import { isOperonExcludedPath } from '../core/operon-path-exclusions';
+import { runAsyncAction } from '../core/async-action';
 import {
 	enginePerfLog,
 	enginePerfNow,
@@ -2378,13 +2379,19 @@ export class OperonIndexer {
 	}
 
 	/** Do not queue a foreground open behind the scan that is restoring trust. */
-	useSourceDuringRecovery(): boolean {
+	useSourceDuringRecovery(filePath?: string): boolean {
 		if (!this.startupMarkerRequired && !this.recoveryRequired && !this.syncRecovery) return false;
 		if (!this.manualNoticeShown && !this.sourceNoticeShown && !this.shuttingDown) {
 			this.sourceNoticeShown = true;
 			this.onIndexRecoveryNotice?.('source');
 		}
-		void this.retryIndexV8Recovery();
+		// A late note can arrive without a successful modify event. Its silent
+		// refresh already wakes recovery and coalesces concurrent opens.
+		if (filePath && this.recovery?.waitingForMarkdown && this.isPathIndexable(filePath)) {
+			runAsyncAction('recovery source refresh failed', () => this.reindexFilePath(filePath, { notify: false }));
+		} else {
+			void this.retryIndexV8Recovery();
+		}
 		return true;
 	}
 

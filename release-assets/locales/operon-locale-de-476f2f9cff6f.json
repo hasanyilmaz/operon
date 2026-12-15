@@ -948,7 +948,7 @@
       "hybridTasksEmojiUnsupported": "Eine Zeile, die Operon-Inline-Felder mit Tasks-Emoji-Metadaten mischt, kann nicht umgewandelt werden.",
       "indexRebuilding": "Index wird neu aufgebaut…",
       "indexRebuilt": "Index neu aufgebaut — {{count}} Aufgaben",
-      "indexRecoveringOpenSource": "Der Aufgabenindex wird wiederhergestellt. Vorerst wird die Quelldatei geöffnet.",
+      "indexRecoveringOpenSource": "Der Aufgabenindex wird wiederhergestellt. Sie können in der Quelldatei weiterarbeiten.",
       "indexRecoveryNeedsReview": "Der Aufgabenindex konnte nicht automatisch wiederhergestellt werden. Öffne die Indexdiagnose, um ihn zu überprüfen.",
       "inlineCopied": "Inline-Aufgabenzeile in die Zwischenablage kopiert",
       "inlineCreatedTrashFailed": "Inline-Aufgabe erstellt, aber das Verschieben der Quelldatei in den Papierkorb ist fehlgeschlagen. Eine doppelte operonId könnte verbleiben.",
@@ -4011,5 +4011,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "372ce4caaef29883815b465988d04731f4ae6cc52567f1b45a83d628eee14f3e"
+  "sourceVersion": "03b4bb95eeea63ccf66fbc4d43baacfbc0425770931b7b6f7cbe7b2bb6928fbc"
 }

@@ -163,7 +163,7 @@
 		"miniCalendarOpenFailed": "No se pudo abrir esta nota. Inténtalo de nuevo.",
 		"miniCalendarNoteUnavailable": "No se pudo encontrar o crear la nota. Revisa los ajustes de notas diarias o semanales.",
 		"miniCalendarEditorUnavailable": "No se pudo verificar la identidad de la tarea. Se abrirá el archivo fuente.",
-		"indexRecoveringOpenSource": "Se está recuperando el índice de tareas. Por ahora se abrirá el archivo fuente.",
+		"indexRecoveringOpenSource": "Se está recuperando el índice de tareas. Puedes seguir trabajando en el archivo de origen.",
 		"indexRecoveryNeedsReview": "No se pudo recuperar el índice de tareas automáticamente. Abre Diagnóstico del índice para revisarlo.",
 		"trackerStateChanged": "El temporizador cambió o no se pudo verificar. Comprueba su estado actual e inténtalo de nuevo.",
 		"createdInlineTaskOpenFailed": "La tarea se creó, pero no se pudo abrir su vista.",

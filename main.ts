@@ -21931,14 +21931,16 @@ export default class OperonPlugin extends Plugin {
   });
   win?.addEventListener('blur', invalidate);
   let ready = false;
-  const stillOwnsOpening = () => ready || current();
-  const unavailable = () => { if (current()) new Notice(t('notifications', 'currentFileEditorUnavailable')); };
+  const canPrepare = () => current() && !this.indexer.useSourceDuringRecovery(path);
+  const unavailable = () => { if (canPrepare()) new Notice(t('notifications', 'currentFileEditorUnavailable')); };
   try {
+   if (!canPrepare()) return;
    await this.indexer.reindexFilePath(path, { notify: false });
-   if (!current()) return;
+   if (!canPrepare()) return;
    const source = await readTaskEditorMarkdown(this.app, file, this.getMarkdownViewsForPath(path));
+   if (!canPrepare()) return;
    const scanned = await scanFileWithMappings(this.app, file, this.settings.keyMappings, source);
-   if (!current()) return;
+   if (!canPrepare()) return;
    const identity = this.getQuickSwitcherFileTaskId(file);
    const target = resolveFileLightboxOpening(file, 'editor', {
     isExcalidraw: candidate => this.isExcalidrawTaskSource(candidate),
@@ -21947,7 +21949,7 @@ export default class OperonPlugin extends Plugin {
    });
    const provider = getNativeTaskWorkspaceProvider(this.app);
    if (!target || !provider) { unavailable(); return; }
-   const canOpen = () => stillOwnsOpening() && (ready || this.getQuickSwitcherFileTaskId(file) === identity);
+   const canOpen = () => ready || (canPrepare() && this.getQuickSwitcherFileTaskId(file) === identity);
    if (target.kind === 'editor') {
     const descriptor = await provider.resolve(file, target.id);
     if (!canOpen()) return;
@@ -24996,10 +24998,13 @@ export default class OperonPlugin extends Plugin {
 		this.coreQuickSwitcher ??= new CoreQuickSwitcherIntegration(this.app, {
 			behavior: () => this.settings.workspaceTweaksCoreQuickSwitcherOpenBehavior,
 			prepareOpening: (file, behavior, anchor) => {
+				// Only Markdown editor requests need the index, including checks while the editor loads.
+				const fileTaskId = () => this.indexer?.useSourceDuringRecovery(file.path)
+					? undefined : this.getQuickSwitcherFileTaskId(file);
 				const opening = resolveCoreQuickSwitcherFileOpening(file, behavior, {
 					isExcalidraw: candidate => this.isExcalidrawTaskSource(candidate),
 					basesEnabled: () => isPluginEnabled(getInternalPlugin(this.app, 'bases')),
-					fileTaskId: candidate => this.getQuickSwitcherFileTaskId(candidate),
+					fileTaskId,
 				});
 				if (!opening) return null;
 				getLightboxOwnerLeaf(this.app, anchor.ownerDocument);
@@ -25008,10 +25013,10 @@ export default class OperonPlugin extends Plugin {
 					&& this.app.vault.getAbstractFileByPath(path) === file;
 				if (opening.kind === 'editor') {
 					return () => this.openEditorForId(opening.id, opening.showSource, anchor,
-						() => canOpen() && this.getQuickSwitcherFileTaskId(file) === opening.id);
+						() => canOpen() && fileTaskId() === opening.id);
 				}
 				return () => openFileLightbox(this.app, anchor, { file, subpath: '' },
-					() => canOpen() && (opening.kind !== 'properties' || this.getQuickSwitcherFileTaskId(file) === null),
+					() => canOpen() && (opening.kind !== 'properties' || fileTaskId() === null),
 					opening.kind === 'properties' ? { showSource: opening.showSource } : undefined);
 			},
 			onOpenError: error => {

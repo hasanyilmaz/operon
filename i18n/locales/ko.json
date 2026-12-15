@@ -163,7 +163,7 @@
 		"miniCalendarOpenFailed": "이 노트를 열 수 없습니다. 다시 시도하세요.",
 		"miniCalendarNoteUnavailable": "노트를 찾거나 만들 수 없습니다. 일간 또는 주간 노트 설정을 확인하세요.",
 		"miniCalendarEditorUnavailable": "작업 식별 정보를 확인할 수 없습니다. 소스 파일을 엽니다.",
-		"indexRecoveringOpenSource": "작업 인덱스를 복구하고 있습니다. 우선 소스 파일을 엽니다.",
+		"indexRecoveringOpenSource": "작업 인덱스를 복구하고 있습니다. 원본 파일에서 계속 작업할 수 있습니다.",
 		"indexRecoveryNeedsReview": "작업 인덱스를 자동으로 복구하지 못했습니다. 인덱스 진단을 열어 확인하세요.",
 		"trackerStateChanged": "타이머가 변경되었거나 상태를 확인할 수 없습니다. 현재 상태를 확인한 후 다시 시도하세요.",
 		"createdInlineTaskOpenFailed": "작업은 생성되었지만 해당 보기를 열 수 없습니다.",
