@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed an **Invalid snapshot** error that could prevent **Operon Notify** from syncing reminders when local time matched UTC, including in the UK during winter.
-- Fixed an issue where a temporary sync delay could prevent **Mini Calendar** from opening daily or weekly **File Tasks** in the **Task Editor** until you restarted Obsidian.
+- Fixed an issue where the task index could fail to recover after a temporary sync delay. This could prevent notes from opening in the **Task Editor** or **Property Editor** until you restarted Obsidian.
 
 ### Validation
 
