@@ -7,8 +7,8 @@ import {
 	buildMobileNotificationsSnapshotFromCandidates,
 	buildMobileNotificationsTaskCandidate,
 	parseExistingMobileNotificationsProducerState,
+	parseExistingMobileNotificationsSnapshot,
 	resolveMobileNotificationsTimezone,
-	validateMobileNotificationsSnapshot,
 	type ExistingMobileNotificationsProducerState,
 	type MobileNotificationsSnapshot,
 	type MobileNotificationsTaskCandidate,
@@ -468,7 +468,7 @@ export class MobileNotificationsExporter {
 			this.clearExternalRecovery();
 			return;
 		}
-		const external = parseMobileNotificationsSnapshot(raw);
+		const external = parseExistingMobileNotificationsSnapshot(raw);
 		if (!external) {
 			this.scheduleExternalRecovery();
 			return;
@@ -624,18 +624,8 @@ async function readExistingMobileNotificationsSnapshot(
 	try {
 		if (!await adapter.exists(path)) return null;
 		const raw = await adapter.read(path);
-		const snapshot = parseMobileNotificationsSnapshot(raw);
+		const snapshot = parseExistingMobileNotificationsSnapshot(raw);
 		return snapshot ? { raw, snapshot } : null;
-	} catch {
-		return null;
-	}
-}
-
-function parseMobileNotificationsSnapshot(raw: string): MobileNotificationsSnapshot | null {
-	try {
-		const snapshot = JSON.parse(raw) as MobileNotificationsSnapshot;
-		validateMobileNotificationsSnapshot(snapshot);
-		return snapshot;
 	} catch {
 		return null;
 	}
