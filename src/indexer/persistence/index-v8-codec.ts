@@ -319,6 +319,35 @@ export async function buildIndexV8Manifest(
 	return { manifest, manifestPayload: stableCompactStringify(manifest) };
 }
 
+export function shardDescriptorsEqual(left: IndexShardDescriptorV8, right: IndexShardDescriptorV8): boolean {
+	return left.shardId === right.shardId
+		&& left.path === right.path
+		&& left.sha256 === right.sha256
+		&& left.bytes === right.bytes
+		&& left.sourceCount === right.sourceCount
+		&& left.taskInstanceCount === right.taskInstanceCount;
+}
+
+export function hasValidIndexV8Provenance(value: Pick<IndexManifestV8, 'committedAt' | 'lastFullScanAt'>): boolean {
+	return Date.parse(value.lastFullScanAt) <= Date.parse(value.committedAt);
+}
+
+/** Compare verified content only. Writes still require the exact active manifest. */
+export function sameIndexV8Content(left: IndexManifestV8, right: IndexManifestV8): boolean {
+	return hasValidIndexV8Provenance(left) && hasValidIndexV8Provenance(right)
+		&& left.schemaVersion === right.schemaVersion
+		&& left.layoutVersion === right.layoutVersion
+		&& left.coherenceBasis === right.coherenceBasis
+		&& left.indexSemanticsSignature === right.indexSemanticsSignature
+		&& left.partition.algorithm === right.partition.algorithm
+		&& left.partition.key === right.partition.key
+		&& left.partition.shardCount === right.partition.shardCount
+		&& left.totals.sourceCount === right.totals.sourceCount
+		&& left.totals.taskInstanceCount === right.totals.taskInstanceCount
+		&& left.shards.length === right.shards.length
+		&& left.shards.every((descriptor, index) => shardDescriptorsEqual(descriptor, right.shards[index]));
+}
+
 export function decodeIndexV8Manifest(payload: string): IndexManifestV8 {
 	const parsed = parseJsonObject(payload, 'manifest');
 	assertManifestShape(parsed);

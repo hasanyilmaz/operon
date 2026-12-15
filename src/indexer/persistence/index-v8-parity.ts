@@ -2,11 +2,12 @@ import type { IndexedTask, IndexedTaskInstance, IndexData } from '../../types/fi
 import { SecondaryIndexes } from '../secondary-indexes';
 import {
 	deriveIndexV8InstanceKey,
-	hydrateIndexV8Shards,
+	hydrateValidatedIndexV8Snapshot,
 	sha256Hex,
 	stableCompactStringify,
 	validateIndexV8Snapshot,
 	type IndexV8SourceStat,
+	type ValidatedIndexV8Snapshot,
 } from './index-v8-codec';
 import type { IndexV8Snapshot } from './index-v8-contract';
 import { normalizeIndexV8SourcePath } from './index-v8-partition';
@@ -146,13 +147,15 @@ export async function assertIndexV8IncrementalParity(
  */
 export async function compareIndexV8Parity(
 	authority: IndexData,
-	snapshot: IndexV8Snapshot,
+	snapshot: IndexV8Snapshot | ValidatedIndexV8Snapshot,
 	nowMs: number = Date.now(),
 	sourceStats: ReadonlyMap<string, IndexV8SourceStat> = new Map(),
 	nativeSources?: ReadonlyMap<string, PersistedNativePropertySource>,
 ): Promise<IndexV8ParityResult> {
-	const validated = await validateIndexV8Snapshot(snapshot.manifestPayload, snapshot.shardPayloads);
-	const hydrated = hydrateIndexV8Shards(validated.shards, nowMs);
+	const validated = 'shardPayloads' in snapshot
+		? await validateIndexV8Snapshot(snapshot.manifestPayload, snapshot.shardPayloads)
+		: snapshot;
+	const hydrated = hydrateValidatedIndexV8Snapshot(validated, nowMs);
 	const left = normalizeIndexState(
 		new Map(Object.entries(authority.tasks)),
 		getAuthorityInstances(authority),
@@ -221,7 +224,7 @@ export async function compareIndexV8Parity(
 
 export async function assertIndexV8Parity(
 	authority: IndexData,
-	snapshot: IndexV8Snapshot,
+	snapshot: IndexV8Snapshot | ValidatedIndexV8Snapshot,
 	nowMs: number = Date.now(),
 	sourceStats: ReadonlyMap<string, IndexV8SourceStat> = new Map(),
 	nativeSources?: ReadonlyMap<string, PersistedNativePropertySource>,

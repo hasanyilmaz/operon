@@ -4,9 +4,12 @@ import { enginePerfLog, enginePerfNow } from '../../core/engine-perf';
 import { getActiveWindow } from '../../core/dom-compat';
 import {
 	buildIndexV8Snapshot,
+	decodeIndexV8Manifest,
 	getIndexV8CanonicalInstanceKeys,
+	hasValidIndexV8Provenance,
 	IndexV8CodecError,
 	projectIndexDataToV8Sources,
+	sameIndexV8Content,
 	type IndexV8SourceStat,
 } from './index-v8-codec';
 import type { IndexV8CoherenceBasis } from './index-v8-contract';
@@ -20,6 +23,7 @@ import {
 	IndexV8StorageError,
 	type IndexV8CommitResult,
 	type IndexV8IncrementalCommit,
+	type IndexV8LoadResult,
 	type IndexV8SnapshotPayloads,
 } from './index-v8-store';
 import {
@@ -62,6 +66,8 @@ export interface IndexV8PersistenceStatus {
 export type IndexV8RuntimePhase = 'idle' | 'sync-settling' | 'rebasing' | 'recovery-required';
 
 export interface IndexV8PersistenceStore {
+	load?(): Promise<IndexV8LoadResult>;
+	manifestPayloadMatches?(expectedPayload: string): Promise<boolean>;
 	commit(snapshot: IndexV8SnapshotPayloads): Promise<IndexV8CommitResult>;
 	commitIncremental?(input: IndexV8IncrementalCommit): Promise<IndexV8CommitResult>;
 }
@@ -156,6 +162,14 @@ export class IndexV8PersistenceCoordinator {
 		return this.primaryBaselineManifestPayload === manifestPayload;
 	}
 
+	/** Equal shards preserve duplicate membership. CAS must follow the exact new payload. */
+	adoptEquivalentBaseline(loaded: Extract<IndexV8LoadResult, { status: 'loaded' }>): boolean {
+		if (!this.primaryBaselineManifestPayload || !this.primaryBaselineMembership
+			|| !sameIndexV8Content(decodeIndexV8Manifest(this.primaryBaselineManifestPayload), loaded.manifest)) return false;
+		this.primaryBaselineManifestPayload = loaded.manifestPayload;
+		return true;
+	}
+
 	/** Adopt a manifest that has already passed the store's full startup validation. */
 	adoptVerifiedBaseline(manifestPayload: string, authority: Readonly<IndexData>): void {
 		this.primaryBaselineManifestPayload = manifestPayload;
@@ -191,6 +205,10 @@ export class IndexV8PersistenceCoordinator {
 		if (!this.isEnabled()) {
 			throw new IndexV8StorageError('INVALID_SNAPSHOT', 'V8 primary persistence is disabled for this session');
 		}
+		if (!hasValidIndexV8Provenance(input)) {
+			// A scan from a faster clock cannot be the basis for this local edit.
+			throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'V8 full scan is newer than the pending edit');
+		}
 		const compileStartedAt = enginePerfNow();
 		const compiled = await compileIndexV8Incremental({
 			...(this.primaryBaselineManifestPayload
@@ -209,53 +227,56 @@ export class IndexV8PersistenceCoordinator {
 		});
 		const compileMs = enginePerfNow() - compileStartedAt;
 		let committed: IndexV8CommitResult | null = null;
-		if (compiled.status === 'changed') {
-			if (compiled.mode === 'full') {
-				const snapshot = {
-					manifest: compiled.manifest,
-					manifestPayload: compiled.manifestPayload,
-					shards: [],
-					shardPayloads: compiled.changedShardPayloads,
-				};
+		let { manifest, manifestPayload } = compiled;
+		if (compiled.mode === 'full') {
+			const active = compiled.status === 'unchanged' ? await this.store.load?.() : null;
+			const snapshot = {
+				manifest, manifestPayload, shards: [], shardPayloads: compiled.changedShardPayloads,
+			};
+			if (active?.status === 'loaded' && sameIndexV8Content(manifest, active.manifest)) {
+				await assertIndexV8Parity(input.indexData, active.validatedSnapshot, Date.now(), input.sourceStats, input.nativeSources);
+				if (!await this.store.manifestPayloadMatches?.(active.manifestPayload)) {
+					throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Active V8 snapshot changed during verification');
+				}
+				manifest = active.manifest;
+				manifestPayload = active.manifestPayload;
+			} else {
+				// Only the exact original manifest may reuse a full scan to restore missing shards.
+				if (compiled.status === 'unchanged' && !(active?.status === 'incomplete' && active.manifestPayload === manifestPayload)) {
+					throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Active V8 snapshot changed during the full scan');
+				}
 				await assertIndexV8Parity(input.indexData, snapshot, Date.now(), input.sourceStats, input.nativeSources);
 				committed = await this.store.commit({
-					manifestPayload: compiled.manifestPayload,
-					shardPayloads: compiled.changedShardPayloads,
+					manifestPayload, shardPayloads: snapshot.shardPayloads,
 					...(compiled.expectedBaseSnapshotId && compiled.expectedBaseManifestPayload ? {
 						expectedBaseSnapshotId: compiled.expectedBaseSnapshotId,
 						expectedBaseManifestPayload: compiled.expectedBaseManifestPayload,
 					} : { expectedBaseMissing: true }),
 				});
-			} else {
-				if (!this.store.commitIncremental
-					|| !compiled.expectedBaseSnapshotId
-					|| !compiled.expectedBaseManifestPayload) {
-					throw new IndexV8StorageError('INVALID_SNAPSHOT', 'Incremental V8 store contract is unavailable');
-				}
-				if (!input.incrementalParityProjection) {
-					throw new IndexV8StorageError('INVALID_SNAPSHOT', 'Incremental V8 parity projection is unavailable');
-				}
-				await assertIndexV8IncrementalParity(input.indexData, input.incrementalParityProjection);
-				committed = await this.store.commitIncremental({
-					expectedBaseSnapshotId: compiled.expectedBaseSnapshotId,
-					expectedBaseManifestPayload: compiled.expectedBaseManifestPayload,
-					manifestPayload: compiled.manifestPayload,
-					changedShardPayloads: compiled.changedShardPayloads,
-				});
 			}
-			this.primaryBaselineManifestPayload = compiled.manifestPayload;
-			this.primaryBaselineMembership = compiled.baselineMembership;
-		} else {
-			// An unchanged projection still proves that the latest RAM membership
-			// matches the active content-addressed snapshot.
-			this.primaryBaselineMembership = compiled.baselineMembership;
+		} else if (compiled.status === 'changed') {
+			if (!this.store.commitIncremental || !compiled.expectedBaseSnapshotId || !compiled.expectedBaseManifestPayload) {
+				throw new IndexV8StorageError('INVALID_SNAPSHOT', 'Incremental V8 store contract is unavailable');
+			}
+			if (!input.incrementalParityProjection) {
+				throw new IndexV8StorageError('INVALID_SNAPSHOT', 'Incremental V8 parity projection is unavailable');
+			}
+			await assertIndexV8IncrementalParity(input.indexData, input.incrementalParityProjection);
+			committed = await this.store.commitIncremental({
+				expectedBaseSnapshotId: compiled.expectedBaseSnapshotId,
+				expectedBaseManifestPayload: compiled.expectedBaseManifestPayload,
+				manifestPayload,
+				changedShardPayloads: compiled.changedShardPayloads,
+			});
 		}
+		this.primaryBaselineManifestPayload = manifestPayload;
+		this.primaryBaselineMembership = compiled.baselineMembership;
 		const result: IndexV8PersistResult = {
-			status: compiled.status === 'unchanged' ? 'unchanged' : committed?.status ?? 'committed',
+			status: committed?.status ?? 'unchanged',
 			mode: compiled.mode,
 			sequence: input.sequence,
-			snapshotId: compiled.manifest.snapshotId,
-			committedAt: compiled.manifest.committedAt,
+			snapshotId: manifest.snapshotId,
+			committedAt: manifest.committedAt,
 			dirtyShardCount: compiled.dirtyShardIds.length,
 			shardsWritten: committed?.shardsWritten ?? 0,
 			shardsReused: committed?.shardsReused ?? compiled.shardsReused,

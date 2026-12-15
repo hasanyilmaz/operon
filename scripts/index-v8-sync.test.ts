@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import type { App } from 'obsidian';
+import { TFile, type App } from 'obsidian';
 import type { IndexData } from '../src/types/fields';
 import { DEFAULT_SETTINGS } from '../src/types/settings';
 import { OperonIndexer } from '../src/indexer/indexer';
+import { getNativePropertyIndex } from '../src/indexer/native-property-index';
 import { buildIndexV8SemanticsSignature } from '../src/indexer/persistence/index-v8-semantics';
 import { buildWorkflowStatusSemanticsSignature } from '../src/core/workflow-status-semantics';
 import { startIndexV8CleanupMaintenance } from '../src/indexer/persistence/index-v8-maintenance-scheduler';
 import { setOperonEnginePerfDebug } from '../src/core/engine-perf';
 import {
+	buildIndexV8Manifest,
 	buildIndexV8Snapshot,
+	decodeIndexV8Manifest,
 	getIndexV8CanonicalInstanceKeys,
 	projectIndexDataToV8Sources,
 	validateIndexV8Snapshot,
@@ -523,6 +526,181 @@ async function testReusedShardFingerprintCache(): Promise<void> {
 	equal(adapter.files.get(paths.manifestPath), first.manifestPayload);
 }
 
+function syncDevice(adapter: IndexV8MemoryAdapter) {
+	const file = new (TFile as unknown as new (path: string) => TFile)('Weekly/Week.md');
+	const note = { text: '---\noperonId: week051\n---\n' };
+	file.stat = { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: note.text.length };
+	const counts = { scans: 0, reads: 0, waits: 0 };
+	const app = {
+		vault: {
+			getMarkdownFiles: () => { counts.scans++; return [file]; },
+			getAbstractFileByPath: (path: string) => path === file.path ? file : null,
+			read: async () => { counts.reads++; return note.text; },
+		},
+		metadataCache: { getFileCache: () => null },
+	} as unknown as App;
+	getNativePropertyIndex(app).configure(DEFAULT_SETTINGS);
+	const store = new IndexV8Store(adapter.asDataAdapter(), paths);
+	const writer = new IndexV8PersistenceCoordinator(store);
+	let now = Date.now();
+	const indexer = new OperonIndexer(app, { getSettings: () => DEFAULT_SETTINGS } as never, writer, store, {
+		now: () => now,
+		delay: async ms => { now += ms; counts.waits++; },
+	});
+	const edit = (body: string) => {
+		note.text = '---\noperonId: week051\n---\n' + body;
+		file.stat.mtime += 5_000;
+		file.stat.size = note.text.length;
+	};
+	return { indexer, store, writer, counts, file, edit };
+}
+
+function indexWrites(adapter: IndexV8MemoryAdapter): string[] {
+	return adapter.operations.filter(operation => /^(?:write|process|rename|remove|copy|mkdir):/.test(operation));
+}
+
+async function publishSameContent(adapter: IndexV8MemoryAdapter, committedAt: string, lastFullScanAt = committedAt) {
+	const active = decodeIndexV8Manifest(adapter.files.get(paths.manifestPath)!);
+	const published = await buildIndexV8Manifest({
+		...active, committedAt, lastFullScanAt, descriptors: active.shards,
+	});
+	adapter.setFile(paths.manifestPath, published.manifestPayload);
+	return published;
+}
+
+async function testEquivalentPublicationsConverge(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const a = syncDevice(adapter);
+	await a.indexer.fullReindex();
+	equal(a.indexer.taskCount, 1);
+	const b = syncDevice(adapter);
+	equal((await b.indexer.loadCachedIndex()).status, 'loaded');
+	adapter.operations.length = 0;
+	for (let turn = 0; turn < 6; turn++) {
+		const device = turn % 2 ? a : b;
+		const time = new Date(Date.parse(BASE_TIME) + turn * 1_000).toISOString();
+		const { manifest, manifestPayload } = await publishSameContent(adapter, time);
+		await device.indexer.observeIndexV8ManifestChange();
+		check(device.writer.isVerifiedBaseline(manifestPayload), 'adopt the verified external version without republishing');
+		deepEqual(device.indexer.getIndexRevisionSource().durable, {
+			status: 'available', snapshotId: manifest.snapshotId, committedAt: time,
+		});
+	}
+	deepEqual(a.counts, { scans: 1, reads: 1, waits: 0 });
+	deepEqual(b.counts, { scans: 0, reads: 0, waits: 0 });
+	deepEqual(indexWrites(adapter), [], 'equivalent publications must not bounce between clients');
+
+	const before = a.indexer.getIndexRevisionSource().durable;
+	const generation = a.indexer.getGeneration();
+	await a.indexer.fullReindex();
+	equal(a.counts.scans, 2, 'the explicit rebuild must still scan');
+	equal(a.indexer.getGeneration(), generation + 1);
+	deepEqual(indexWrites(adapter), []);
+	deepEqual(a.indexer.getIndexRevisionSource().durable, before);
+	a.edit('- [ ] Edited {{operonId:: child01}}');
+	await a.indexer.reindexFilePath(a.file.path);
+	await a.indexer.flushPendingPersist();
+	equal(a.indexer.getIndexV8RuntimePhase(), 'idle');
+	const active = decodeIndexV8Manifest(adapter.files.get(paths.manifestPath)!);
+	equal(active.lastFullScanAt, new Date(Date.parse(BASE_TIME) + 5_000).toISOString(),
+		'the next edit must use the persisted full scan provenance');
+	equal(active.totals.taskInstanceCount, 2);
+	equal(a.counts.scans, 2);
+	equal(a.counts.waits, 0);
+	b.edit('- [ ] Edited {{operonId:: child01}}');
+	adapter.operations.length = 0;
+	await b.indexer.observeIndexV8ManifestChange();
+	equal(b.counts.scans, 1, 'real changes must reconcile Markdown');
+	equal(b.indexer.taskCount, 2);
+	deepEqual(indexWrites(adapter), [], 'a matching rebase must not republish');
+}
+
+async function testRebuildVerifiesCurrentSnapshot(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const { indexer, store, edit } = syncDevice(adapter);
+	await indexer.fullReindex();
+	const original = adapter.files.get(paths.manifestPath)!;
+	const descriptor = decodeIndexV8Manifest(original).shards.find(shard => shard.sourceCount > 0)!;
+	const path = paths.rootPath + '/' + descriptor.path;
+	adapter.deleteFile(path);
+	await indexer.fullReindex();
+	equal((await store.load()).status, 'loaded', 'a rebuild still restores a missing shard');
+	equal(indexer.getIndexV8RuntimePhase(), 'idle');
+	equal(adapter.files.get(paths.manifestPath), original);
+
+	// A second client wins while the unchanged rebuild is comparing its projection.
+	const load = store.load.bind(store);
+	const peer = syncDevice(adapter);
+	equal((await peer.indexer.loadCachedIndex()).status, 'loaded');
+	const body = '- [ ] Synced {{operonId:: child03}}';
+	peer.edit(body);
+	store.load = async () => {
+		store.load = load;
+		const previous = await load();
+		await peer.indexer.fullReindex();
+		edit(body);
+		return previous;
+	};
+	await indexer.fullReindex();
+	check(indexer.getIndexV8RuntimePhase() !== 'idle', 'an obsolete verification must trigger reconciliation');
+	const winner = adapter.files.get(paths.manifestPath);
+	check(winner !== original);
+	await indexer.observeIndexV8ManifestChange();
+	equal(adapter.files.get(paths.manifestPath), winner);
+	equal(indexer.getIndexV8RuntimePhase(), 'idle');
+	equal(indexer.getTask('child03')?.primary.filePath, 'Weekly/Week.md');
+}
+
+async function testEquivalentPublicationGuards(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const { indexer, edit, file } = syncDevice(adapter);
+	await indexer.fullReindex();
+	edit('- [ ] Local {{operonId:: child04}}');
+	await indexer.reindexFilePath(file.path);
+	await publishSameContent(adapter, DEVICE_A_TIME);
+	await indexer.observeIndexV8ManifestChange();
+	equal(indexer.getIndexV8RuntimePhase(), 'idle');
+	const reopened = syncDevice(adapter);
+	equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+	equal(reopened.indexer.getTask('child04')?.primary.filePath, file.path);
+
+	const invalid = await publishSameContent(adapter, BASE_TIME, DEVICE_B_TIME);
+	adapter.operations.length = 0;
+	await indexer.observeIndexV8ManifestChange();
+	equal(indexer.getIndexV8RuntimePhase(), 'recovery-required');
+	equal(adapter.files.get(paths.manifestPath), invalid.manifestPayload);
+	deepEqual(indexWrites(adapter), [], 'invalid scan provenance must not be adopted or overwritten');
+}
+
+async function testMonitorDuringCommit(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const device = syncDevice(adapter);
+	const { indexer, file, counts } = device;
+	await indexer.fullReindex();
+	device.edit('First edit');
+	const before = adapter.files.get(paths.manifestPath);
+	let observation: Promise<void> | undefined;
+	let pendingEdit: Promise<void> | undefined;
+	adapter.afterRead = (path, text) => {
+		if (path !== paths.manifestPath || text === before) return;
+		adapter.afterRead = null;
+		observation = indexer.observeIndexV8ManifestChange();
+		device.edit('- [ ] In flight {{operonId:: child02}}');
+		pendingEdit = indexer.reindexFilePath(file.path);
+	};
+	await indexer.fullReindex();
+	check(observation && pendingEdit, 'monitor should fire before postflight finishes');
+	await Promise.all([observation, pendingEdit]);
+	await indexer.flushPendingPersist();
+	equal(counts.scans, 2);
+	equal(counts.waits, 0, 'local writes must not start sync recovery');
+	equal(indexer.getIndexV8RuntimePhase(), 'idle');
+	const reopened = syncDevice(adapter);
+	equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+	equal(reopened.indexer.getTask('week051')?.primary.filePath, file.path);
+	equal(reopened.indexer.getTask('child02')?.primary.filePath, file.path);
+}
+
 function testCoordinatorRuntimePhases(): void {
 	const coordinator = new IndexV8PersistenceCoordinator({
 		commit: async () => { throw new Error('not used'); },
@@ -898,6 +1076,10 @@ async function run(): Promise<void> {
 	await testCleanupPlanSealingAndBudgets();
 	await testCleanupSuppressionAndPartialStop();
 	await testReusedShardFingerprintCache();
+	await testEquivalentPublicationsConverge();
+	await testRebuildVerifiesCurrentSnapshot();
+	await testEquivalentPublicationGuards();
+	await testMonitorDuringCommit();
 	testCoordinatorRuntimePhases();
 	await testBoundedSettleAndVerifiedPersistence();
 	await testSecondCasLossWritesOneRecoveryMarker();
@@ -919,6 +1101,10 @@ async function run(): Promise<void> {
 			'invalid-manifest-cleanup-suppression',
 			'cleanup-partial-stop-on-manifest-change',
 			'mtime-gated-reused-shard-fingerprint',
+			'equivalent-publications-and-incremental-follow-up',
+			'full-rebuild-disk-integrity-and-late-winner',
+			'pending-local-edit-and-invalid-provenance',
+			'monitor-and-edit-during-commit',
 			'runtime-phase-terminal-emergency',
 			'bounded-settle-and-markdown-rebase',
 			'verified-persistence-only',

@@ -14,6 +14,7 @@ import {
 import {
 	finalizeValidatedIndexV8Snapshot,
 	IndexV8CodecError,
+	shardDescriptorsEqual,
 	utf8ByteLength,
 	validateIndexV8ShardBinaryPayload,
 	validateIndexV8ShardPayload,
@@ -1281,7 +1282,7 @@ export class IndexV8Store {
 		return marker.status === 'missing';
 	}
 
-	private async manifestPayloadMatches(expectedPayload: string): Promise<boolean> {
+	async manifestPayloadMatches(expectedPayload: string): Promise<boolean> {
 		try {
 			return await this.readOptionalBounded(
 				this.paths.manifestPath,
@@ -1677,15 +1678,6 @@ function createAsyncLimiter(concurrency: number): <T>(action: () => Promise<T>) 
 
 function sum(outcomes: ShardCommitOutcome[], key: keyof ShardCommitOutcome): number {
 	return outcomes.reduce((total, outcome) => total + Number(outcome[key]), 0);
-}
-
-function shardDescriptorsEqual(left: IndexShardDescriptorV8, right: IndexShardDescriptorV8): boolean {
-	return left.shardId === right.shardId
-		&& left.path === right.path
-		&& left.sha256 === right.sha256
-		&& left.bytes === right.bytes
-		&& left.sourceCount === right.sourceCount
-		&& left.taskInstanceCount === right.taskInstanceCount;
 }
 
 function compareText(left: string, right: string): number {

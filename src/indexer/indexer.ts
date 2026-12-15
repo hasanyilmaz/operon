@@ -81,6 +81,7 @@ import {
 	IndexV8CodecError,
 	buildIndexV8Snapshot,
 	getIndexV8CanonicalInstanceKeys,
+	hasValidIndexV8Provenance,
 	projectIndexDataToV8Sources,
 	type IndexV8SourceStat,
 } from './persistence/index-v8-codec';
@@ -228,6 +229,7 @@ export type CachedIndexLoadResult =
 
 export interface IndexV8ReadStore {
 	load(): Promise<IndexV8LoadResult>;
+	manifestPayloadMatches?(expectedPayload: string): Promise<boolean>;
 	planCleanup?(): Promise<IndexV8CleanupPlan>;
 	applyCleanup?(plan: IndexV8CleanupPlan, isActive?: () => boolean): Promise<IndexV8CleanupResult>;
 	diagnoseMaintenance?(): Promise<IndexV8MaintenanceDiagnostics>;
@@ -399,7 +401,7 @@ export class OperonIndexer {
 	onTasksChanged: ((changes: IndexedTaskDelta[]) => void) | null = null;
 	private readonly reconciliationListeners = new Set<(event: IndexReconciliationEvent) => void>();
 
-	/** ISO timestamp of when the index was last persisted (from loaded cache) */
+	/** Millisecond watermark of the last verified snapshot. */
 	private lastSavedAt: number = 0;
 
 	/** Monotonic token for caches that depend on indexed task state */
@@ -417,7 +419,6 @@ export class OperonIndexer {
 	private lastDurableCommittedAt = '';
 	private durableRevisionState: IndexDurableRevisionState;
 	private durableV8SnapshotId: string | null = null;
-	private durablePersistedAt: string | null = null;
 	private pendingRamOperationCount = 0;
 	private activeRamOperationRelease: (() => void) | null = null;
 	private readonly ramSettlementWaiters = new Set<
@@ -493,9 +494,28 @@ export class OperonIndexer {
 
 	/** Stat-gated monitor entry point. A changed stat is validated before recovery starts. */
 	async observeIndexV8ManifestChange(): Promise<void> {
-		if (!this.indexV8Store || !this.indexV8PersistenceCoordinator || this.shuttingDown || this.recoveryRequired) return;
-		const loaded = await this.indexV8Store.load();
-		if (loaded.status === 'loaded' && this.indexV8PersistenceCoordinator.isVerifiedBaseline?.(loaded.manifestPayload)) return;
+		const store = this.indexV8Store;
+		const writer = this.indexV8PersistenceCoordinator;
+		if (!store || !writer || this.shuttingDown || this.recoveryRequired) return;
+		// Read after any queued write has finished postflight and adopted its baseline.
+		const loaded = await this.enqueueIndexOperation(async () => {
+			if (this.shuttingDown || this.recoveryRequired) return;
+			const current = await store.load();
+			if (current.status !== 'loaded') return current;
+			if (store.manifestPayloadMatches && !await store.manifestPayloadMatches(current.manifestPayload)) return current;
+			if (writer.isVerifiedBaseline(current.manifestPayload)) return;
+			if (this.getIndexV8RuntimePhase() === 'idle' && this.isRamSettled()
+				&& !this.pendingPersistData && !this.startupScheduledReindex
+				&& this.coherenceBasis === 'verified-full-scan'
+				&& this.coherentIndexV8SemanticsSignature === current.manifest.indexSemanticsSignature
+				&& writer.adoptEquivalentBaseline(current)) {
+				this.markDurableRevisionAvailable(current.manifest.snapshotId, current.manifest.committedAt);
+				return;
+			}
+			return current;
+		}, { affectsRam: false });
+		// Recovery enqueues its own work, so it must run outside the operation above.
+		if (!loaded || this.shuttingDown || this.recoveryRequired) return;
 		if (loaded.status === 'invalid' || loaded.status === 'unsupported') {
 			await this.enterCurrentStateRecoveryRequired(loaded.code);
 			return;
@@ -716,7 +736,6 @@ export class OperonIndexer {
 					staged.secondary.rebuild(staged.tasks);
 					const secondaryMs = collectTimings ? enginePerfNow() - secondaryStartedAt : 0;
 					if (collectTimings && loaded.status === 'loaded') loaded.metrics.secondaryRebuildMs = secondaryMs;
-					const committedAtMs = Date.parse(decision.manifest.committedAt);
 					const workflowStatusSemanticsSignature = buildWorkflowStatusSemanticsSignature(
 						this.storage.getSettings({ committedMappings: true }).pipelines,
 					);
@@ -729,8 +748,6 @@ export class OperonIndexer {
 							native.restore(source.path, source.native, `${source.mtimeMs}:${source.sizeBytes}`);
 						}
 					}
-					this.lastSavedAt = committedAtMs;
-					this.lastDurableCommittedAt = decision.manifest.committedAt;
 					this.markDurableRevisionAvailable(
 						decision.manifest.snapshotId,
 						decision.manifest.committedAt,
@@ -2088,8 +2105,6 @@ export class OperonIndexer {
 			return;
 		}
 
-		this.lastSavedAt = Date.parse(primaryResult.committedAt);
-		this.lastDurableCommittedAt = primaryResult.committedAt;
 		this.markDurableRevisionAvailable(primaryResult.snapshotId, primaryResult.committedAt);
 		if (changes.forceFull) {
 			const storage = this.storage as OperonStorage & { clearIndexV8RecoveryRequired?: () => Promise<void> };
@@ -2250,6 +2265,9 @@ export class OperonIndexer {
 			if (loaded.status !== 'loaded') {
 				previousPayload = null;
 				continue;
+			}
+			if (!hasValidIndexV8Provenance(loaded.manifest)) {
+				throw new IndexV8StorageError('INVALID_SNAPSHOT', 'V8 full scan is newer than its commit');
 			}
 			const quiet = this.indexV8RecoveryScheduler.now() - this.lastMarkdownEventAt >= INDEX_V8_MARKDOWN_QUIET_MS;
 			if (quiet && loaded.manifestPayload === previousPayload) return loaded;
@@ -2481,8 +2499,6 @@ export class OperonIndexer {
 				this.coherentWorkflowStatusSemanticsSignature = built.workflowStatusSemanticsSignature;
 				this.coherentIndexV8SemanticsSignature = built.indexV8SemanticsSignature;
 				this.lastFullScanAt = committedAt;
-				this.lastDurableCommittedAt = result.committedAt;
-				this.lastSavedAt = Date.parse(result.committedAt);
 				this.markDurableRevisionAvailable(result.snapshotId, result.committedAt);
 				this.coherenceBasis = 'verified-full-scan';
 				this.generation += 1;
@@ -3187,14 +3203,16 @@ export class OperonIndexer {
 	private markDurableRevisionAvailable(snapshotId: string, persistedAt: string): void {
 		this.durableRevisionState = 'available';
 		this.durableV8SnapshotId = snapshotId;
-		this.durablePersistedAt = persistedAt;
+		this.lastDurableCommittedAt = persistedAt;
+		this.lastSavedAt = Date.parse(persistedAt);
 	}
 
 	private markDurableRevisionState(state: Exclude<IndexDurableRevisionState, 'available'>, preserveBasis = false): void {
 		this.durableRevisionState = state;
 		if (preserveBasis) return;
 		this.durableV8SnapshotId = null;
-		this.durablePersistedAt = null;
+		this.lastDurableCommittedAt = '';
+		this.lastSavedAt = 0;
 	}
 
 	private captureDurableRevisionSnapshot(): Readonly<IndexDurableRevisionSnapshot> {
@@ -3202,7 +3220,7 @@ export class OperonIndexer {
 			return Object.freeze({
 				status: 'available',
 				snapshotId: this.durableV8SnapshotId!,
-				committedAt: this.durablePersistedAt!,
+				committedAt: this.lastDurableCommittedAt,
 			});
 		}
 		return Object.freeze({ status: this.durableRevisionState });
