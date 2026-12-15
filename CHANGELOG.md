@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed an **Invalid snapshot** error that could prevent **Operon Notify** from syncing reminders when local time matched UTC, including in the UK during winter.
+
 ### Validation
+
+- Passed **5,327/5,327** local regression tests.
 
 ## [4.10.1] - 2026-12-11
 
