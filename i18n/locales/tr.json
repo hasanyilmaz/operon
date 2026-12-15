@@ -163,6 +163,8 @@
 		"miniCalendarOpenFailed": "Bu not açılamadı. Lütfen tekrar deneyin.",
 		"miniCalendarNoteUnavailable": "Not bulunamadı veya oluşturulamadı. Günlük veya haftalık not ayarlarınızı kontrol edin.",
 		"miniCalendarEditorUnavailable": "Görev kimliği doğrulanamadı. Kaynak dosya açılıyor.",
+		"indexRecoveringOpenSource": "Görev indeksi kurtarılıyor. Şimdilik kaynak dosya açılıyor.",
+		"indexRecoveryNeedsReview": "Görev indeksi otomatik olarak kurtarılamadı. Kontrol etmek için Dizin tanılaması ekranını açın.",
 		"trackerStateChanged": "Zamanlayıcı değişti veya durumu doğrulanamadı. Güncel durumunu kontrol edip yeniden deneyin.",
 		"createdInlineTaskOpenFailed": "Görev oluşturuldu ancak görünümü açılamadı.",
 		"createdFileTaskOpenFailed": "Görev oluşturuldu ancak görünümü açılamadı.",

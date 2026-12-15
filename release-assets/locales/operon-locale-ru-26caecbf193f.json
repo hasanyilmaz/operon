@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Невозможно преобразовать строку, в которой смешаны встроенные поля Operon и метаданные эмодзи Tasks.",
       "indexRebuilding": "Перестроение индекса...",
       "indexRebuilt": "Индекс перестроен — {{count}} задач",
+      "indexRecoveringOpenSource": "Идёт восстановление индекса задач. Пока откроется исходный файл.",
+      "indexRecoveryNeedsReview": "Не удалось автоматически восстановить индекс задач. Для проверки откройте «Диагностика индекса».",
       "inlineCopied": "Строка встроенной задачи скопирована в буфер обмена",
       "inlineCreatedTrashFailed": "Встроенная задача создана, но не удалось переместить исходный файл в корзину. Возможно, остался дублирующийся operonId.",
       "inlineInsertFailed": "Не удалось вставить встроенную задачу в настроенный целевой файл.",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "b1cebb1f9e20225ed6bd905b2eab43e2be90f611c1d1e02d0f129e45addd1f84"
+  "sourceVersion": "89d49f1e7a0ede470951a849dbd80264be51005adbf0ee9b9f6abf89990f1411"
 }

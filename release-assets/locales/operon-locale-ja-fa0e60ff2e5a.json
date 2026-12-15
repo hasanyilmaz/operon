@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Operon インラインフィールドと Tasks 絵文字メタデータが混在する行は変換できません。",
       "indexRebuilding": "インデックスを再構築中...",
       "indexRebuilt": "インデックスを再構築しました — {{count}} 件のタスク",
+      "indexRecoveringOpenSource": "タスクのインデックスを復旧中です。ひとまずソースファイルを開きます。",
+      "indexRecoveryNeedsReview": "タスクのインデックスを自動復旧できませんでした。「インデックス診断」を開いて確認してください。",
       "inlineCopied": "インラインタスク行をクリップボードにコピーしました",
       "inlineCreatedTrashFailed": "インラインタスクを作成しましたが、元ファイルのゴミ箱への移動に失敗しました。重複した operonId が残っている可能性があります。",
       "inlineInsertFailed": "設定された対象ファイルにインラインタスクを挿入できませんでした。",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "99dd2e8ad865d192496c7d6909db0799ce04613e17caa17898c5e328eec91be0"
+  "sourceVersion": "eb86a547119dc44239cc78dd149faf2afc156ff2ea53c09558656f78043b6d2b"
 }

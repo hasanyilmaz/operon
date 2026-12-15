@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Impossibile convertire una riga che unisce campi in linea Operon a metadati emoji Tasks.",
       "indexRebuilding": "Ricostruzione dell'indice in corso...",
       "indexRebuilt": "Indice ricostruito — {{count}} attività",
+      "indexRecoveringOpenSource": "Ripristino dell’indice delle attività in corso. Per ora si aprirà il file sorgente.",
+      "indexRecoveryNeedsReview": "Impossibile ripristinare automaticamente l’indice delle attività. Apri Diagnostica indice per verificarlo.",
       "inlineCopied": "Riga di attività in linea copiata negli appunti",
       "inlineCreatedTrashFailed": "Attività in linea creata, ma lo spostamento del file di origine nel cestino non è riuscito. Potrebbe rimanere un operonId duplicato.",
       "inlineInsertFailed": "Inserimento dell'attività in linea nel file di destinazione configurato non riuscito.",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "093a04c9b632c83085fa050f5f73df5e9d3de262f4eebc3ff27097e3755a8a5a"
+  "sourceVersion": "d609bd31398f3012ac4d3a18f830e67d863d81e64dae01b109557d9bb30eae0c"
 }

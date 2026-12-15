@@ -58,7 +58,7 @@ function fixture(kind, task, mode, mobile = false) {
  subject.resolveOrCreatePeriodicNoteResult = async (requestedKind, date, prepared, canCommit) => {
   events.push(['resolve', requestedKind, date, canCommit()]); return { file, wasCreated: true, noticeShown: false };
  };
- subject.indexer = { getLiveReadAuthoritySnapshot: () => ({ state: 'verified' }), reindexFilePath: async () => { events.push(['indexed']); } };
+ subject.indexer = { useSourceDuringRecovery: () => false, getLiveReadAuthoritySnapshot: () => ({ state: 'verified' }), reindexFilePath: async () => { events.push(['indexed']); } };
  subject.getMarkdownViewsForPath = () => [];
  subject.getQuickSwitcherFileTaskId = () => task ? 'file-id' : null;
  subject.isExcalidrawTaskSource = () => false;
@@ -153,6 +153,23 @@ for (const kind of ['daily', 'weekly']) for (const task of [false, true]) {
   } finally { gate.resolve(); Notice.onNotice = null; }
  });
 }
+for (const kind of ['daily', 'weekly']) for (const mode of ['editor', 'source-and-editor']) {
+ test(`${kind} ${mode} opens source immediately while recovering and respects the next click`, async () => {
+  const f = fixture(kind, true, mode), blocked = deferred();
+  let recovering = true;
+  f.subject.indexer.useSourceDuringRecovery = () => recovering;
+  f.subject.indexer.getLiveReadAuthoritySnapshot = () => ({ state: recovering ? 'recovery-required' : 'verified' });
+  f.subject.indexer.reindexFilePath = async () => blocked.promise;
+  const opening = f.subject.openMiniCalendarNote(f.request);
+  await tick();
+  try { assert.equal(f.events.at(-1)[0], 'source'); }
+  finally { recovering = false; blocked.resolve(); await opening; }
+  assert.deepEqual(f.events.map(event => event[0]), ['resolve', 'source']);
+  await f.subject.openMiniCalendarNote(f.request);
+  assert.deepEqual(f.events.at(-1), ['task', 'file-id', mode === 'source-and-editor']);
+ });
+}
+
 test('new task waits for indexing; source identity prevents stale or excluded tasks becoming Properties', async () => {
  const f = fixture('daily', true, 'editor'); const gate = deferred(); let indexed = false;
  f.subject.indexer.reindexFilePath = async () => { await gate.promise; indexed = true; };

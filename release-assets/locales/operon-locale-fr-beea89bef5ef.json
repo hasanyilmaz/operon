@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Impossible de convertir une ligne qui mélange des champs en ligne Operon et des métadonnées emoji Tasks.",
       "indexRebuilding": "Reconstruction de l'index...",
       "indexRebuilt": "Index reconstruit — {{count}} tâches",
+      "indexRecoveringOpenSource": "La récupération de l’index des tâches est en cours. Le fichier source s’ouvre en attendant.",
+      "indexRecoveryNeedsReview": "La récupération automatique de l’index des tâches a échoué. Ouvrez Diagnostic de l'index pour le vérifier.",
       "inlineCopied": "Ligne de tâche en ligne copiée dans le presse-papiers",
       "inlineCreatedTrashFailed": "Tâche en ligne créée, mais le déplacement du fichier source vers la corbeille a échoué. Un doublon d'operonId peut subsister.",
       "inlineInsertFailed": "Échec de l'insertion de la tâche en ligne dans le fichier cible configuré.",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "acf9b3cc2aa71214614a16bbae584746b6b5957d78e3cf4324074cc58dbea24d"
+  "sourceVersion": "ddd93b112b3c511ddfd1c60366862633c8c5a66dec3b468df91b03cf1f85721e"
 }

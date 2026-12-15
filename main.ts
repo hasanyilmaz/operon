@@ -16913,6 +16913,11 @@ export default class OperonPlugin extends Plugin {
 		const indexV8Store = new IndexV8Store(this.app.vault.adapter, this.storage.indexV8Paths);
 		const indexV8PersistenceCoordinator = new IndexV8PersistenceCoordinator(indexV8Store);
 		this.indexer = new OperonIndexer(this.app, this.storage, indexV8PersistenceCoordinator, indexV8Store);
+		this.indexer.onIndexRecoveryNotice = kind => {
+			new Notice(kind === 'source'
+				? t('notifications', 'indexRecoveringOpenSource')
+				: t('notifications', 'indexRecoveryNeedsReview'));
+		};
 		await this.bindAgentRuntimeServices();
 		this.reminderDeliveryController = new ReminderDeliveryController({
 			app: this.app,
@@ -17670,6 +17675,7 @@ export default class OperonPlugin extends Plugin {
 		const checkVisibleAfterResume = (): void => {
 			if (doc.hidden) return;
 			this.indexV8CleanupMaintenance?.request();
+			void this.indexer.retryIndexV8Recovery();
 			void this.checkIndexV8ManifestStat();
 		};
 		this.registerInterval(win.setInterval(checkVisible, 30_000));
@@ -17729,6 +17735,7 @@ export default class OperonPlugin extends Plugin {
 
 	onunload(): void {
 		this.agentRuntimeLifecycle.beginUnloading();
+		this.indexer?.stopIndexRecoveryOnUnload();
 		this.finishAutomationStartup(false);
 		this.startupAutomationRuns.clear();
 		this.automationFileMoves.close();
@@ -21851,7 +21858,8 @@ export default class OperonPlugin extends Plugin {
 			return;
 		}
 		let identity: string | null | undefined;
-		if (behavior !== 'source') {
+		const recovering = behavior !== 'source' && this.indexer.useSourceDuringRecovery();
+		if (behavior !== 'source' && !recovering) {
 			// A new File Task must reach the index before choosing its editor. Verify
 			// current source too: an excluded or stale task must never become Properties.
 			await this.indexer.reindexFilePath(path, { notify: false });
@@ -21880,7 +21888,9 @@ export default class OperonPlugin extends Plugin {
 			fileTaskId: () => identity,
 		});
 		if (!opening) {
-			new Notice(t('notifications', 'miniCalendarEditorUnavailable'));
+			if (!recovering && !this.indexer.useSourceDuringRecovery()) {
+				new Notice(t('notifications', 'miniCalendarEditorUnavailable'));
+			}
 			await openFileLightboxAsync(this.app, anchor, { file, subpath: '' }, canOpen);
 		} else if (opening.kind === 'editor') {
 			await this.openEditorForId(opening.id, opening.showSource, anchor,

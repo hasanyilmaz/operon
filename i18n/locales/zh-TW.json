@@ -163,6 +163,8 @@
 		"miniCalendarOpenFailed": "無法開啟此筆記。請重試。",
 		"miniCalendarNoteUnavailable": "無法找到或建立筆記。請檢查日記或週記設定。",
 		"miniCalendarEditorUnavailable": "無法驗證任務身分。將開啟來源檔案。",
+		"indexRecoveringOpenSource": "正在復原任務索引。暫時開啟來源檔案。",
+		"indexRecoveryNeedsReview": "無法自動復原任務索引。請開啟「索引診斷」進行檢查。",
 		"trackerStateChanged": "計時器已變更或無法驗證。請檢查其目前狀態後再試一次。",
 		"createdInlineTaskOpenFailed": "任務已建立，但無法開啟其檢視。",
 		"createdFileTaskOpenFailed": "任務已建立，但無法開啟其檢視。",

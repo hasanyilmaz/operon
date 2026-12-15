@@ -163,6 +163,8 @@
 		"miniCalendarOpenFailed": "Diese Notiz konnte nicht geöffnet werden. Bitte erneut versuchen.",
 		"miniCalendarNoteUnavailable": "Die Notiz konnte nicht gefunden oder erstellt werden. Prüfe die Einstellungen für tägliche oder wöchentliche Notizen.",
 		"miniCalendarEditorUnavailable": "Die Aufgabenidentität konnte nicht bestätigt werden. Die Quelldatei wird geöffnet.",
+		"indexRecoveringOpenSource": "Der Aufgabenindex wird wiederhergestellt. Vorerst wird die Quelldatei geöffnet.",
+		"indexRecoveryNeedsReview": "Der Aufgabenindex konnte nicht automatisch wiederhergestellt werden. Öffne die Indexdiagnose, um ihn zu überprüfen.",
 		"trackerStateChanged": "Der Timer wurde geändert oder konnte nicht überprüft werden. Prüfe seinen aktuellen Zustand und versuche es erneut.",
 		"createdInlineTaskOpenFailed": "Die Aufgabe wurde erstellt, aber ihre Ansicht konnte nicht geöffnet werden.",
 		"createdFileTaskOpenFailed": "Die Aufgabe wurde erstellt, ihre Ansicht konnte jedoch nicht geöffnet werden.",

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Não é possível converter uma linha que mistura campos inline do Operon com metadados de emoji Tasks.",
       "indexRebuilding": "Reconstruindo índice...",
       "indexRebuilt": "Índice reconstruído — {{count}} tarefas",
+      "indexRecoveringOpenSource": "O índice de tarefas está sendo recuperado. Por enquanto, o arquivo fonte será aberto.",
+      "indexRecoveryNeedsReview": "Não foi possível recuperar o índice de tarefas automaticamente. Abra Diagnóstico do índice para verificá-lo.",
       "inlineCopied": "Linha de tarefa inline copiada para a área de transferência",
       "inlineCreatedTrashFailed": "Tarefa inline criada, mas falhou o movimento do arquivo de origem para a lixeira. O operonId duplicado pode permanecer.",
       "inlineInsertFailed": "Falha ao inserir a tarefa inline no arquivo de destino configurado.",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "77d373f82f58b9a85261e9b8af562d8f7c292bfbd7aa430143d437c2efc8aaff"
+  "sourceVersion": "9042c1cdbdc017832cc2ceea13f69827e256c3865988e919604a9d63abb94d80"
 }

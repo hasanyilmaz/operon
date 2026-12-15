@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Eine Zeile, die Operon-Inline-Felder mit Tasks-Emoji-Metadaten mischt, kann nicht umgewandelt werden.",
       "indexRebuilding": "Index wird neu aufgebaut…",
       "indexRebuilt": "Index neu aufgebaut — {{count}} Aufgaben",
+      "indexRecoveringOpenSource": "Der Aufgabenindex wird wiederhergestellt. Vorerst wird die Quelldatei geöffnet.",
+      "indexRecoveryNeedsReview": "Der Aufgabenindex konnte nicht automatisch wiederhergestellt werden. Öffne die Indexdiagnose, um ihn zu überprüfen.",
       "inlineCopied": "Inline-Aufgabenzeile in die Zwischenablage kopiert",
       "inlineCreatedTrashFailed": "Inline-Aufgabe erstellt, aber das Verschieben der Quelldatei in den Papierkorb ist fehlgeschlagen. Eine doppelte operonId könnte verbleiben.",
       "inlineInsertFailed": "Die Inline-Aufgabe konnte nicht in die konfigurierte Zieldatei eingefügt werden.",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "02870d34fa24c1be1498aecb46290e9672de3e31c364c4316fdeef5ff027d5bf"
+  "sourceVersion": "372ce4caaef29883815b465988d04731f4ae6cc52567f1b45a83d628eee14f3e"
 }

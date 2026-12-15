@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "No se puede convertir una línea que mezcla campos en línea de Operon con metadatos de emoji de Tasks.",
       "indexRebuilding": "Reconstruyendo índice...",
       "indexRebuilt": "Índice reconstruido — {{count}} tareas",
+      "indexRecoveringOpenSource": "Se está recuperando el índice de tareas. Por ahora se abrirá el archivo fuente.",
+      "indexRecoveryNeedsReview": "No se pudo recuperar el índice de tareas automáticamente. Abre Diagnóstico del índice para revisarlo.",
       "inlineCopied": "Línea de tarea en línea copiada al portapapeles",
       "inlineCreatedTrashFailed": "Tarea en línea creada, pero falló mover el archivo de origen a la papelera. Puede quedar un operonId duplicado.",
       "inlineInsertFailed": "No se pudo insertar la tarea en línea en el archivo de destino configurado.",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "66e3923038a1ea095c0460ea3cebd5a875a12182c1ecf19ab69d1751ef343bc0"
+  "sourceVersion": "bc0c48081bc3e0bac633c1eba93e244d5eb516b2192df01ce27da4b84521fc9c"
 }

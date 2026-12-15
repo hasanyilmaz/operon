@@ -163,6 +163,8 @@
 		"miniCalendarOpenFailed": "Impossibile aprire questa nota. Riprova.",
 		"miniCalendarNoteUnavailable": "Impossibile trovare o creare la nota. Controlla le impostazioni delle note giornaliere o settimanali.",
 		"miniCalendarEditorUnavailable": "Impossibile verificare l’identità dell’attività. Apertura del file sorgente.",
+		"indexRecoveringOpenSource": "Ripristino dell’indice delle attività in corso. Per ora si aprirà il file sorgente.",
+		"indexRecoveryNeedsReview": "Impossibile ripristinare automaticamente l’indice delle attività. Apri Diagnostica indice per verificarlo.",
 		"trackerStateChanged": "Il timer è cambiato o non è stato possibile verificarlo. Controlla il suo stato attuale e riprova.",
 		"createdInlineTaskOpenFailed": "L’attività è stata creata, ma non è stato possibile aprire la sua vista.",
 		"createdFileTaskOpenFailed": "L’attività è stata creata, ma non è stato possibile aprire la relativa vista.",

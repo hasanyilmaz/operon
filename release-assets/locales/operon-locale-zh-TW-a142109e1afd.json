@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "無法轉換混合了 Operon 行內欄位與 Tasks 表情符號後設資料的行。",
       "indexRebuilding": "正在重建索引……",
       "indexRebuilt": "索引已重建 — {{count}} 個任務",
+      "indexRecoveringOpenSource": "正在復原任務索引。暫時開啟來源檔案。",
+      "indexRecoveryNeedsReview": "無法自動復原任務索引。請開啟「索引診斷」進行檢查。",
       "inlineCopied": "行內任務行已複製到剪貼簿",
       "inlineCreatedTrashFailed": "已建立行內任務，但將原始檔移至回收站失敗。可能仍存在重複的 operonId。",
       "inlineInsertFailed": "將行內任務插入到配置的目標檔案失敗。",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "feed53957ca21c9fe1d1924fab114970798ce078ee1903ed9a989386db52fc66"
+  "sourceVersion": "58acc5905cd2a3476b7648d57a25beb90a65098225c5cf944f6a876f460c8a14"
 }

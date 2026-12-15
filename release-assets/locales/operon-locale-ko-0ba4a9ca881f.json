@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Operon 인라인 필드와 Tasks 이모지 메타데이터가 섞인 줄은 변환할 수 없습니다.",
       "indexRebuilding": "인덱스 다시 구축 중...",
       "indexRebuilt": "인덱스를 다시 구축했습니다 — 작업 {{count}}개",
+      "indexRecoveringOpenSource": "작업 인덱스를 복구하고 있습니다. 우선 소스 파일을 엽니다.",
+      "indexRecoveryNeedsReview": "작업 인덱스를 자동으로 복구하지 못했습니다. 인덱스 진단을 열어 확인하세요.",
       "inlineCopied": "인라인 작업 줄을 클립보드에 복사했습니다",
       "inlineCreatedTrashFailed": "인라인 작업은 생성되었지만 원본 파일을 휴지통으로 이동하지 못했습니다. 중복 operonId가 남아 있을 수 있습니다.",
       "inlineInsertFailed": "설정된 대상 파일에 인라인 작업을 삽입하지 못했습니다.",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "06e221ca7fb8c18c9eba6e45e876f622af3c118311d0408b70d8ac2eee9810a1"
+  "sourceVersion": "69dc87bb1549abe34a3869071c5fbe3e7f79756226fe74078edbd7c190f2393b"
 }

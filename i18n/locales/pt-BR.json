@@ -163,6 +163,8 @@
 		"miniCalendarOpenFailed": "Não foi possível abrir esta nota. Tente novamente.",
 		"miniCalendarNoteUnavailable": "Não foi possível encontrar ou criar a nota. Verifique as configurações de notas diárias ou semanais.",
 		"miniCalendarEditorUnavailable": "Não foi possível verificar a identidade da tarefa. Abrindo o arquivo fonte.",
+		"indexRecoveringOpenSource": "O índice de tarefas está sendo recuperado. Por enquanto, o arquivo fonte será aberto.",
+		"indexRecoveryNeedsReview": "Não foi possível recuperar o índice de tarefas automaticamente. Abra Diagnóstico do índice para verificá-lo.",
 		"trackerStateChanged": "O temporizador mudou ou não pôde ser verificado. Confira o estado atual e tente novamente.",
 		"createdInlineTaskOpenFailed": "A tarefa foi criada, mas não foi possível abrir sua visualização.",
 		"createdFileTaskOpenFailed": "A tarefa foi criada, mas não foi possível abrir sua visualização.",

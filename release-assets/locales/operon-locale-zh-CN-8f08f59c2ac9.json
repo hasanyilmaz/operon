@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3964,
-  "keyFingerprint": "3e329ebf166532e49a812e3f6231b5ccda7330b5e3836e607a91c43aa408e36f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "无法转换混合了 Operon 行内字段与 Tasks 表情符号元数据的行。",
       "indexRebuilding": "正在重建索引……",
       "indexRebuilt": "索引已重建 — {{count}} 个任务",
+      "indexRecoveringOpenSource": "正在恢复任务索引。暂时打开源文件。",
+      "indexRecoveryNeedsReview": "无法自动恢复任务索引。请打开“索引诊断”进行检查。",
       "inlineCopied": "行内任务行已复制到剪贴板",
       "inlineCreatedTrashFailed": "已创建行内任务，但将源文件移至回收站失败。可能仍存在重复的 operonId。",
       "inlineInsertFailed": "将行内任务插入到配置的目标文件失败。",
@@ -4009,5 +4011,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "fb8033d5ba502df4ef197b67ff761b1d7768dc722f9ffb4c89c714b5079f6166"
+  "sourceVersion": "7cd20df4e74896ff7295c4ff7bb3c4d52d5bd12c2357c35bf1af36dd98415eef"
 }
