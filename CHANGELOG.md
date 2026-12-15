@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### New
+
+- The new **Move file to** action in **Automations** moves matching **File Tasks** to a folder you choose. For example, a single rule can archive completed tasks and update their properties. By default, Operon asks for confirmation before moving more than five files at once.
+
 ### Validation
+
+- Passed **5,328/5,328** local regression tests.
 
 ## [4.10.1] - 2026-12-11
 
