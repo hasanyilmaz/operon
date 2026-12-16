@@ -24170,14 +24170,14 @@ export default class OperonPlugin extends Plugin {
 		return activeTableLeaf ?? this.app.workspace.getLeaf(true);
 	}
 
-	private getMarkdownViewForEditorView(editorView: EditorView): MarkdownView | null {
-		for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
-				const view = leaf.view;
-				if (!(view instanceof MarkdownView)) continue;
-				if (getEditorViewFromEditor(view.editor) === editorView) return view;
-			}
-			return null;
+	private getMarkdownViewForEditorView(editorView: EditorView, includeLightbox = false): MarkdownView | null {
+		const tabs = this.app.workspace.getLeavesOfType('markdown');
+		const leaves = includeLightbox ? tabs.concat(getNativeLightboxLeaves(this.app)) : tabs;
+		for (const { view } of leaves) {
+			if (view instanceof MarkdownView && getEditorViewFromEditor(view.editor) === editorView) return view;
 		}
+		return null;
+	}
 
 	/** Filter-only enumeration: never changes normal workspace navigation semantics. */
 	private getDynamicFileTaskFilterMarkdownViews(): MarkdownView[] {
@@ -24393,22 +24393,22 @@ export default class OperonPlugin extends Plugin {
 
 		this.registerEditorExtension(nativeLightboxBodyExtension(this.app));
 		this.registerEditorExtension(ext);
-			this.registerEditorExtension(operonLivePreviewClassicTaskConvertExtension({
-				getFilePath: (editorView: EditorView) => this.getFilePathForEditorView(editorView),
-				getSettings: () => this.settings,
-				convertTasksEmojiLine: (lineNumber: number, editorView: EditorView) => {
-					const view = this.getMarkdownViewForEditorView(editorView);
-					if (!view) return;
-					runAsyncAction('convert tasks emoji line from live preview failed', () => this.settings.inlineTaskOpenCreatorBeforeConversion
-                        ? this.openCheckboxConversionCreator(view.editor, view, lineNumber)
-                        : this.handleConvertTasksEmojiLineToOperonInlineTaskCommand(view.editor, view, lineNumber));
-				},
-				upgradePlainCheckboxLine: (lineNumber: number, editorView: EditorView) => {
-					const view = this.getMarkdownViewForEditorView(editorView);
-					if (!view) return;
-					runAsyncAction('checkbox conversion failed',()=>this.settings.inlineTaskOpenCreatorBeforeConversion
-                        ? this.openCheckboxConversionCreator(view.editor, view, lineNumber)
-                        : this.upgradePlainCheckboxLineToOperonInlineTask(view.editor, view, lineNumber));
+		this.registerEditorExtension(operonLivePreviewClassicTaskConvertExtension({
+			getFilePath: (editorView: EditorView) => this.getFilePathForEditorView(editorView),
+			getSettings: () => this.settings,
+			convertTasksEmojiLine: (lineNumber: number, editorView: EditorView) => {
+				const view = this.getMarkdownViewForEditorView(editorView, true);
+				if (!view) return;
+				runAsyncAction('convert tasks emoji line from live preview failed', () => this.settings.inlineTaskOpenCreatorBeforeConversion
+					? this.openCheckboxConversionCreator(view.editor, view, lineNumber)
+					: this.handleConvertTasksEmojiLineToOperonInlineTaskCommand(view.editor, view, lineNumber));
+			},
+			upgradePlainCheckboxLine: (lineNumber: number, editorView: EditorView) => {
+				const view = this.getMarkdownViewForEditorView(editorView, true);
+				if (!view) return;
+				runAsyncAction('checkbox conversion failed', () => this.settings.inlineTaskOpenCreatorBeforeConversion
+					? this.openCheckboxConversionCreator(view.editor, view, lineNumber)
+					: this.upgradePlainCheckboxLineToOperonInlineTask(view.editor, view, lineNumber));
 			},
 		}));
 		this.registerEditorExtension(operonLivePreviewTaskWikilinkOverlayExtension({
