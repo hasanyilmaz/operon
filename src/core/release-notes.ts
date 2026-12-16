@@ -13,6 +13,14 @@ const RELEASE_NOTE_LIMIT = 5;
 
 export const OPERON_RELEASE_NOTES: OperonReleaseNote[] = [
 	{
+		version: "4.11.0",
+		date: "2026-12-16",
+		title: "Operon 4.11.0 — Move File Tasks with Automations",
+		showOnUpdate: true,
+		bannerUrl: "https://raw.githubusercontent.com/hasanyilmaz/operon/0effe75cf959249e9d020b04b776395c23f709af/docs/media/MEDIA-DOCS-156-4.png",
+		body: "When you start watching a series, one rule can move its note to your **Watching** folder, add the **watching** tag, and remove **waiting**.\n\n### Move file to\n\n- In **Settings → Operon → Tasks → Automations**, choose **Add Rule**. Set your **Scope** and **Triggers**, then choose **Actions → Move file to** and pick a folder.\n- Each rule can include one move. All actions in that rule apply only to **File Tasks**. Inline tasks stay in their note and move with it.\n- **Preview before you activate.** Click the count beside **Run** to review existing matches. Saving an active Auto rule can move those files immediately. After that, the rule runs once each time a file starts matching.\n- **Ask before moving files** defaults to **5**. If six files are ready to move, Operon asks before moving any of them. Choose **Always ask** or set a limit from **1** to **10**.\n\n### Task Router\n\n- **Pipeline Locations** and **Archive pipeline locations** still work, but both will be retired in a future release. Use **Automations** for new rules. When the same change triggers both, Automations takes priority.\n\n### Fixes\n\n- **Task Editor** and **Property Editor** can open again after a temporary sync delay without restarting Obsidian. While the index recovers, you can keep working in the source note.\n- In **Lightbox**, you can now use **+** to convert a checkbox to an Operon task, including when you choose **Show Source** in **Task Editor**.\n- **Operon Notify** can sync reminders when your local time matches UTC, including during winter in the UK. This fixes the **Invalid snapshot** error.\n\n### Updated Docs\n\n- [[DOCS-156 Automations|Automations]]\n- [[DOCS-136 Task Router|Task Router]]\n- [[DOCS-013 File tasks|File Tasks]]\n- [[DOCS-052 Completed task review|Completed Task Review]]\n- [[DOCS-054 Missing tasks|Missing Tasks]]\n- And 8 more updated docs."
+	},
+	{
 		version: "4.10.1",
 		date: "2026-12-11",
 		title: "Operon 4.10.1",
