@@ -3,6 +3,10 @@ const URI_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
 const PORTABLE_SEGMENT_FORBIDDEN_RE = /[<>:"|?*]/u;
 const WINDOWS_RESERVED_DEVICE_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/iu;
 
+export function isVaultConfigPath(path: string, configDir: string): boolean {
+	return path.split('/', 1)[0].toLowerCase() === configDir.toLowerCase();
+}
+
 /** Strict portable vault-relative path validation, without an Obsidian runtime dependency. */
 export function isSafeVaultRelativePath(value: string): boolean {
 	if (

@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### New
+
+- The new **Move file to** action in **Automations** moves matching **File Tasks** to a folder you choose. For example, a single rule can archive completed tasks and update their properties. By default, Operon asks for confirmation before moving more than five files at once.
+
+### Fixed
+
+- Fixed an **Invalid snapshot** error that could prevent **Operon Notify** from syncing reminders when local time matched UTC, including in the UK during winter.
+- Fixed an issue where the task index could fail to recover after a temporary sync delay. This could prevent notes from opening in the **Task Editor** or **Property Editor** until you restarted Obsidian.
+- Fixed the **+** button so you can convert checkboxes to Operon tasks in **Lightbox**, including when you use **Show Source** in the **Task Editor**.
+
 ### Validation
+
+- Passed **5,331/5,331** local regression tests.
 
 ## [4.10.1] - 2026-12-11
 

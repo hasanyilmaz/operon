@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Operon 인라인 필드와 Tasks 이모지 메타데이터가 섞인 줄은 변환할 수 없습니다.",
       "indexRebuilding": "인덱스 다시 구축 중...",
       "indexRebuilt": "인덱스를 다시 구축했습니다 — 작업 {{count}}개",
+      "indexRecoveringOpenSource": "작업 인덱스를 복구하고 있습니다. 원본 파일에서 계속 작업할 수 있습니다.",
+      "indexRecoveryNeedsReview": "작업 인덱스를 자동으로 복구하지 못했습니다. 인덱스 진단을 열어 확인하세요.",
       "inlineCopied": "인라인 작업 줄을 클립보드에 복사했습니다",
       "inlineCreatedTrashFailed": "인라인 작업은 생성되었지만 원본 파일을 휴지통으로 이동하지 못했습니다. 중복 operonId가 남아 있을 수 있습니다.",
       "inlineInsertFailed": "설정된 대상 파일에 인라인 작업을 삽입하지 못했습니다.",
@@ -1208,11 +1210,23 @@
       "automationDeleteAction": "작업 삭제",
       "automationEditRule": "자동화 규칙 편집",
       "automationField": "작업 필드",
+      "automationFieldFailure": "필드 업데이트 실패",
       "automationFilterOnly": "필터 전용",
       "automationInactive": "비활성",
       "automationInvalid": "잘못된 값",
       "automationMode": "실행 모드",
       "automationModifiedGroup": "마지막 수정: {{date}}",
+      "automationMoveConfirmation": "파일 이동 전 확인",
+      "automationMoveConfirmationDesc": "이동할 파일 수가 이 한도를 초과하면 확인을 요청합니다. 중복되거나 건너뛴 파일은 제외합니다.",
+      "automationMoveCount": "이동할 파일",
+      "automationMoveEmpty": "폴더를 선택하거나 규칙을 비활성 상태로 저장하세요.",
+      "automationMoveFailure": "이동 실패",
+      "automationMoveFolderUnavailable": "대상 폴더를 사용할 수 없습니다.",
+      "automationMoveInlineOnly": "이 규칙은 인라인 작업에만 적용됩니다. 이동하려면 파일 작업이 필요하므로 어떤 동작도 실행되지 않습니다.",
+      "automationMoveSkipped": "건너뛴 파일",
+      "automationMoveTo": "파일 이동 위치",
+      "automationMoveUnknown": "결과를 확인하세요",
+      "automationMovedCount": "이동한 파일",
       "automationName": "자동화 이름",
       "automationNextPage": "다음 페이지",
       "automationNoLimit": "제한 없음",
@@ -3997,5 +4011,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "b959bd46a3e8e22f648a3f96272b435126bd96282c6eff529a109d708ffa0f65"
+  "sourceVersion": "ce63d669cf7e6c5c28972743b5c64a067b80d336ec3f7e64ad6c0bff64665909"
 }

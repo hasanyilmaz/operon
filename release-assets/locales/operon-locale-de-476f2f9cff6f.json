@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Eine Zeile, die Operon-Inline-Felder mit Tasks-Emoji-Metadaten mischt, kann nicht umgewandelt werden.",
       "indexRebuilding": "Index wird neu aufgebaut…",
       "indexRebuilt": "Index neu aufgebaut — {{count}} Aufgaben",
+      "indexRecoveringOpenSource": "Der Aufgabenindex wird wiederhergestellt. Sie können in der Quelldatei weiterarbeiten.",
+      "indexRecoveryNeedsReview": "Der Aufgabenindex konnte nicht automatisch wiederhergestellt werden. Öffne die Indexdiagnose, um ihn zu überprüfen.",
       "inlineCopied": "Inline-Aufgabenzeile in die Zwischenablage kopiert",
       "inlineCreatedTrashFailed": "Inline-Aufgabe erstellt, aber das Verschieben der Quelldatei in den Papierkorb ist fehlgeschlagen. Eine doppelte operonId könnte verbleiben.",
       "inlineInsertFailed": "Die Inline-Aufgabe konnte nicht in die konfigurierte Zieldatei eingefügt werden.",
@@ -1208,11 +1210,23 @@
       "automationDeleteAction": "Aktion entfernen",
       "automationEditRule": "Automatisierungsregel bearbeiten",
       "automationField": "Aktionsfeld",
+      "automationFieldFailure": "Feld nicht aktualisiert",
       "automationFilterOnly": "Nur Filter",
       "automationInactive": "Inaktiv",
       "automationInvalid": "Ungültiger Wert",
       "automationMode": "Ausführungsmodus",
       "automationModifiedGroup": "Zuletzt geändert: {{date}}",
+      "automationMoveConfirmation": "Vor dem Verschieben von Dateien fragen",
+      "automationMoveConfirmationDesc": "Nachfragen, wenn mehr Dateien als angegeben verschoben werden. Übersprungene Dateien zählen nicht mit.",
+      "automationMoveCount": "Zu verschiebende Dateien",
+      "automationMoveEmpty": "Wähle einen Ordner oder speichere die Regel als inaktiv.",
+      "automationMoveFailure": "Verschieben fehlgeschlagen",
+      "automationMoveFolderUnavailable": "Der Zielordner ist nicht verfügbar.",
+      "automationMoveInlineOnly": "Diese Regel gilt nur für Inline-Aufgaben. Zum Verschieben ist eine Dateiaufgabe erforderlich. Keine Aktion wird ausgeführt.",
+      "automationMoveSkipped": "Übersprungene Dateien",
+      "automationMoveTo": "Datei verschieben nach",
+      "automationMoveUnknown": "Ergebnis prüfen",
+      "automationMovedCount": "Verschobene Dateien",
       "automationName": "Name der Automatisierung",
       "automationNextPage": "Nächste Seite",
       "automationNoLimit": "Kein Limit",
@@ -3997,5 +4011,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "82651ea1e74a6310358bbc11d9fc3467ab0f9654f3239603077ba05b5b7adcbb"
+  "sourceVersion": "03b4bb95eeea63ccf66fbc4d43baacfbc0425770931b7b6f7cbe7b2bb6928fbc"
 }

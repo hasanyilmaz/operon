@@ -1,5 +1,6 @@
 import type { IndexedTask, IndexedTaskInstance } from '../../types/fields';
 import {
+	hasValidIndexV8Provenance,
 	hydrateValidatedIndexV8Snapshot,
 	type IndexV8SourceStat,
 } from './index-v8-codec';
@@ -66,13 +67,7 @@ export function prepareIndexV8Startup(
 			cachedSignature: manifest.indexSemanticsSignature,
 		};
 	}
-	const committedAtMs = Date.parse(manifest.committedAt);
-	const lastFullScanAtMs = Date.parse(manifest.lastFullScanAt);
-	if (!Number.isFinite(committedAtMs)
-		|| !Number.isFinite(lastFullScanAtMs)
-		|| lastFullScanAtMs > committedAtMs) {
-		return invalidFallback('INVALID_PROVENANCE');
-	}
+	if (!hasValidIndexV8Provenance(manifest)) return invalidFallback('INVALID_PROVENANCE');
 
 	const sourceStats = new Map<string, IndexV8SourceStat>();
 	for (const shard of validated.shards) {

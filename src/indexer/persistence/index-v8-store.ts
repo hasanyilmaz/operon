@@ -14,6 +14,7 @@ import {
 import {
 	finalizeValidatedIndexV8Snapshot,
 	IndexV8CodecError,
+	shardDescriptorsEqual,
 	utf8ByteLength,
 	validateIndexV8ShardBinaryPayload,
 	validateIndexV8ShardPayload,
@@ -225,6 +226,8 @@ export interface IndexV8StoreOptions {
 }
 
 export type IndexV8StorageErrorCode =
+	| 'SOURCE_SCAN_FAILED'
+	| 'RECOVERY_CONTENT_MISMATCH'
 	| 'INVALID_SNAPSHOT'
 	| 'BASE_SNAPSHOT_CHANGED'
 	| 'CONTENT_ADDRESS_CONFLICT'
@@ -432,7 +435,7 @@ export class IndexV8Store {
 		}
 	}
 
-	async commit(snapshot: IndexV8SnapshotPayloads): Promise<IndexV8CommitResult> {
+	async commit(snapshot: IndexV8SnapshotPayloads, assertCurrent?: () => void): Promise<IndexV8CommitResult> {
 		const requestedAt = enginePerfNow();
 		const sealedSnapshot: IndexV8SnapshotPayloads = {
 			manifestPayload: snapshot.manifestPayload,
@@ -472,18 +475,34 @@ export class IndexV8Store {
 			}
 			const preflightMs = enginePerfNow() - preflightStartedAt;
 
+			const restoring = sealedSnapshot.expectedBaseManifestPayload === sealedSnapshot.manifestPayload;
+			// A recovery may advance a complete base only while all its shards are still present.
+			if (assertCurrent && !restoring) {
+				const active = await this.load();
+				if (active.status !== 'loaded' || active.manifestPayload !== sealedSnapshot.expectedBaseManifestPayload) {
+					throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Recovery base no longer complete');
+				}
+			}
+			assertCurrent?.();
 			const ensureStartedAt = enginePerfNow();
 			await this.ensureFolder(this.paths.rootPath);
 			await this.ensureFolder(this.paths.shardsPath);
 			const ensureFoldersMs = enginePerfNow() - ensureStartedAt;
 
+			// Check before creating any shard. The final compare-and-swap still guards activation.
+			if (sealedSnapshot.expectedBaseMissing && await this.adapter.exists(this.paths.manifestPath)) {
+				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Active V8 manifest already present');
+			}
+			if (restoring && !await this.manifestPayloadMatches(sealedSnapshot.manifestPayload)) {
+				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Active V8 manifest changed before shard restoration');
+			}
 			const shardStartedAt = enginePerfNow();
 			const outcomes = await mapBounded(manifest.shards, this.ioConcurrency, async descriptor => {
 				const payload = sealedSnapshot.shardPayloads.get(descriptor.shardId);
 				if (payload === undefined) {
 					throw new IndexV8StorageError('INVALID_SNAPSHOT', `Missing payload for shard ${descriptor.shardId}`);
 				}
-				return await this.commitShard(descriptor.shardId, descriptor.sha256, payload);
+				return await this.commitShard(descriptor.shardId, descriptor.sha256, payload, assertCurrent);
 			});
 			const shardPhaseMs = enginePerfNow() - shardStartedAt;
 
@@ -507,6 +526,7 @@ export class IndexV8Store {
 					const manifestWriteStartedAt = enginePerfNow();
 					if (expectedBaseManifest) {
 						await this.adapter.process(this.paths.manifestPath, currentManifest => {
+							assertCurrent?.();
 							if (currentManifest !== sealedSnapshot.expectedBaseManifestPayload) {
 								throw new IndexV8StorageError(
 									'BASE_SNAPSHOT_CHANGED',
@@ -550,7 +570,7 @@ export class IndexV8Store {
 					throw new IndexV8StorageError('MANIFEST_POSTFLIGHT_FAILED', 'Persisted V8 manifest differs from the committed payload');
 				}
 			} catch (error) {
-				await this.restoreManifestBestEffort(existingManifest, rollbackManifest);
+				if (!restoring) await this.restoreManifestBestEffort(existingManifest, rollbackManifest);
 				if (error instanceof IndexV8StorageError) throw error;
 				throw new IndexV8StorageError('MANIFEST_POSTFLIGHT_FAILED', 'V8 manifest write or verification failed');
 			}
@@ -561,12 +581,12 @@ export class IndexV8Store {
 			try {
 				postflight = await this.load();
 			} catch {
-				await this.restoreManifestBestEffort(existingManifest, sealedSnapshot.manifestPayload);
+				if (!restoring) await this.restoreManifestBestEffort(existingManifest, sealedSnapshot.manifestPayload);
 				throw new IndexV8StorageError('SNAPSHOT_POSTFLIGHT_FAILED', 'Committed V8 snapshot could not be read during postflight');
 			}
 			const postflightMs = enginePerfNow() - postflightStartedAt;
 			if (postflight.status !== 'loaded' || postflight.manifest.snapshotId !== manifest.snapshotId) {
-				await this.restoreManifestBestEffort(existingManifest, sealedSnapshot.manifestPayload);
+				if (!restoring) await this.restoreManifestBestEffort(existingManifest, sealedSnapshot.manifestPayload);
 				throw new IndexV8StorageError('SNAPSHOT_POSTFLIGHT_FAILED', `Committed V8 snapshot failed postflight with status ${postflight.status}`);
 			}
 
@@ -1281,7 +1301,19 @@ export class IndexV8Store {
 		return marker.status === 'missing';
 	}
 
-	private async manifestPayloadMatches(expectedPayload: string): Promise<boolean> {
+	/** Negative hint only. A present shard always needs normal snapshot validation. */
+	async stillMissingShard(base: Extract<IndexV8LoadResult, { status: 'incomplete' }>): Promise<boolean> {
+		const gap = base.manifest.shards.find(shard => shard.shardId === base.missingShardIds[0]);
+		if (!gap) return false;
+		try {
+			return !await this.adapter.exists(this.getShardPath(gap.shardId, gap.sha256))
+				&& await this.manifestPayloadMatches(base.manifestPayload);
+		} catch {
+			return false;
+		}
+	}
+
+	async manifestPayloadMatches(expectedPayload: string): Promise<boolean> {
 		try {
 			return await this.readOptionalBounded(
 				this.paths.manifestPath,
@@ -1406,7 +1438,9 @@ export class IndexV8Store {
 		}
 	}
 
-	private async commitShard(shardId: IndexV8ShardId, sha256: string, payload: string): Promise<ShardCommitOutcome> {
+	private async commitShard(
+		shardId: IndexV8ShardId, sha256: string, payload: string, assertCurrent?: () => void,
+	): Promise<ShardCommitOutcome> {
 		const path = this.getShardPath(shardId, sha256);
 		const existsStartedAt = enginePerfNow();
 		const exists = await this.adapter.exists(path);
@@ -1429,6 +1463,7 @@ export class IndexV8Store {
 		}
 
 		const writeStartedAt = enginePerfNow();
+		assertCurrent?.();
 		const written = await this.createContentAddressedShard(path, payload, shardId);
 		writeMs = enginePerfNow() - writeStartedAt;
 		const verifyStartedAt = enginePerfNow();
@@ -1677,15 +1712,6 @@ function createAsyncLimiter(concurrency: number): <T>(action: () => Promise<T>) 
 
 function sum(outcomes: ShardCommitOutcome[], key: keyof ShardCommitOutcome): number {
 	return outcomes.reduce((total, outcome) => total + Number(outcome[key]), 0);
-}
-
-function shardDescriptorsEqual(left: IndexShardDescriptorV8, right: IndexShardDescriptorV8): boolean {
-	return left.shardId === right.shardId
-		&& left.path === right.path
-		&& left.sha256 === right.sha256
-		&& left.bytes === right.bytes
-		&& left.sourceCount === right.sourceCount
-		&& left.taskInstanceCount === right.taskInstanceCount;
 }
 
 function compareText(left: string, right: string): number {

@@ -231,7 +231,7 @@ export function formatOffsetInstant(epochMs: number, timezone: string): string {
 	}).formatToParts(date);
 	const value = (type: Intl.DateTimeFormatPartTypes): string => parts.find(part => part.type === type)?.value ?? '';
 	const zoneName = value('timeZoneName');
-	const offset = zoneName === 'GMT' || zoneName === 'UTC'
+	const offset = /^(?:GMT|UTC)(?:[+-]00:00)?$/u.test(zoneName)
 		? 'Z'
 		: zoneName.match(/^GMT([+-]\d{2}:\d{2})$/u)?.[1];
 	if (!offset) throw new Error(`Operon: could not resolve UTC offset for timezone ${timezone}`);
@@ -246,7 +246,10 @@ export function isSafeVaultMarkdownPath(path: string): boolean {
 	return path.split('/').every(segment => !!segment && segment !== '.' && segment !== '..');
 }
 
-export function validateMobileNotificationsSnapshot(snapshot: MobileNotificationsSnapshot): void {
+export function validateMobileNotificationsSnapshot(
+	snapshot: MobileNotificationsSnapshot,
+	source: 'generated' | 'existing' = 'generated',
+): void {
 	if (snapshot.schemaVersion !== 1 || snapshot.authoritative !== true) throw new Error('Operon: invalid mobile notification contract header');
 	if (!UUID_V4_PATTERN.test(snapshot.vault.id)) throw new Error('Operon: invalid mobile notification vault id');
 	if (!snapshot.vault.name.trim()) throw new Error('Operon: mobile notification vault name is empty');
@@ -296,9 +299,13 @@ export function validateMobileNotificationsSnapshot(snapshot: MobileNotification
 			const order: [number, string] = [notification.triggerAtEpochMs, notification.occurrenceId];
 			if (previousNotification && compareOrder(order, previousNotification) < 0) throw new Error('Operon: notifications are not sorted');
 			previousNotification = order;
+			// Older producers wrote signed zero. Compare without mutating the synced snapshot.
+			const triggerAt = source === 'existing'
+				? notification.triggerAt.replace(/[+-]00:00$/u, 'Z')
+				: notification.triggerAt;
 			if (notification.occurrenceId !== `${task.operonId}@${notification.triggerAtEpochMs}`
 				|| occurrenceIds.has(notification.occurrenceId)
-				|| notification.triggerAt !== formatOffsetInstant(notification.triggerAtEpochMs, snapshot.timezone)
+				|| triggerAt !== formatOffsetInstant(notification.triggerAtEpochMs, snapshot.timezone)
 				|| notification.triggerAtEpochMs < snapshot.window.startEpochMs
 				|| notification.triggerAtEpochMs >= snapshot.window.endEpochMs) {
 				throw new Error('Operon: invalid mobile notification occurrence');
@@ -325,19 +332,24 @@ export interface ExistingMobileNotificationsProducerState {
 	lastGeneratedAtEpochMs: number;
 }
 
-export function parseExistingMobileNotificationsProducerState(
-	raw: string,
-): ExistingMobileNotificationsProducerState | null {
+export function parseExistingMobileNotificationsSnapshot(raw: string): MobileNotificationsSnapshot | null {
 	try {
-		const value = JSON.parse(raw) as MobileNotificationsSnapshot;
-		validateMobileNotificationsSnapshot(value);
-		return {
-			vaultId: value.vault.id,
-			lastGeneratedAtEpochMs: value.generatedAtEpochMs,
-		};
+		const snapshot = JSON.parse(raw) as MobileNotificationsSnapshot;
+		validateMobileNotificationsSnapshot(snapshot, 'existing');
+		return snapshot;
 	} catch {
 		return null;
 	}
+}
+
+export function parseExistingMobileNotificationsProducerState(
+	raw: string,
+): ExistingMobileNotificationsProducerState | null {
+	const snapshot = parseExistingMobileNotificationsSnapshot(raw);
+	return snapshot ? {
+		vaultId: snapshot.vault.id,
+		lastGeneratedAtEpochMs: snapshot.generatedAtEpochMs,
+	} : null;
 }
 
 export function parseExistingMobileNotificationsVaultId(raw: string): string | null {

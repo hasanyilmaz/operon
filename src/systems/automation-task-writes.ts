@@ -1,7 +1,8 @@
-import { TFile, type App } from 'obsidian';
+import { TFile, TFolder, type App } from 'obsidian';
 import type { AutomationChangePlan, AutomationFieldChange } from '../core/automation-change-plan';
 import type { FileTaskPropertyChange } from '../core/file-task-property-draft';
 import { automationTypedListMapping, readAutomationTypedYamlList } from '../core/automation-action-fields';
+import { isOperonExcludedPath } from '../core/operon-path-exclusions';
 import { parseListValue } from '../core/parser';
 import { parseDependencyIdList } from '../core/dependency-graph';
 import { createInlinePropertyReadPlan, readParsedInlinePropertyProjection, type InlinePropertyChange } from '../core/inline-property-source';
@@ -12,12 +13,14 @@ import type { TaskWriter, TaskWriterExclusiveMutationPermit } from '../core/task
 import type { IndexedTask, ParsedTask } from '../types/fields';
 import type { OperonSettings } from '../types/settings';
 import type { PinnedCache, PinnedCacheEntrySnapshot } from '../storage/pinned-cache';
+import { applyVaultFileMove, isVaultMoveSourceCurrent, planVaultFileMoves, type PlannedVaultFileMove, type VaultFileMoveResult } from '../storage/vault-file-move';
 import { executeTaskSourceRenameTransaction } from '../storage/task-source-rename-transaction';
 import type { TableFilePropertyQueryContext } from '../ui/table/table-file-property';
 import { executePluginUiConversionTransaction, type PluginUiConversionStep } from './plugin-ui-conversion-transaction';
+import type { createAutomationSourceObserver } from './auto-automation-events';
 import type { captureAutomationReadState } from './automation-read-state';
 import { renderAutomationSource, type AutomationSourceUpdate } from './automation-source-render';
-import type { AutomationWork, AutomationYamlSources } from './manual-automation-run';
+import type { AutomationMoveResult, AutomationWork, AutomationYamlSources } from './manual-automation-run';
 
 import { generateRepeatSeriesId } from '../core/id-generator';
 import { repeatSeriesEntriesEqual, type RepeatSeriesCreationBatchTransaction, type RepeatSeriesEntry, type RepeatSeriesStore } from '../storage/repeat-series-store';
@@ -39,16 +42,19 @@ interface WritePorts {
 	withSources<T>(paths: string[], allowed: () => boolean, operation: (current: () => boolean) => Promise<T>): Promise<T>;
 	getTask(id: string): IndexedTask | undefined;
 	indexed(file: TFile): boolean;
-	validPath(path: string, absent: boolean): Promise<boolean>;
+	validPath(path: string, absent: boolean, moving?: boolean): Promise<boolean>;
 	buffersMatch(path: string, content: string): boolean;
 	sync(path: string, before: string, after: string): boolean;
 	permit(): TaskWriterExclusiveMutationPermit | undefined;
 	refresh(paths: Set<string>, renamedFrom: ReadonlyMap<string, string>, committed: ReadonlyMap<TFile, string>): Promise<void>;
 	/** Capture only writes this instance attempts, including conditional rollback. */
-	observeSource?(ids: ReadonlySet<string>, file: TFile, path: string, expected: string): Promise<() => void>;
+	observeSource?: ReturnType<typeof createAutomationSourceObserver>;
+	moving?(file: TFile, to: string): () => void;
 	observePin?(id: string, pinned: boolean, stamp: string): void;
 }
 interface Source {
+	move?: PlannedVaultFileMove;
+	exit?: boolean;
 	file: TFile;
 	path: string;
 	destination: string;
@@ -140,7 +146,8 @@ function sourceStep(s: Source, ports: WritePorts, current: () => boolean, ids: R
 	const matches = async (path: string, text: string) => owns(path) && ports.buffersMatch(path, text) && await writer.readTaskMarkdownSource(s.file) === text;
 	let confirmAfter: (() => void) | undefined;
 	const change = async (from: string, to: string, before: string, after: string, permitted: () => boolean) => {
-		const acknowledged = from !== to || before !== after ? await ports.observeSource?.(ids, s.file, to, after) : undefined;
+		const acknowledged = !s.exit && (from !== to || before !== after)
+			? await ports.observeSource?.(ids, s.file, to, after, s.move ? 'fields' : undefined) : undefined;
 		if (to === s.destination && after === s.after) confirmAfter = acknowledged;
 		else confirmAfter = undefined;
 		const write = async () => {
@@ -176,7 +183,39 @@ function sourceStep(s: Source, ports: WritePorts, current: () => boolean, ids: R
 
 type WriteGroup = { ids: Set<string>; sources: Source[]; pins: Map<string, Pin>; series: RepeatSeriesEntry[] };
 
-async function commitGroup(group: WriteGroup, ports: WritePorts, state: ReturnType<WritePorts['readState']['watch']>, current: () => boolean, ownSeriesWrite: () => void) {
+type WriteState = ReturnType<WritePorts['readState']['watch']>;
+
+// A confirmed move is final. Only the subsequent field transaction can roll back.
+async function moveSource(source: Source, move: PlannedVaultFileMove, ids: Set<string>, ports: WritePorts, state: WriteState,
+	current: () => boolean): Promise<VaultFileMoveResult['status'] | 'folder'> {
+	const { file, path, destination, before } = source;
+	try {
+		if (!await ports.validPath(destination, true, true)) return 'invalid-path';
+		if (await ports.writer.readTaskMarkdownSource(file) !== before) return 'stale';
+		const exit = isOperonExcludedPath(destination, ports.settings);
+		const acknowledge = await ports.observeSource?.(ids, file, destination, before, exit ? 'exit' : 'move');
+		if (exit) state.ownExit(file, destination);
+		const verifyLinks = await state.ownRename(file, destination, ports.app.metadataCache);
+		state.ownPath(path);
+		state.ownPath(destination);
+		const finish = ports.moving?.(file, destination);
+		const result = await applyVaultFileMove(ports.app, move, () => current() && ports.buffersMatch(path, before)).finally(finish);
+		if (result.status === 'failed') {
+			const folder = destination.substring(0, destination.lastIndexOf('/'));
+			if (folder && !(ports.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) return 'folder';
+		}
+		if (result.status === 'moved') {
+			source.path = destination;
+			source.exit = exit;
+			state.sourceCommitted(file);
+			acknowledge?.();
+		}
+		await verifyLinks();
+		return result.status;
+	} catch { return file.path === path ? 'failed' : 'uncertain'; }
+}
+
+async function commitGroup(group: WriteGroup, ports: WritePorts, state: WriteState, current: () => boolean, ownSeriesWrite: () => void) {
 	const paths = group.sources.map(source => source.path);
 	let entered = false;
 	return ports.withSources(paths, current, async allowed => {
@@ -260,6 +299,20 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 			if (a !== b) parent.set(a, b);
 		}
 	}
+	const requests: { file: TFile; destination: string }[] = [];
+	for (const move of plan.fileMoves ?? []) {
+		if (move.status !== 'ready') continue;
+		const task = taskFor(move.taskId);
+		const file = ports.app.vault.getAbstractFileByPath(move.source);
+		if (task?.primary.format !== 'yaml' || task.primary.filePath !== move.source || !(file instanceof TFile) || file.path !== move.source) return null;
+		requests.push({ file, destination: move.destination });
+	}
+	const moves = new Map<string, PlannedVaultFileMove>();
+	for (const move of planVaultFileMoves(ports.app.vault, requests)) {
+		if (move.status !== 'ready') return null;
+		moves.set(move.source, move);
+	}
+	if (moves.size !== requests.length) return null;
 	// Status changes may depend on a blocker closing in the same reconciled graph.
 	const transitions = new Set([...byId].filter(([, changes]) => changes.some(c => c.field === 'status' || c.field === 'checkbox')).map(([id]) => id));
 	if (transitions.size) {
@@ -282,6 +335,9 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 		files.set(path, members);
 	}
 	const identity: string[] = [];
+	const render = (path: string, content: string, members: IndexedTask[]) => renderAutomationSource(path, content, members, ports.writer, ports.settings,
+		(task, row) => buildUpdate(task, byId.get(task.operonId) ?? [], content, ports, row));
+	const pending = moves.size ? new Map<TFile, Source>() : undefined;
 	for (const [path, members] of files) {
 		const key = root(path);
 		const group = groups.get(key) ?? { ids: new Set<string>(), sources: [], pins: new Map<string, Pin>(), series: [] };
@@ -292,12 +348,18 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 		const before = ports.yamlSources.get(path)?.content ?? await ports.app.vault.read(file);
 		if (!ports.indexed(file)) return 'index-pending';
 		if (!ports.buffersMatch(path, before)) return 'source-conflict';
-		let destination = path;
+		const move = moves.get(path);
+		if (move) {
+			if (move.file !== file) return null;
+			identity.push(String(move.mtime), String(move.size));
+		}
+		let destination = move?.destination ?? path;
 		for (const task of members) {
 			const changes = byId.get(task.operonId) ?? [];
-			if (changes.length) group.ids.add(task.operonId);
+			if (changes.length || move && task.primary.format === 'yaml') group.ids.add(task.operonId);
 			const rename = changes.find(c => c.field === 'sourcePath');
 			if (rename) {
+				if (move) return null;
 				destination = String(rename.after);
 				if (ports.app.vault.getAbstractFileByPath(destination) || !await ports.validPath(destination, true)) return null;
 			}
@@ -335,24 +397,91 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 				primary: { ...task.primary, filePath: destination } };
 			group.series.push(ports.recurrence.planSeriesEntry(projected, seriesId, ports.asOf));
 		}
-		const after = renderAutomationSource(path, before, members, ports.writer, ports.settings,
-			(task, row) => buildUpdate(task, byId.get(task.operonId) ?? [], before, ports, row));
+		const after = render(path, before, members);
 		if (after === null) return ports.readState.indexCurrent() ? 'source-conflict' : 'index-pending';
-		group.sources.push({ file, path, destination, before, after });
+		const source = { file, path, destination, before, after, move };
+		group.sources.push(source);
+		pending?.set(file, source);
 		identity.push(path, destination, before, after);
 	}
 	if (!ports.readState.ready()) return ports.readState.indexCurrent() ? null : 'index-pending';
-	return { identity, apply: async permitted => {
-		const state = ports.readState.watch();
+	const moveFiles = moves.size ? requests.map(request => request.file) : undefined;
+	const movePreviewCurrent = pending && !plan.changes.length ? () => {
+		for (const { file, move, before } of pending.values()) {
+			if (!move || !isVaultMoveSourceCurrent(ports.app.vault, move) || !ports.indexed(file)
+				|| ports.writer.hasMarkdownSource(file) || !ports.buffersMatch(move.source, before)) return false;
+		}
+		return true;
+	} : undefined;
+	return { identity, moveFiles, movePreviewCurrent, apply: async (permitted, pauseGroup) => {
+		const state = ports.readState.watch(moves, async (file, before, after, moved) => {
+			// A later source in the batch can itself contain a backlink. Preserve that edit when rendering its fields.
+			const source = pending?.get(file);
+			if (source) {
+				if (source.before !== before || !ports.buffersMatch(file.path, after)) return false;
+				const path = source.move?.source ?? source.path;
+				const rendered = render(path, after, files.get(path)!);
+				if (rendered === null) return false;
+				source.before = after;
+				source.after = rendered;
+				if (source.move) source.move = { ...source.move, mtime: file.stat.mtime, size: file.stat.size };
+			}
+			const acknowledge = await ports.observeSource?.(new Set(), file, file.path, after, { linkedFrom: moved });
+			acknowledge?.();
+			return true;
+		});
 		const current = () => permitted() && state.current() && ports.repeatStore.getRevision() === seriesRevision;
 		let applied = 0, uncertain = 0;
+		const result: AutomationMoveResult = { moved: 0, failures: [] };
 		const affected = new Set<string>();
 		const committed = new Map<TFile, string>();
 		const renamedFrom = new Map<string, string>();
+		const reportFields = (source: Source) => {
+			const members = files.get(source.move?.source ?? source.path) ?? [];
+			const fields = new Set<string>();
+			for (const task of members) for (const { field } of byId.get(task.operonId) ?? []) {
+				// The file name has already changed. Inline descriptions still need a content write.
+				if (!source.move || task.primary.format !== 'yaml' || field !== 'description') fields.add(field);
+			}
+			if (fields.size || uncertain) result.failures.push({ path: source.path, kind: uncertain ? 'unknown' : 'fields', fields: [...fields] });
+		};
 		try {
 			for (const group of groups.values()) {
 				if (!current()) break;
-				const outcome = await commitGroup(group, ports, state, current, () => { seriesRevision++; });
+				let paused = pauseGroup?.(group.ids) ?? false;
+				if (paused) continue;
+				const allowed = () => current() && !(paused ||= pauseGroup?.(group.ids) ?? false);
+				let blocked = false;
+				for (const source of group.sources) {
+					const { path, destination, move } = source;
+					if (!move) continue;
+					const status = await moveSource(source, move, group.ids, ports, state, allowed);
+					if (paused) { blocked = true; break; }
+					if (status === 'moved') {
+						renamedFrom.set(destination, path);
+						affected.add(path);
+						affected.add(destination);
+						result.moved++;
+						continue;
+					}
+					if (status === 'uncertain') {
+						uncertain = group.ids.size;
+						affected.add(path);
+						affected.add(destination);
+					}
+					const reason = status === 'occupied' || status === 'stale' || status === 'folder' || status === 'invalid-path' ? status : undefined;
+					result.failures.push({ path, destination, kind: uncertain ? 'unknown' : 'move', reason });
+					blocked = true;
+					break;
+				}
+				if (blocked) {
+					if (!paused) for (const source of group.sources) if (source.move && source.path === source.destination) reportFields(source);
+					if (uncertain || !current()) break;
+					state.settled();
+					continue;
+				}
+				const moveOnly = !group.pins.size && !group.series.length && group.sources.every(source => source.move && source.before === source.after);
+				const outcome = moveOnly ? 'committed' : await commitGroup(group, ports, state, allowed, () => { seriesRevision++; });
 				for (const source of group.sources) {
 					affected.add(source.path);
 					affected.add(source.destination);
@@ -363,18 +492,28 @@ export async function prepareAutomationWork(plan: AutomationChangePlan, ports: W
 				}
 				if (outcome !== 'committed') {
 					if (outcome === 'outcome-unknown') uncertain = group.ids.size;
-					break;
+					else if (paused && current()) {
+						state.settled();
+						continue;
+					}
+					if (!plan.fileMoves?.length) break;
+					for (const source of group.sources) reportFields(source);
+					if (uncertain || outcome === 'cancelled' || !current()) break;
+					state.settled();
+					continue;
 				}
 				for (const source of group.sources) {
+					pending?.delete(source.file);
 					if (source.path === source.destination && source.before !== source.after) committed.set(source.file, source.after);
 				}
 				applied += group.ids.size;
 				state.settled();
 			}
 		} finally { state.close(); }
+		const counts = { applied, uncertain, ...(plan.fileMoves?.length ? { moves: result } : {}) };
 		if (affected.size) {
-			try { await ports.refresh(affected, renamedFrom, committed); } catch { return { applied, uncertain, refreshPending: true }; }
+			try { await ports.refresh(affected, renamedFrom, committed); } catch { return { ...counts, refreshPending: true }; }
 		}
-		return { applied, uncertain };
+		return counts;
 	} };
 }

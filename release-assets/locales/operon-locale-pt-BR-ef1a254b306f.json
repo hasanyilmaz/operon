@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Não é possível converter uma linha que mistura campos inline do Operon com metadados de emoji Tasks.",
       "indexRebuilding": "Reconstruindo índice...",
       "indexRebuilt": "Índice reconstruído — {{count}} tarefas",
+      "indexRecoveringOpenSource": "O índice de tarefas está sendo recuperado. Você pode continuar trabalhando no arquivo de origem.",
+      "indexRecoveryNeedsReview": "Não foi possível recuperar o índice de tarefas automaticamente. Abra Diagnóstico do índice para verificá-lo.",
       "inlineCopied": "Linha de tarefa inline copiada para a área de transferência",
       "inlineCreatedTrashFailed": "Tarefa inline criada, mas falhou o movimento do arquivo de origem para a lixeira. O operonId duplicado pode permanecer.",
       "inlineInsertFailed": "Falha ao inserir a tarefa inline no arquivo de destino configurado.",
@@ -1208,11 +1210,23 @@
       "automationDeleteAction": "Remover ação",
       "automationEditRule": "Editar regra de automação",
       "automationField": "Campo da ação",
+      "automationFieldFailure": "Falha ao atualizar o campo",
       "automationFilterOnly": "Somente filtro",
       "automationInactive": "Inativa",
       "automationInvalid": "Valor inválido",
       "automationMode": "Modo de execução",
       "automationModifiedGroup": "Última modificação: {{date}}",
+      "automationMoveConfirmation": "Perguntar antes de mover arquivos",
+      "automationMoveConfirmationDesc": "Pedir confirmação se o número de arquivos distintos a mover ultrapassar este limite. Arquivos ignorados não contam.",
+      "automationMoveCount": "Arquivos a mover",
+      "automationMoveEmpty": "Escolha uma pasta ou salve a regra como inativa.",
+      "automationMoveFailure": "Falha ao mover",
+      "automationMoveFolderUnavailable": "A pasta de destino não está disponível.",
+      "automationMoveInlineOnly": "Esta regra corresponde apenas a tarefas em linha. Para mover o arquivo é necessária uma tarefa de arquivo. Nenhuma ação será executada.",
+      "automationMoveSkipped": "Arquivos ignorados",
+      "automationMoveTo": "Mover arquivo para",
+      "automationMoveUnknown": "Confira o resultado",
+      "automationMovedCount": "Arquivos movidos",
       "automationName": "Nome da automação",
       "automationNextPage": "Próxima página",
       "automationNoLimit": "Sem limite",
@@ -3997,5 +4011,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "3889933b95029d5b585cbe6aaf24506cf5423af5a952ad20443a125a72820835"
+  "sourceVersion": "9a4ae280987d3af6e9167b1a6b0fb2429eea00b4a326bdefb12dc1b288e44e0f"
 }

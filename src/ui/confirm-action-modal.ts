@@ -43,6 +43,7 @@ export class ConfirmActionModal extends Modal {
 	private readonly options: ConfirmActionModalOptions;
 	private readonly onCloseResult: (confirmed: boolean) => void;
 	private resolved = false;
+	private revision = 0;
 	private unbindTooltips?: () => void;
 
 	constructor(app: App, options: ConfirmActionModalOptions, onCloseResult: (confirmed: boolean) => void) {
@@ -52,8 +53,16 @@ export class ConfirmActionModal extends Modal {
 	}
 
 	onOpen(): void {
-		const { contentEl } = this;
 		if (this.options.operonTooltips) this.unbindTooltips = bindOperonSurfaceTooltips(this.modalEl);
+		this.redraw(true);
+	}
+
+	redraw(initial = false): void {
+		if (this.resolved) return;
+		const revision = ++this.revision;
+		const { contentEl } = this;
+		const focused = initial ? -1 : Array.from(contentEl.querySelector('.operon-confirm-action-buttons')?.children ?? [])
+			.findIndex(button => button === contentEl.ownerDocument.activeElement);
 		this.modalEl.addClass('operon-confirm-action-modal');
 		if (this.options.comparisonTable) {
 			this.modalEl.addClass('operon-confirm-action-modal-wide');
@@ -92,7 +101,7 @@ export class ConfirmActionModal extends Modal {
 
 		const cancelButton = actions.createEl('button', { text: this.options.cancelText ?? 'Cancel' });
 		cancelButton.addEventListener('click', () => {
-			if (this.resolved) return;
+			if (this.resolved || revision !== this.revision) return;
 			this.options.onCancelButton?.();
 			this.finish(false);
 		});
@@ -100,10 +109,13 @@ export class ConfirmActionModal extends Modal {
 		const confirmButton = actions.createEl('button', { text: this.options.confirmText ?? 'Confirm' });
 		confirmButton.addClass(this.options.danger ? 'mod-warning' : 'mod-cta');
 		confirmButton.addEventListener('click', () => {
-			this.finish(true);
+			if (revision === this.revision) this.finish(true);
 		});
 		const initialFocusButton = this.options.initialFocus === 'cancel' ? cancelButton : confirmButton;
-		this.contentEl.ownerDocument.defaultView?.setTimeout(() => initialFocusButton.focus(), 0);
+		if (initial) this.contentEl.ownerDocument.defaultView?.setTimeout(() => {
+			if (!this.resolved && revision === this.revision) initialFocusButton.focus();
+		}, 0);
+		else if (focused >= 0) (focused === 0 ? cancelButton : confirmButton).focus();
 	}
 
 	onClose(): void {

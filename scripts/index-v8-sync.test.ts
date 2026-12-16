@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import type { App } from 'obsidian';
+import { TFile, type App } from 'obsidian';
 import type { IndexData } from '../src/types/fields';
 import { DEFAULT_SETTINGS } from '../src/types/settings';
 import { OperonIndexer } from '../src/indexer/indexer';
+import { getNativePropertyIndex } from '../src/indexer/native-property-index';
 import { buildIndexV8SemanticsSignature } from '../src/indexer/persistence/index-v8-semantics';
 import { buildWorkflowStatusSemanticsSignature } from '../src/core/workflow-status-semantics';
 import { startIndexV8CleanupMaintenance } from '../src/indexer/persistence/index-v8-maintenance-scheduler';
 import { setOperonEnginePerfDebug } from '../src/core/engine-perf';
 import {
+	buildIndexV8Manifest,
 	buildIndexV8Snapshot,
+	decodeIndexV8Manifest,
 	getIndexV8CanonicalInstanceKeys,
 	projectIndexDataToV8Sources,
 	validateIndexV8Snapshot,
@@ -523,6 +526,653 @@ async function testReusedShardFingerprintCache(): Promise<void> {
 	equal(adapter.files.get(paths.manifestPath), first.manifestPayload);
 }
 
+function syncDevice(adapter: IndexV8MemoryAdapter) {
+	const file = new (TFile as unknown as new (path: string) => TFile)('Weekly/Week.md');
+	const note = { text: '---\noperonId: week051\n---\n' };
+	file.stat = { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: note.text.length };
+	const counts = { scans: 0, reads: 0, waits: 0 };
+	const app = {
+		vault: {
+			getMarkdownFiles: () => { counts.scans++; return [file]; },
+			getAbstractFileByPath: (path: string) => path === file.path ? file : null,
+			read: async () => { counts.reads++; return note.text; },
+		},
+		metadataCache: { getFileCache: () => null },
+	} as unknown as App;
+	getNativePropertyIndex(app).configure(DEFAULT_SETTINGS);
+	const store = new IndexV8Store(adapter.asDataAdapter(), paths);
+	const writer = new IndexV8PersistenceCoordinator(store);
+	let now = Date.now();
+	const marker = { status: 'missing', writes: 0 };
+	const storage = {
+		getSettings: () => DEFAULT_SETTINGS,
+		inspectIndexV8RecoveryRequired: async () => marker.status,
+		markIndexV8RecoveryRequired: async () => { marker.status = 'required'; marker.writes++; },
+		clearIndexV8RecoveryRequired: async () => { marker.status = 'missing'; },
+	};
+	const timers = new Map<number, () => Promise<void>>();
+	const indexer = new OperonIndexer(app, storage as never, writer, store, {
+		now: () => now,
+		delay: async ms => { now += ms; counts.waits++; },
+		schedule(ms: number, callback: () => Promise<void>) {
+			const due = now + ms;
+			timers.set(due, callback);
+			return () => { timers.delete(due); };
+		},
+	});
+	const advance = async (ms: number) => {
+		const target = now + ms;
+		while (timers.size) {
+			const next = Math.min(...timers.keys());
+			if (next > target) break;
+			const callback = timers.get(next)!;
+			timers.delete(next);
+			now = next;
+			await callback();
+		}
+		now = Math.max(now, target);
+	};
+	const edit = (body: string) => {
+		note.text = '---\noperonId: week051\n---\n' + body;
+		file.stat.mtime += 5_000;
+		file.stat.size = note.text.length;
+	};
+	return { indexer, store, writer, counts, file, edit, marker, storage, timers, advance, app };
+}
+
+function indexWrites(adapter: IndexV8MemoryAdapter): string[] {
+	return adapter.operations.filter(operation => /^(?:write|process|rename|remove|copy|mkdir):/.test(operation));
+}
+
+async function publishSameContent(adapter: IndexV8MemoryAdapter, committedAt: string, lastFullScanAt = committedAt) {
+	const active = decodeIndexV8Manifest(adapter.files.get(paths.manifestPath)!);
+	const published = await buildIndexV8Manifest({
+		...active, committedAt, lastFullScanAt, descriptors: active.shards,
+	});
+	adapter.setFile(paths.manifestPath, published.manifestPayload);
+	return published;
+}
+
+async function testEquivalentPublicationsConverge(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const a = syncDevice(adapter);
+	await a.indexer.fullReindex();
+	equal(a.indexer.taskCount, 1);
+	const b = syncDevice(adapter);
+	equal((await b.indexer.loadCachedIndex()).status, 'loaded');
+	adapter.operations.length = 0;
+	for (let turn = 0; turn < 6; turn++) {
+		const device = turn % 2 ? a : b;
+		const time = new Date(Date.parse(BASE_TIME) + turn * 1_000).toISOString();
+		const { manifest, manifestPayload } = await publishSameContent(adapter, time);
+		await device.indexer.observeIndexV8ManifestChange();
+		check(device.writer.isVerifiedBaseline(manifestPayload), 'adopt the verified external version without republishing');
+		deepEqual(device.indexer.getIndexRevisionSource().durable, {
+			status: 'available', snapshotId: manifest.snapshotId, committedAt: time,
+		});
+	}
+	deepEqual(a.counts, { scans: 1, reads: 1, waits: 0 });
+	deepEqual(b.counts, { scans: 0, reads: 0, waits: 0 });
+	deepEqual(indexWrites(adapter), [], 'equivalent publications must not bounce between clients');
+
+	const before = a.indexer.getIndexRevisionSource().durable;
+	const generation = a.indexer.getGeneration();
+	await a.indexer.fullReindex();
+	equal(a.counts.scans, 2, 'the explicit rebuild must still scan');
+	equal(a.indexer.getGeneration(), generation + 1);
+	deepEqual(indexWrites(adapter), []);
+	deepEqual(a.indexer.getIndexRevisionSource().durable, before);
+	a.edit('- [ ] Edited {{operonId:: child01}}');
+	await a.indexer.reindexFilePath(a.file.path);
+	await a.indexer.flushPendingPersist();
+	equal(a.indexer.getIndexV8RuntimePhase(), 'idle');
+	const active = decodeIndexV8Manifest(adapter.files.get(paths.manifestPath)!);
+	equal(active.lastFullScanAt, new Date(Date.parse(BASE_TIME) + 5_000).toISOString(),
+		'the next edit must use the persisted full scan provenance');
+	equal(active.totals.taskInstanceCount, 2);
+	equal(a.counts.scans, 2);
+	equal(a.counts.waits, 0);
+	b.edit('- [ ] Edited {{operonId:: child01}}');
+	adapter.operations.length = 0;
+	await b.indexer.observeIndexV8ManifestChange();
+	equal(b.counts.scans, 1, 'real changes must reconcile Markdown');
+	equal(b.indexer.taskCount, 2);
+	deepEqual(indexWrites(adapter), [], 'a matching rebase must not republish');
+}
+
+async function testRebuildVerifiesCurrentSnapshot(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const { indexer, store, edit } = syncDevice(adapter);
+	await indexer.fullReindex();
+	const original = adapter.files.get(paths.manifestPath)!;
+	const descriptor = decodeIndexV8Manifest(original).shards.find(shard => shard.sourceCount > 0)!;
+	const path = paths.rootPath + '/' + descriptor.path;
+	adapter.deleteFile(path);
+	await indexer.fullReindex();
+	equal((await store.load()).status, 'loaded', 'a rebuild still restores a missing shard');
+	equal(indexer.getIndexV8RuntimePhase(), 'idle');
+	equal(adapter.files.get(paths.manifestPath), original);
+
+	// A second client wins while the unchanged rebuild is comparing its projection.
+	const load = store.load.bind(store);
+	const peer = syncDevice(adapter);
+	equal((await peer.indexer.loadCachedIndex()).status, 'loaded');
+	const body = '- [ ] Synced {{operonId:: child03}}';
+	peer.edit(body);
+	store.load = async () => {
+		store.load = load;
+		const previous = await load();
+		await peer.indexer.fullReindex();
+		edit(body);
+		return previous;
+	};
+	await indexer.fullReindex();
+	check(indexer.getIndexV8RuntimePhase() !== 'idle', 'an obsolete verification must trigger reconciliation');
+	const winner = adapter.files.get(paths.manifestPath);
+	check(winner !== original);
+	await indexer.observeIndexV8ManifestChange();
+	equal(adapter.files.get(paths.manifestPath), winner);
+	equal(indexer.getIndexV8RuntimePhase(), 'idle');
+	equal(indexer.getTask('child03')?.primary.filePath, 'Weekly/Week.md');
+}
+
+async function testEquivalentPublicationGuards(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const { indexer, edit, file } = syncDevice(adapter);
+	await indexer.fullReindex();
+	edit('- [ ] Local {{operonId:: child04}}');
+	await indexer.reindexFilePath(file.path);
+	await publishSameContent(adapter, DEVICE_A_TIME);
+	await indexer.observeIndexV8ManifestChange();
+	equal(indexer.getIndexV8RuntimePhase(), 'idle');
+	const reopened = syncDevice(adapter);
+	equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+	equal(reopened.indexer.getTask('child04')?.primary.filePath, file.path);
+
+	const invalid = await publishSameContent(adapter, BASE_TIME, DEVICE_B_TIME);
+	adapter.operations.length = 0;
+	await indexer.observeIndexV8ManifestChange();
+	equal(indexer.getIndexV8RuntimePhase(), 'recovery-required');
+	equal(adapter.files.get(paths.manifestPath), invalid.manifestPayload);
+	deepEqual(indexWrites(adapter), [], 'invalid scan provenance must not be adopted or overwritten');
+}
+
+async function testMonitorDuringCommit(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const device = syncDevice(adapter);
+	const { indexer, file, counts } = device;
+	await indexer.fullReindex();
+	device.edit('First edit');
+	const before = adapter.files.get(paths.manifestPath);
+	let observation: Promise<void> | undefined;
+	let pendingEdit: Promise<void> | undefined;
+	adapter.afterRead = (path, text) => {
+		if (path !== paths.manifestPath || text === before) return;
+		adapter.afterRead = null;
+		observation = indexer.observeIndexV8ManifestChange();
+		device.edit('- [ ] In flight {{operonId:: child02}}');
+		pendingEdit = indexer.reindexFilePath(file.path);
+	};
+	await indexer.fullReindex();
+	check(observation && pendingEdit, 'monitor should fire before postflight finishes');
+	await Promise.all([observation, pendingEdit]);
+	await indexer.flushPendingPersist();
+	equal(counts.scans, 2);
+	equal(counts.waits, 0, 'local writes must not start sync recovery');
+	equal(indexer.getIndexV8RuntimePhase(), 'idle');
+	const reopened = syncDevice(adapter);
+	equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+	equal(reopened.indexer.getTask('week051')?.primary.filePath, file.path);
+	equal(reopened.indexer.getTask('child02')?.primary.filePath, file.path);
+}
+
+async function stalledDevice() {
+	const adapter = new IndexV8MemoryAdapter();
+	const device = syncDevice(adapter);
+	await device.indexer.fullReindex();
+	const original = adapter.files.get(paths.manifestPath)!;
+	const shards = decodeIndexV8Manifest(original).shards;
+	const path = paths.rootPath + '/' + shards.find(shard => shard.sourceCount > 0)!.path;
+	const payload = adapter.files.get(path)!;
+	adapter.deleteFile(path);
+	await device.indexer.observeIndexV8ManifestChange();
+	equal(device.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
+	equal(device.marker.status, 'required');
+	adapter.operations.length = 0;
+	return { ...device, adapter, original, path, payload, shards };
+}
+
+async function testRecoverInSession(): Promise<void> {
+	const d = await stalledDevice();
+	d.adapter.setFile(d.path, d.payload);
+	await d.advance(10_000);
+	equal(d.indexer.getIndexV8RuntimePhase(), 'idle', 'late shard must recover without restarting Obsidian');
+	equal(d.marker.status, 'missing');
+	equal(d.timers.size, 0);
+	equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'verified');
+	equal(d.indexer.resolveFileTaskIdForOpening(d.file.path), 'week051');
+	deepEqual(indexWrites(d.adapter), []);
+	d.edit('- [ ] After recovery {{operonId:: child07}}');
+	await d.indexer.reindexFilePath(d.file.path);
+	await d.indexer.flushPendingPersist();
+	const reopened = syncDevice(d.adapter);
+	equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+	equal(reopened.indexer.getTask('child07')?.primary.filePath, d.file.path);
+}
+
+async function testBoundedShardRestoration(): Promise<void> {
+	const d = await stalledDevice();
+	const other = paths.rootPath + '/' + d.shards.find(s => !s.sourceCount)!.path;
+	d.adapter.deleteFile(other);
+	const notices: string[] = [];
+	d.indexer.onIndexRecoveryNotice = kind => notices.push(kind);
+	const reads = () => d.adapter.operations.filter(op => op === 'read:' + paths.manifestPath).length;
+	for (const [ms, expected] of [[9_999, 0], [1, 1], [19_999, 1], [1, 2], [29_999, 2]]) {
+		await d.advance(ms);
+		equal(reads(), expected);
+		check(d.indexer.useSourceDuringRecovery());
+		equal(d.counts.scans, 1);
+		equal(d.timers.size, 1);
+		deepEqual(indexWrites(d.adapter), []);
+	}
+	await d.advance(1);
+	equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+	equal(d.counts.scans, 2);
+	equal(d.timers.size, 0);
+	equal(d.marker.writes, 1);
+	equal(d.marker.status, 'missing');
+	deepEqual(notices, ['source']);
+	equal(d.indexer.useSourceDuringRecovery(), false);
+	equal(d.adapter.files.get(paths.manifestPath), d.original);
+	equal(d.adapter.files.get(d.path), d.payload);
+	check(d.adapter.files.has(other));
+	equal(indexWrites(d.adapter).filter(op => op.startsWith('rename:')).length, 2);
+	check(indexWrites(d.adapter).every(op => op.includes(d.path) || op.includes(other)));
+	await d.advance(120_000);
+	equal(d.counts.scans, 2);
+}
+
+async function testRecoveryTriggersAndEdits(): Promise<void> {
+	for (const event of ['focus', 'manifest', 'editor', 'reindex', 'forced']) {
+		const d = await stalledDevice();
+		const notices: string[] = [];
+		d.indexer.onIndexRecoveryNotice = kind => notices.push(kind);
+		d.edit('- [ ] Local change {{operonId:: child08}}');
+		await d.indexer.reindexFilePath(d.file.path, { notify: false });
+		check(d.indexer.useSourceDuringRecovery());
+		await d.advance(60_000);
+		equal(d.counts.scans, 2);
+		deepEqual(indexWrites(d.adapter), [], 'never fill a hole from different Markdown');
+		equal(d.marker.status, 'required');
+		equal(d.writer.getStatus().enabled, false);
+		d.adapter.operations.length = 0;
+		check(d.indexer.useSourceDuringRecovery());
+		await Promise.all([d.indexer.retryIndexV8Recovery(), d.indexer.observeIndexV8ManifestChange()]);
+		equal(d.adapter.operations.filter(op => op.startsWith('readBinary:')).length, 0,
+			'an unchanged gap should not reload any healthy shard');
+		equal(d.counts.scans, 2);
+		deepEqual(notices, ['source', 'manual']);
+		d.adapter.setFile(d.path, d.payload);
+		if (event === 'manifest') {
+			await publishSameContent(d.adapter, DEVICE_A_TIME);
+			await d.indexer.observeIndexV8ManifestChange();
+		} else if (event === 'focus') {
+			await Promise.all(Array.from({ length: 10 }, () => d.indexer.retryIndexV8Recovery()));
+		} else {
+			if (event === 'editor') check(d.indexer.useSourceDuringRecovery());
+			else if (event === 'forced') await d.indexer.forceReindexFilePathAfterMutation(d.file.path);
+			else await d.indexer.reindexFilePath(d.file.path, { notify: false });
+			const running = (d.indexer as unknown as { syncRecovery: Promise<void> | null }).syncRecovery;
+			check(running, 'foreground operation must start a background check');
+			await running;
+		}
+		equal(d.counts.scans, 3, 'one reconciliation for the completed snapshot');
+		equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+		equal(d.marker.status, 'missing');
+		const reopened = syncDevice(d.adapter);
+		equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+		equal(reopened.indexer.getTask('child08')?.primary.filePath, d.file.path);
+		d.adapter.deleteFile(paths.rootPath + '/' + decodeIndexV8Manifest(d.adapter.files.get(paths.manifestPath)!)
+			.shards.find(s => s.sourceCount > 0)!.path);
+		await d.indexer.observeIndexV8ManifestChange();
+		check(d.indexer.useSourceDuringRecovery());
+		deepEqual(notices, ['source', 'manual', 'source']);
+		d.indexer.destroy();
+		equal(d.timers.size, 0);
+	}
+}
+
+async function testRecoveryBoundaries(): Promise<void> {
+	for (const failure of [
+		'invalid-marker', 'marker-clear', 'marker-no-op', 'uncertain-clear', 'write', 'bad-shard', 'unsupported', 'unload', 'repair',
+	]) {
+		const d = await stalledDevice();
+		const notices: string[] = [];
+		d.indexer.onIndexRecoveryNotice = kind => notices.push(kind);
+		if (failure === 'unload') {
+			await d.indexer.prepareForUnload();
+			await d.advance(90_000);
+			equal(d.timers.size, 0);
+			equal(d.counts.scans, 1);
+			deepEqual(indexWrites(d.adapter), []);
+			deepEqual(notices, []);
+			continue;
+		}
+		if (failure === 'repair') {
+			equal((await d.indexer.repairIndexV8FromMarkdown()).status, 'applied');
+			await d.advance(90_000);
+			equal(d.timers.size, 0);
+			equal(d.counts.scans, 2);
+			equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+			continue;
+		}
+		d.adapter.setFile(d.path, failure === 'bad-shard' ? '{}' : d.payload);
+		if (failure === 'invalid-marker') d.marker.status = 'invalid';
+		if (failure === 'marker-clear') d.storage.clearIndexV8RecoveryRequired = async () => { throw new Error('IO'); };
+		if (failure === 'marker-no-op') d.storage.clearIndexV8RecoveryRequired = async () => {};
+		if (failure === 'uncertain-clear') d.storage.clearIndexV8RecoveryRequired = async () => {
+			d.marker.status = 'missing';
+			throw new Error('IO after removal');
+		};
+		if (failure === 'write') {
+			d.adapter.deleteFile(d.path);
+			d.adapter.failOperation = (op, path) => op === 'write' && path.startsWith(d.path);
+		}
+		if (failure === 'unsupported') d.adapter.setFile(paths.manifestPath, JSON.stringify({
+			...decodeIndexV8Manifest(d.original), schemaVersion: 999,
+		}));
+		await d.advance(60_000);
+		equal(d.timers.size, 0);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
+		equal(d.writer.getStatus().enabled, false);
+		equal(d.marker.status, failure === 'invalid-marker' ? 'invalid' : 'required', failure);
+		if (failure === 'write') {
+			equal(d.adapter.files.has(d.path), false);
+			equal(d.adapter.files.get(paths.manifestPath), d.original);
+		} else deepEqual(indexWrites(d.adapter), []);
+		deepEqual(notices, ['manual']);
+	}
+}
+
+async function testRepairRaceAndEdit(): Promise<void> {
+	for (const when of ['before', 'during', 'malformed', 'shutdown']) {
+		const d = await stalledDevice();
+		const winner = when === 'malformed' ? '{partial' : (await publishSameContent(d.adapter, DEVICE_A_TIME)).manifestPayload;
+		d.adapter.setFile(paths.manifestPath, d.original);
+		if (when === 'before' || when === 'shutdown') {
+			const commit = d.store.commit.bind(d.store);
+			d.store.commit = (...args) => {
+				if (when === 'shutdown') d.indexer.stopIndexRecoveryOnUnload();
+				else d.adapter.setFile(paths.manifestPath, winner);
+				return commit(...args);
+			};
+		} else if (when === 'malformed') {
+			d.adapter.afterRead = path => {
+				if (path !== paths.manifestPath || !d.adapter.files.has(d.path)) return;
+				d.adapter.afterRead = null;
+				d.adapter.setFile(path, winner);
+			};
+		} else {
+			d.adapter.corruptAfterRename = (path, data) => {
+				if (path === d.path) d.adapter.setFile(paths.manifestPath, winner);
+				return data;
+			};
+		}
+		await d.advance(60_000);
+		if (when === 'before' || when === 'shutdown') deepEqual(indexWrites(d.adapter), []);
+		equal(d.adapter.files.get(paths.manifestPath), when === 'shutdown' ? d.original : winner);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
+		equal(d.marker.status, 'required');
+	}
+	const d = await stalledDevice();
+	let queued: Promise<void> | undefined;
+	d.adapter.corruptAfterRename = (path, data) => {
+		if (path === d.path) {
+			d.edit('- [ ] During restore {{operonId:: child09}}');
+			queued = d.indexer.reindexFilePath(d.file.path);
+		}
+		return data;
+	};
+	await d.advance(60_000);
+	check(queued);
+	await queued;
+	await d.indexer.flushPendingPersist();
+	const reopened = syncDevice(d.adapter);
+	equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+	equal(reopened.indexer.getTask('child09')?.primary.filePath, d.file.path);
+	equal(d.counts.scans, 2);
+}
+
+async function testRecoveryDrift(): Promise<void> {
+	for (const change of ['source', 'settings', 'missing-base', 'late-loss', 'shutdown']) {
+		const d = await stalledDevice();
+		d.adapter.setFile(d.path, d.payload);
+		const read = d.app.vault.read.bind(d.app.vault);
+		if (change === 'missing-base') {
+			d.edit('- [ ] Pending {{operonId:: child10}}');
+			await d.indexer.reindexFilePath(d.file.path);
+		}
+		d.app.vault.read = async file => {
+			const previous = await read(file);
+			d.app.vault.read = read;
+			if (change === 'source') d.edit('- [ ] During scan {{operonId:: child11}}');
+			if (change === 'settings') {
+				d.storage.getSettings = () => ({ ...DEFAULT_SETTINGS, excludedFolders: ['Weekly'] });
+				d.indexer.invalidateV8Coherence();
+			}
+			if (change === 'missing-base') d.adapter.deleteFile(d.path);
+			return previous;
+		};
+		const clear = d.storage.clearIndexV8RecoveryRequired;
+		d.storage.clearIndexV8RecoveryRequired = async () => {
+			await clear();
+			if (change === 'shutdown') d.indexer.beginUnload();
+			if (change === 'late-loss') d.adapter.deleteFile(d.path);
+		};
+		await d.advance(10_000);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, change === 'shutdown' ? 'unloading' : 'recovery-required', change);
+		equal(d.writer.getStatus().enabled, false);
+		if (change !== 'shutdown') equal(d.marker.status, 'required');
+		deepEqual(indexWrites(d.adapter), []);
+		if (change === 'source') {
+			await d.advance(20_000);
+			equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+			const reopened = syncDevice(d.adapter);
+			equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+			equal(reopened.indexer.getTask('child11')?.primary.filePath, d.file.path);
+		}
+	}
+}
+
+async function testPeerBeforeMarkdown(trigger: 'mutation' | 'editor'): Promise<void> {
+	const d = await stalledDevice();
+	d.adapter.setFile(d.path, d.payload);
+	const peer = syncDevice(d.adapter);
+	equal((await peer.indexer.loadCachedIndex()).status, 'loaded');
+	const text = '- [ ] Synced {{operonId:: child12}}';
+	peer.edit(text);
+	await peer.indexer.fullReindex();
+	d.adapter.operations.length = 0;
+	await d.advance(60_000);
+	deepEqual(indexWrites(d.adapter), []);
+	equal(d.marker.status, 'required');
+	equal(d.counts.scans, 2, 'do not rescan the same divergent peer while waiting for Markdown');
+	d.adapter.operations.length = 0;
+	for (let i = 0; i < 3; i++) {
+		await d.indexer.reindexFilePath(d.file.path, { notify: false });
+		await d.indexer.retryIndexV8Recovery();
+	}
+	equal(d.counts.scans, 2, 'silent rereads are not new Markdown');
+	equal(d.adapter.operations.filter(op => op.startsWith('readBinary:')).length, 0);
+	const reads = d.counts.reads;
+	for (let i = 0; i < 5; i++) check(d.indexer.useSourceDuringRecovery(d.file.path));
+	await d.indexer.awaitRamSettlement();
+	await d.indexer.retryIndexV8Recovery();
+	equal(d.counts.reads, reads + 1, 'coalesce repeated editor requests for the same source');
+	equal(d.counts.scans, 2, 'unchanged Markdown must not restart the full scan');
+	equal(d.adapter.operations.filter(op => op.startsWith('readBinary:')).length, 0);
+	// The peer note can arrive without a successful modify event.
+	d.edit(text);
+	if (trigger === 'editor') {
+		check(d.indexer.useSourceDuringRecovery(d.file.path));
+		await d.indexer.awaitRamSettlement();
+	} else await d.indexer.forceReindexFilePathAfterMutation(d.file.path);
+	await d.indexer.retryIndexV8Recovery();
+	equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+	equal(d.indexer.getTask('child12')?.primary.filePath, d.file.path);
+	deepEqual(indexWrites(d.adapter), []);
+}
+
+async function testPeerWhileHealthy(): Promise<void> {
+	for (const source of ['monitor', 'pending', 'cas']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const d = syncDevice(adapter);
+		await d.indexer.fullReindex();
+		const peer = syncDevice(adapter);
+		equal((await peer.indexer.loadCachedIndex()).status, 'loaded');
+		if (source !== 'monitor') {
+			d.edit('- [ ] Local {{operonId:: child16}}');
+			await d.indexer.reindexFilePath(d.file.path);
+		}
+		const text = '- [ ] Rival {{operonId:: child17}}';
+		peer.edit(text);
+		await peer.indexer.fullReindex();
+		const winner = adapter.files.get(paths.manifestPath);
+		adapter.operations.length = 0;
+		if (source === 'cas') await d.indexer.flushPendingPersist();
+		await d.indexer.observeIndexV8ManifestChange();
+		await d.advance(60_000);
+		equal(adapter.files.get(paths.manifestPath), winner, source);
+		equal(d.indexer.getIndexV8RuntimePhase(), 'recovery-required');
+		equal(d.marker.writes, 1);
+		equal(d.counts.scans, 2, 'settle and retries share the same divergent projection');
+		check(!d.writer.isVerifiedBaseline(winner!));
+		if (source !== 'monitor') check(d.indexer.getTask('child16'), 'preserve pending local RAM');
+		if (source === 'monitor') d.edit(text);
+		else {
+			// Sync can replace a note without changing its size or timestamps.
+			d.app.vault.read = peer.app.vault.read;
+			equal(d.file.stat.size, peer.file.stat.size);
+		}
+		await d.indexer.reindexFilePath(d.file.path);
+		await d.indexer.retryIndexV8Recovery();
+		equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+		equal(d.indexer.getTask('child17')?.primary.filePath, d.file.path);
+		equal(d.marker.status, 'missing');
+		equal(adapter.files.get(paths.manifestPath), winner);
+	}
+}
+
+async function testRecoveryReadAndShutdown(): Promise<void> {
+	const d = await stalledDevice();
+	d.adapter.setFile(d.path, d.payload);
+	const read = d.app.vault.read;
+	d.app.vault.read = async () => {
+		d.app.vault.read = read;
+		throw new Error('brief read failure');
+	};
+	await d.advance(10_000);
+	equal(d.marker.status, 'required');
+	await d.advance(20_000);
+	equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+	deepEqual(indexWrites(d.adapter), []);
+
+	for (const pending of ['indexed', 'debounced']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const closing = syncDevice(adapter);
+		await closing.indexer.fullReindex();
+		closing.edit('- [ ] Pending {{operonId:: child18}}');
+		if (pending === 'indexed') await closing.indexer.reindexFilePath(closing.file.path);
+		else closing.indexer.scheduleReindex(closing.file.path);
+		const other = await publishSameContent(adapter, DEVICE_A_TIME);
+		const scheduler = (closing.indexer as unknown as { indexV8RecoveryScheduler: { delay: () => Promise<void> } }).indexV8RecoveryScheduler;
+		scheduler.delay = async () => { closing.indexer.beginUnload(); };
+		await closing.indexer.observeIndexV8ManifestChange();
+		await closing.indexer.prepareForUnload();
+		equal(closing.marker.writes, 1, 'interrupted dirty recovery needs a durable marker');
+		equal(closing.timers.size, 0);
+		equal(adapter.files.get(paths.manifestPath), other.manifestPayload);
+	}
+}
+
+async function testStartupRebuild(): Promise<void> {
+	for (const reason of ['required', 'invalid', 'settings', 'settings-gap', 'gap']) {
+		const adapter = new IndexV8MemoryAdapter();
+		await syncDevice(adapter).indexer.fullReindex();
+		const d = syncDevice(adapter);
+		const original = adapter.files.get(paths.manifestPath)!;
+		const changedSettings = reason.startsWith('settings');
+		const shard = paths.rootPath + '/' + decodeIndexV8Manifest(original).shards.find(s => s.sourceCount)!.path;
+		if (changedSettings) d.storage.getSettings = () => ({ ...DEFAULT_SETTINGS, excludedFolders: ['Other'] });
+		else if (reason === 'gap') adapter.deleteFile(shard);
+		else d.marker.status = reason;
+		adapter.operations.length = 0;
+		const cached = await d.indexer.loadCachedIndex();
+		equal(cached.status, changedSettings ? 'incompatible' : 'missing');
+		if (reason === 'settings-gap') adapter.deleteFile(shard);
+		if (reason === 'required') check(d.indexer.useSourceDuringRecovery(), 'do not block the editor on a marked startup');
+		await d.indexer.fullReindex();
+		if (cached.status === 'missing') d.indexer.recoverStartupV8IfNeeded(cached.fallbackReason);
+		await (d.indexer as unknown as { syncRecovery: Promise<void> | null }).syncRecovery;
+		equal(d.counts.scans, 1, reason);
+		if (reason === 'invalid' || reason === 'settings-gap') {
+			equal(d.marker.status, reason === 'invalid' ? 'invalid' : 'required');
+			equal(d.indexer.getIndexV8RuntimePhase(), 'recovery-required');
+			deepEqual(indexWrites(adapter), []);
+		} else {
+			equal(d.marker.status, 'missing');
+			equal(d.indexer.useSourceDuringRecovery(), false);
+			equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+			equal((await d.store.load()).status, 'loaded');
+			check(d.writer.isVerifiedBaseline(adapter.files.get(paths.manifestPath)!));
+		}
+		if (reason === 'settings') check(adapter.files.get(paths.manifestPath) !== original);
+		else equal(adapter.files.get(paths.manifestPath), original);
+	}
+}
+
+async function testMarkedRestart(): Promise<void> {
+	for (const failure of ['unchanged-marker', 'failed-clear', 'invalid', 'late-loss', 'peer']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const peer = syncDevice(adapter);
+		const text = '- [ ] Synced {{operonId:: child19}}';
+		if (failure === 'peer') peer.edit(text);
+		await peer.indexer.fullReindex();
+		const winner = adapter.files.get(paths.manifestPath)!;
+		const d = syncDevice(adapter);
+		d.marker.status = 'required';
+		equal((await d.indexer.loadCachedIndex()).status, 'missing');
+		adapter.operations.length = 0;
+		if (failure === 'invalid') d.marker.status = 'invalid';
+		if (failure === 'unchanged-marker') d.storage.clearIndexV8RecoveryRequired = async () => {};
+		if (failure === 'failed-clear') d.storage.clearIndexV8RecoveryRequired = async () => { throw new Error('IO'); };
+		if (failure === 'late-loss') d.storage.clearIndexV8RecoveryRequired = async () => {
+			d.marker.status = 'missing';
+			adapter.deleteFile(paths.rootPath + '/' + decodeIndexV8Manifest(winner).shards[0].path);
+		};
+		await d.indexer.fullReindex();
+		await (d.indexer as unknown as { syncRecovery: Promise<void> | null }).syncRecovery;
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required', failure);
+		equal(d.marker.status, failure === 'invalid' ? 'invalid' : 'required');
+		equal(d.writer.getStatus().enabled, false);
+		deepEqual(indexWrites(adapter), []);
+		if (failure !== 'peer') continue;
+		await d.advance(60_000);
+		const matches = d.store.manifestPayloadMatches.bind(d.store);
+		d.store.manifestPayloadMatches = async payload => {
+			d.store.manifestPayloadMatches = matches;
+			d.edit(text);
+			await d.indexer.reindexFilePath(d.file.path);
+			return matches(payload);
+		};
+		await d.indexer.retryIndexV8Recovery();
+		equal(d.indexer.getIndexV8RuntimePhase(), 'idle', 'an edit during a focus check must wake recovery');
+		check(d.indexer.getTask('child19'));
+		equal(d.marker.status, 'missing');
+		equal(adapter.files.get(paths.manifestPath), winner);
+	}
+}
+
 function testCoordinatorRuntimePhases(): void {
 	const coordinator = new IndexV8PersistenceCoordinator({
 		commit: async () => { throw new Error('not used'); },
@@ -898,6 +1548,22 @@ async function run(): Promise<void> {
 	await testCleanupPlanSealingAndBudgets();
 	await testCleanupSuppressionAndPartialStop();
 	await testReusedShardFingerprintCache();
+	await testEquivalentPublicationsConverge();
+	await testRebuildVerifiesCurrentSnapshot();
+	await testEquivalentPublicationGuards();
+	await testMonitorDuringCommit();
+	await testRecoverInSession();
+	await testPeerWhileHealthy();
+	await testRecoveryReadAndShutdown();
+	await testStartupRebuild();
+	await testMarkedRestart();
+	await testBoundedShardRestoration();
+	await testRecoveryTriggersAndEdits();
+	await testRecoveryBoundaries();
+	await testRepairRaceAndEdit();
+	await testRecoveryDrift();
+	await testPeerBeforeMarkdown('mutation');
+	await testPeerBeforeMarkdown('editor');
 	testCoordinatorRuntimePhases();
 	await testBoundedSettleAndVerifiedPersistence();
 	await testSecondCasLossWritesOneRecoveryMarker();
@@ -919,6 +1585,20 @@ async function run(): Promise<void> {
 			'invalid-manifest-cleanup-suppression',
 			'cleanup-partial-stop-on-manifest-change',
 			'mtime-gated-reused-shard-fingerprint',
+			'equivalent-publications-and-incremental-follow-up',
+			'full-rebuild-disk-integrity-and-late-winner',
+			'pending-local-edit-and-invalid-provenance',
+			'monitor-and-edit-during-commit',
+			'late-shard-recovery-without-restart',
+			'peer-before-markdown-on-monitor-and-cas',
+			'temporary-source-read-and-dirty-shutdown',
+			'startup-rebuild-without-duplicate-scan',
+			'bounded-missing-shard-restoration',
+			'event-recovery-markdown-edits-and-notices',
+			'marker-manual-repair-and-unload-boundaries',
+			'preflight-winner-and-in-flight-edits',
+			'verified-source-settings-and-marker-after-recovery',
+			'peer-snapshot-before-local-markdown',
 			'runtime-phase-terminal-emergency',
 			'bounded-settle-and-markdown-rebase',
 			'verified-persistence-only',

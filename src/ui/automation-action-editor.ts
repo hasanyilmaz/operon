@@ -1,6 +1,6 @@
 import { App, setIcon } from 'obsidian';
 import { automationTypedListMapping, readAutomationListMembers, isAutomationNativeKeyWritable, managedAutomationFieldType, readActionLiteral } from '../core/automation-action-fields';
-import { createAutomationActionId, type AutomationAction } from '../core/automation-rules';
+import { createAutomationActionId, isFileTaskMove, type AutomationAction } from '../core/automation-rules';
 import { t } from '../core/i18n';
 import { formatCompactDatetimeTime, formatUiTaskDatetime } from '../core/ui-time-format';
 import { parseRepeatRule } from '../core/repeat-rule';
@@ -14,6 +14,7 @@ import type { IndexedTask } from '../types/fields';
 import { setAccessibleLabelWithoutTooltip } from './accessibility-label';
 import { bindOperonHoverTooltip } from './operon-hover-tooltip';
 import type { FilterFieldPickerOption } from './filter-condition-editor';
+import { bindMoveFolderInput } from './field-pickers/automation-move-folder';
 import { automationDateLabel } from './field-pickers/automation-date-options';
 import { resolveDatePickerLanguage } from './field-pickers/date-nlp';
 import { showDatePicker } from './field-pickers/date-picker';
@@ -36,6 +37,7 @@ export interface ActionEditorContext {
 	nativeType: (key: string) => FilterFieldType | null;
 	tasks: () => readonly IndexedTask[];
 	subscribeIndexUpdates: (listener: () => void) => () => void;
+	canAddMove: () => boolean;
 	changed: () => void;
 }
 
@@ -48,6 +50,7 @@ export function actionType(field: string, ctx: Pick<ActionEditorContext, 'settin
 
 /** Expand older multi-value actions in the editor draft, preserving the first action ID. */
 export function expandListAction(action: AutomationAction, ctx: ActionEditorContext, usedIds: Set<string>): AutomationAction[] {
+	if (action.operation === 'move') return [action];
 	const type = actionType(action.field, ctx);
 	if (type !== 'list' && type !== 'tags') return [action];
 	let members: string[];
@@ -68,7 +71,8 @@ export function expandListAction(action: AutomationAction, ctx: ActionEditorCont
 		: [action];
 }
 
-export function validAction(action: AutomationAction, ctx: Pick<ActionEditorContext, 'settings' | 'nativeType'>): boolean {
+export function validAction(action: AutomationAction, ctx: Pick<ActionEditorContext, 'app' | 'settings' | 'nativeType'>): boolean {
+	if (action.operation === 'move') return isFileTaskMove(action, false, ctx.app.vault.configDir);
 	const type = actionType(action.field, ctx);
 	if (!type) return false;
 	try {
@@ -98,6 +102,7 @@ export class AutomationActionRow {
 	private readonly operation: HTMLButtonElement;
 	private readonly message: HTMLElement;
 	private closePicker: (() => void) | null = null;
+	private closeFolders?: () => void;
 	private popoverOpen = false;
 	private renderedType: FilterFieldType | null = null;
 
@@ -106,18 +111,30 @@ export class AutomationActionRow {
 		const row = this.element.createDiv('operon-condition-row operon-automation-action-row');
 		this.operation = row.createEl('button', { type: 'button', cls: 'operon-filter-modal-button is-icon operon-automation-operation' });
 		this.operation.addEventListener('click', () => {
+			if (action.operation === 'move') return;
 			action.operation = action.operation === 'add' ? 'remove' : 'add';
 			this.renderOperation();
 			ctx.changed();
 		});
 		this.field = createFilterPickerTrigger(row);
 		this.field.button.addEventListener('click', () => {
+			this.closeFolders?.();
 			const fields = this.ctx.options().filter(option => !option.unavailable && actionType(option.field, this.ctx));
+			const move: FilterFieldPickerOption = { field: 'fileTask', label: t('settings', 'automationMoveTo'),
+				type: 'text', icon: 'folder-input', group: null, groupLabel: null, groupOrder: -1 };
+			if (action.operation === 'move' || ctx.canAddMove()) fields.unshift(move);
 			this.field.button.setAttribute('aria-expanded', 'true');
 			this.closePicker = showFilterConditionPicker(this.field.button, {
 				value: action.field, fields,
 				onSelect: option => {
-					if (option.field === action.field || !actionType(option.field, this.ctx)) return;
+					if (option === move) {
+						if (action.operation === 'move' || !ctx.canAddMove()) return;
+						action.operation = 'move';
+					} else {
+						if (!actionType(option.field, ctx)) return;
+						if (action.operation === 'move') action.operation = 'add';
+						else if (option.field === action.field) return;
+					}
 					action.field = option.field;
 					action.value = '';
 					delete action.valueEncoding;
@@ -145,8 +162,9 @@ export class AutomationActionRow {
 	}
 
 	refreshFields(): void {
-		const option = this.ctx.options().find(item => item.field === this.action.field);
-		const label = option?.label || this.action.field || t('settings', 'automationField');
+		const moving = this.action.operation === 'move';
+		const option = moving ? undefined : this.ctx.options().find(item => item.field === this.action.field);
+		const label = moving ? t('settings', 'automationMoveTo') : option?.label || this.action.field || t('settings', 'automationField');
 		if (this.field.label.textContent !== label) this.field.label.setText(label);
 		const secondary = option?.secondaryLabel ?? '';
 		if (this.field.secondary.textContent !== secondary) this.field.secondary.setText(secondary);
@@ -157,7 +175,7 @@ export class AutomationActionRow {
 	}
 
 	private syncType(): void {
-		if (!this.element.isConnected) return;
+		if (!this.element.isConnected || this.action.operation === 'move') return;
 		if (this.renderedType !== actionType(this.action.field, this.ctx) && !this.valueHost.contains(this.element.ownerDocument.activeElement) && !this.closePicker && !this.popoverOpen) {
 			this.renderValue();
 			this.renderOperation();
@@ -165,6 +183,8 @@ export class AutomationActionRow {
 	}
 
 	private renderOperation(): void {
+		this.operation.hidden = this.action.operation === 'move';
+		if (this.operation.hidden) return;
 		const type = actionType(this.action.field, this.ctx);
 		const list = type === 'list' || type === 'tags';
 		const add = this.action.operation === 'add';
@@ -177,10 +197,17 @@ export class AutomationActionRow {
 
 	private renderValue(): void {
 		const { action, ctx, valueHost } = this;
+		this.closeFolders?.();
+		this.closeFolders = undefined;
+		valueHost.empty();
+		if (action.operation === 'move') {
+			const input = valueHost.createEl('input', { type: 'text', cls: 'operon-filter-control' });
+			this.closeFolders = bindMoveFolderInput(input, ctx.app.vault, action, ctx.changed);
+			return;
+		}
 		this.renderedType = actionType(action.field, ctx);
 		const reminderDatetime = action.field === 'reminderDatetimes' && this.renderedType === 'list';
 		const type = reminderDatetime ? 'datetime' : this.renderedType;
-		valueHost.empty();
 		const label = t('settings', 'automationValue');
 		const raw = Array.isArray(action.value) ? action.value.join('; ') : action.value;
 		const change = (value: string | string[]) => {
@@ -352,5 +379,5 @@ export class AutomationActionRow {
 	setMessage(message: string): void {
 		if (this.message.textContent !== message) this.message.setText(message);
 	}
-	dispose(): void { this.closePicker?.(); this.element.remove(); }
+	dispose(): void { this.closeFolders?.(); this.closePicker?.(); this.element.remove(); }
 }

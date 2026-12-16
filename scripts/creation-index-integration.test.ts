@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type * as Typescript from 'typescript';
-import { App, TFile, Notice } from 'obsidian';
+import { App, TFile, Notice, type WorkspaceLeaf } from 'obsidian';
+import { getNativeLightboxLeaves, NativeLightboxLifecycle } from '../src/ui/native-lightbox-lifecycle';
 import { PreparedTaskCreatorDraft, type PreparedTaskCreatorSubmission } from '../src/ui/task-creator-prepared-draft';
 import { prepareCreationCommit } from '../src/core/task-creation-commit';
 import { deriveTaskFilename } from '../src/core/filename-rule';
@@ -357,17 +358,49 @@ for (const scenario of ['cancel','source-edit','file-switch','disk-edit','failur
  }finally{await f.close();}
 });
 
-for (const enabled of [false,true]) test(`Live Preview conversion toggle routes both icons: ${enabled}`,async()=>{
+for (const enabled of [false,true]) test(`Live Preview conversion targets the clicked Lightbox or tab with Creator ${enabled}`,()=>{
  let call:Typescript.CallExpression|undefined;
  const visit=(node:Typescript.Node)=>{if(ts.isCallExpression(node)&&node.expression.getText(source)==='operonLivePreviewClassicTaskConvertExtension')call=node;ts.forEachChild(node,visit);};visit(source);assert.ok(call);
  const code=transformSync(`function routes(){return ${call.arguments[0].getText(source)};}`,{loader:'ts'}).code;
  const make=new Function('runAsyncAction',`${code};return routes;`)((_label:string,action:()=>unknown)=>action());
- const events:string[]=[];const view={editor:{}};
- const host={settings:{inlineTaskOpenCreatorBeforeConversion:enabled},getMarkdownViewForEditorView:()=>view,
-  openCheckboxConversionCreator:async(editor:unknown,actualView:unknown,line:number)=>{assert.equal(editor,view.editor);assert.equal(actualView,view);events.push(`creator:${line}`);},
-  handleConvertTasksEmojiLineToOperonInlineTaskCommand:async()=>events.push('emoji-direct'),upgradePlainCheckboxLineToOperonInlineTask:async()=>events.push('plain-direct')};
- const routes=make.call(host);routes.convertTasksEmojiLine(2,{});routes.upgradePlainCheckboxLine(3,{});
- assert.deepEqual(events,enabled?['creator:2','creator:3']:['emoji-direct','plain-direct']);
+ class MarkdownView {
+  editor = {cm:{}};
+  file = {path:'Host.md'};
+ }
+ const tab = new MarkdownView();
+ const lightbox = new MarkdownView();
+ const app = {workspace:{getLeavesOfType:()=>[{view:tab}]}} as unknown as App;
+ const lifecycle = new NativeLightboxLifecycle(app,{view:lightbox} as unknown as WorkspaceLeaf);
+ const events:string[] = [];
+ const record = (action:string) => (editor:unknown,view:MarkdownView,line:number) => {
+  assert.equal(editor,view.editor);
+  assert.ok(view === tab || view === lightbox);
+  events.push(`${view === tab ? 'tab' : 'lightbox'}:${action}:${line}`);
+ };
+ const host = {
+  app, settings:{inlineTaskOpenCreatorBeforeConversion:enabled},
+  getMarkdownViewForEditorView:method('getMarkdownViewForEditorView','editorView,includeLightbox',{
+   MarkdownView,getNativeLightboxLeaves,getEditorViewFromEditor:(editor:MarkdownView['editor'])=>editor.cm,
+  }),
+  openCheckboxConversionCreator:record('creator'),
+  handleConvertTasksEmojiLineToOperonInlineTaskCommand:record('emoji'),
+  upgradePlainCheckboxLineToOperonInlineTask:record('plain'),
+ };
+ const routes = make.call(host);
+ try {
+  for (const view of [lightbox,tab]) {
+   routes.upgradePlainCheckboxLine(3,view.editor.cm);
+   routes.convertTasksEmojiLine(2,view.editor.cm);
+  }
+  routes.upgradePlainCheckboxLine(3,{});
+ } finally {
+  lifecycle.dispose();
+ }
+ routes.upgradePlainCheckboxLine(3,lightbox.editor.cm);
+ assert.deepEqual(events,['lightbox','tab'].flatMap(target=>[
+  `${target}:${enabled ? 'creator' : 'plain'}:3`,
+  `${target}:${enabled ? 'creator' : 'emoji'}:2`,
+ ]));
 });
 for (const text of ['```\n- [ ] Protected\n```','Header\n- [ ] Existing {{operonId:: abcdefgh}}\nFooter','Header\nOrdinary paragraph\nFooter']) test(`conversion Creator rejects unsupported sources: ${text.split('\n')[1]}`,async()=>{
  const f=await fixture();try{const c=await f.conversion(text);assert.equal(c.ui,undefined);assert.equal(f.writes.length,0);assert.equal(f.contents.get('Host.md'),text);}finally{await f.close();}

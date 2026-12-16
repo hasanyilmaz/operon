@@ -730,7 +730,7 @@ function composeSelectedGroups(
 	if (selected.has('automations') && payloads.automations) {
 		const restored = migrateAutomationRuleIds(cloneJson(payloads.automations));
 		for (const rule of restored.rules) rule.active = false;
-		if (target.automationRules !== undefined || restored.confirmation !== 'always' || restored.rules.length) candidate.automationRules = restored;
+		if (target.automationRules !== undefined || restored.confirmation !== 'always' || restored.moveConfirmation !== undefined || restored.rules.length) candidate.automationRules = restored;
 	}
 	if (selected.has('preset-favorites') && payloads['preset-favorites']) {
 		candidate.presetFavorites = {
@@ -868,6 +868,7 @@ function groupItems(settings: OperonSettings, group: SettingsBackupProfileGroupI
 		const rules = settings.automationRules;
 		if (isAutomationRulesSettings(rules)) {
 			add('$confirmation', rules.confirmation);
+			if (rules.moveConfirmation !== undefined) add('$moveConfirmation', rules.moveConfirmation);
 			add('$order', rules.rules.map(rule => rule.id));
 			for (const rule of rules.rules) add('rule:' + rule.id, rule);
 		} else if (rules !== undefined) add('$settings', rules);

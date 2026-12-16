@@ -50,7 +50,7 @@ export interface NativeTaskProperties {
  available: boolean;
  revision: string;
 }
-function sameSourceValue(left: unknown, right: unknown, seen = new WeakMap<object, object>()): boolean {
+export function sameSourceValue(left: unknown, right: unknown, seen = new WeakMap<object, object>()): boolean {
  if (Object.is(left, right)) return true;
  if (!left || !right || typeof left !== 'object' || typeof right !== 'object' || Array.isArray(left) !== Array.isArray(right)) return false;
  if (seen.has(left)) return seen.get(left) === right;
@@ -250,6 +250,21 @@ export class NativePropertyIndex {
   if (JSON.stringify([...duplicates].sort()) !== JSON.stringify([...this.duplicateIds].sort())) {
    this.duplicateIds = new Set(duplicates); this.changed();
   }
+ }
+ /** The old source has been retired. Keep the new path pending until its normal scan publishes. */
+ reconcileRename(from: string, to: string, tasks: IndexedTask[], stamp: string): boolean {
+  // An observer can request the old path again between removal and publication.
+  // Full reconciliation invalidates that read even when the replacement has the same stamp.
+  if (this.jobs.has(from) || this.sources.has(from) || this.pending.has(from)) return false;
+  const known = this.known, previous = this.tasksByPath.get(from);
+  if (!known || previous?.length !== tasks.length || this.tasksByPath.has(to) || !this.pending.has(to)
+   || tasks.some((task, i) => known.get(task.operonId) !== previous[i] || this.duplicateIds.has(task.operonId))) return false;
+  this.tasksByPath.delete(from);
+  this.tasksByPath.set(to, tasks);
+  this.indexedStamps.delete(from);
+  this.indexedStamps.set(to, stamp);
+  for (const task of tasks) known.set(task.operonId, task);
+  return true;
  }
  /** Join normal indexing instead of racing it with a second property-only read. */
  markPending(path: string): void {
