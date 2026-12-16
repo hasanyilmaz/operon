@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Impossible de convertir une ligne qui mélange des champs en ligne Operon et des métadonnées emoji Tasks.",
       "indexRebuilding": "Reconstruction de l'index...",
       "indexRebuilt": "Index reconstruit — {{count}} tâches",
+      "indexRecoveringOpenSource": "La récupération de l’index des tâches est en cours. Vous pouvez continuer à travailler dans le fichier source.",
+      "indexRecoveryNeedsReview": "La récupération automatique de l’index des tâches a échoué. Ouvrez Diagnostic de l'index pour le vérifier.",
       "inlineCopied": "Ligne de tâche en ligne copiée dans le presse-papiers",
       "inlineCreatedTrashFailed": "Tâche en ligne créée, mais le déplacement du fichier source vers la corbeille a échoué. Un doublon d'operonId peut subsister.",
       "inlineInsertFailed": "Échec de l'insertion de la tâche en ligne dans le fichier cible configuré.",
@@ -1208,11 +1210,23 @@
       "automationDeleteAction": "Supprimer l’action",
       "automationEditRule": "Modifier la règle d’automatisation",
       "automationField": "Champ de l’action",
+      "automationFieldFailure": "Échec de la mise à jour du champ",
       "automationFilterOnly": "Filtre uniquement",
       "automationInactive": "Inactive",
       "automationInvalid": "Valeur incorrecte",
       "automationMode": "Mode d’exécution",
       "automationModifiedGroup": "Dernière modification : {{date}}",
+      "automationMoveConfirmation": "Demander avant de déplacer des fichiers",
+      "automationMoveConfirmationDesc": "Demander confirmation si le nombre de fichiers distincts à déplacer dépasse cette limite. Les fichiers ignorés ne comptent pas.",
+      "automationMoveCount": "Fichiers à déplacer",
+      "automationMoveEmpty": "Choisissez un dossier ou enregistrez la règle comme inactive.",
+      "automationMoveFailure": "Échec du déplacement",
+      "automationMoveFolderUnavailable": "Le dossier de destination est indisponible.",
+      "automationMoveInlineOnly": "Cette règle ne correspond qu’aux tâches en ligne. Le déplacement exige une tâche de fichier. Aucune action ne sera exécutée.",
+      "automationMoveSkipped": "Fichiers ignorés",
+      "automationMoveTo": "Déplacer le fichier vers",
+      "automationMoveUnknown": "Vérifiez le résultat",
+      "automationMovedCount": "Fichiers déplacés",
       "automationName": "Nom de l’automatisation",
       "automationNextPage": "Page suivante",
       "automationNoLimit": "Sans limite",
@@ -3997,5 +4011,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "668e03eafd8cc4cc3f8f719fc52f6ac3183f44e66f97a971ccb0254156a383cb"
+  "sourceVersion": "a333359787be70a14f11d0a991a03a185413924789b8d4a47c3284ae1e0b7811"
 }

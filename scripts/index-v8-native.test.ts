@@ -351,6 +351,41 @@ test('task identity replacement and duplicate resolution persist native source m
 	} finally { await f.close(); }
 });
 
+test('a live rename after hydration persists both File Task and inline locations with fresh properties', async () => {
+	const f = await fixture(); try {
+		const first = await f.start();
+		const content = await first.adapter.read('F.md') + '- [ ] Inside {{operonId:: line002}} {{Count:: 5}}\n';
+		await first.edit('F.md', content);
+		await first.indexer.fullReindex();
+		first.indexer.destroy();
+		const warm = await f.start();
+		assert.equal((await warm.indexer.loadCachedIndex()).status, 'loaded');
+		const file = warm.files.get('F.md')!;
+		await fs.rename(path.join(f.root, 'F.md'), path.join(f.root, 'Moved.md'));
+		warm.files.delete('F.md');
+		Object.assign(file, { path: 'Moved.md', basename: 'Moved' });
+		warm.files.set(file.path, file);
+		warm.indexer.handleFileRename('F.md', file.path);
+		await new Promise(resolve => setImmediate(resolve));
+		assert.deepEqual([...warm.indexer.getTaskIdsInFileSnapshot(file.path)].sort(), ['file001', 'line002']);
+		await warm.edit(file.path, content.replace('Count:: 5', 'Count:: 7'));
+		await warm.indexer.reindexCommittedMutationSources([file.path, 'F.md'], {
+			renamedFrom: new Map([[file.path, 'F.md']]), requireAllSources: true,
+		});
+		await warm.indexer.flushPendingPersist();
+		assert.equal(warm.reads(), 1);
+		warm.indexer.destroy();
+		const reopened = await f.start();
+		assert.equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+		assert.deepEqual(reopened.indexer.getTaskIdsInFileSnapshot('F.md'), []);
+		assert.equal(reopened.indexer.getFileTaskByPath('Moved.md')?.operonId, 'file001');
+		const inside = reopened.indexer.getTask('line002')!;
+		assert.equal(inside.primary.filePath, 'Moved.md');
+		assert.equal(reopened.native.getTask(inside).properties.get('count')?.value, 7);
+		assert.equal(reopened.reads(), 0);
+	} finally { await f.close(); }
+});
+
 test('rename reconciliation removes the old native source and reloads the moved task without reads', async () => {
 	const f = await fixture(); try {
 		const first = await f.start(); await first.indexer.fullReindex(); first.indexer.destroy();

@@ -1,7 +1,8 @@
-import { App, TFile, TFolder } from 'obsidian';
+import { App, TFile } from 'obsidian';
+import { ensureVaultFolder } from '../storage/ensure-vault-folder';
 import type { OperonIndexer } from '../indexer/indexer';
 import { clearWindowTimeout, setWindowTimeout, type WindowTimeoutHandle } from '../core/dom-compat';
-import { resolveFileTaskArchiveLocation } from '../core/file-task-pipeline-location';
+import { fileTaskTerminalState, resolveFileTaskArchiveLocation } from '../core/file-task-pipeline-location';
 import { normalizeSettingsFolderPath } from '../core/settings-folder-rules';
 import { writeTextSafely } from '../storage/storage-file-ops';
 import { buildOperonPluginStoragePath } from '../storage/operon-storage-paths';
@@ -60,6 +61,7 @@ interface QueuedArchive {
 type ArchiveOutcome = 'completed' | 'skipped' | 'rescheduled' | 'failed';
 
 interface FileTaskArchiverOptions {
+	automationOwns?: (task: IndexedTask) => boolean;
 	isTaskActive?: (operonId: string) => boolean;
 	onMoveError?: (task: IndexedTask, error: unknown) => void;
 }
@@ -97,7 +99,10 @@ export class FileTaskArchiver {
 			return;
 		}
 		const trigger = this.trigger(afterTask);
-		if (beforeTask && this.trigger(beforeTask) === trigger) return;
+		if (beforeTask?.primary.format === 'yaml' && this.trigger(beforeTask) === trigger) {
+			if (beforeTask.primary.filePath !== afterTask.primary.filePath) this.cancelTaskWork(afterTask.operonId);
+			return;
+		}
 		this.schedule(afterTask.operonId, trigger);
 	}
 
@@ -266,7 +271,8 @@ export class FileTaskArchiver {
 		try {
 			const canMutate = (): boolean => this.isQueuedArchiveCurrent(queued, sourceFile);
 			if (!canMutate()) return 'skipped';
-			if (!await this.ensureFolderExists(targetFolder, canMutate)) return 'skipped';
+			// An archive created concurrently can reach the adapter before the vault cache.
+			if (!await ensureVaultFolder(this.app.vault, targetFolder, canMutate, path => this.app.vault.adapter.exists(path))) return 'skipped';
 			if (!canMutate()) return 'skipped';
 			if (!await this.moveToUniqueArchivePath(queued.operonId, sourceFile, targetFolder, canMutate)) return 'skipped';
 			return 'completed';
@@ -319,7 +325,8 @@ export class FileTaskArchiver {
 
 	private isCandidate(task: IndexedTask): boolean {
 		return task.primary.format === 'yaml'
-			&& this.isTerminal(task)
+			&& fileTaskTerminalState(task) !== null
+			&& !this.options.automationOwns?.(task)
 			&& !this.isTaskActive(task.operonId)
 			&& this.resolveTargetFolder(task) !== null;
 	}
@@ -329,16 +336,8 @@ export class FileTaskArchiver {
 		return resolution.kind === 'unsafe-rule' ? null : resolution.folder;
 	}
 
-	private isTerminal(task: IndexedTask): boolean {
-		return task.checkbox === 'done'
-			|| task.checkbox === 'cancelled'
-			|| !!task.fieldValues['dateCompleted']?.trim()
-			|| !!task.fieldValues['dateCancelled']?.trim();
-	}
-
 	private trigger(task: IndexedTask): string {
 		return [
-			task.primary.filePath,
 			task.checkbox,
 			task.fieldValues['status'] ?? '',
 			task.fieldValues['dateCompleted'] ?? '',
@@ -349,27 +348,6 @@ export class FileTaskArchiver {
 
 	private isTaskActive(operonId: string): boolean {
 		return this.options.isTaskActive?.(operonId) ?? false;
-	}
-
-	private async ensureFolderExists(folderPath: string, canMutate: () => boolean): Promise<boolean> {
-		const existing = this.app.vault.getAbstractFileByPath(folderPath);
-		if (existing instanceof TFolder) return canMutate();
-		let currentPath = '';
-		for (const part of folderPath.split('/').filter(Boolean)) {
-			currentPath = currentPath ? `${currentPath}/${part}` : part;
-			const node = this.app.vault.getAbstractFileByPath(currentPath);
-			if (node instanceof TFolder) continue;
-			if (node) throw new Error(`Cannot create archive folder "${currentPath}" because a file exists at this path`);
-			if (!canMutate()) return false;
-			try {
-				await this.app.vault.createFolder(currentPath);
-			} catch (error) {
-				const retryNode = this.app.vault.getAbstractFileByPath(currentPath);
-				if (!(retryNode instanceof TFolder) && !await this.app.vault.adapter.exists(currentPath)) throw error;
-			}
-			if (!canMutate()) return false;
-		}
-		return true;
 	}
 
 	private async moveToUniqueArchivePath(

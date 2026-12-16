@@ -9,13 +9,14 @@ import {
 	IndexV8CodecError,
 	projectIndexDataToV8Sources,
 	projectIndexV8Source,
+	sameIndexV8Content,
+	shardDescriptorsEqual,
 	validateIndexV8Manifest,
 	type IndexV8SourceInput,
 	type IndexV8SourceStat,
 } from './index-v8-codec';
 import type {
 	IndexManifestV8,
-	IndexShardDescriptorV8,
 	IndexV8CoherenceBasis,
 	IndexV8ShardId,
 } from './index-v8-contract';
@@ -184,7 +185,7 @@ export function collectIndexV8DirtyClosure(
 
 /**
  * Compile a full snapshot or only the affected shards against a previously validated manifest.
- * The caller must use full commit for `mode=full` and CAS incremental commit otherwise.
+ * Only changed projections need a commit. A full no-op still needs disk verification.
  */
 export async function compileIndexV8Incremental(
 	input: CompileIndexV8IncrementalInput,
@@ -194,24 +195,19 @@ export async function compileIndexV8Incremental(
 	const canonicalInstanceKeys = getIndexV8CanonicalInstanceKeys(input.indexData);
 	assertAuthorityCanonicalContract(input.indexData, canonicalInstanceKeys);
 
-	let indexes = input.sourceIndexes;
-	let indexesTrusted = true;
-	if (indexes) indexesTrusted = isSourceIndexShapeConsistent(input.indexData, indexes);
-	if (!indexes || !indexesTrusted) indexes = buildIndexV8RamSourceIndexes(input.indexData);
-
-	const forceFull = input.dirtyBatch.forceFull
+	// Full builds derive their own source membership directly from the sealed authority.
+	if (input.dirtyBatch.forceFull
 		|| !baseManifest
 		|| !input.baseMembership
 		|| baseManifest.coherenceBasis !== 'verified-full-scan'
 		|| input.coherenceBasis !== 'verified-full-scan'
 		|| baseManifest.indexSemanticsSignature !== input.indexSemanticsSignature
-		|| baseManifest.lastFullScanAt !== input.lastFullScanAt
-		|| !indexesTrusted;
-	if (forceFull) return await compileFull(input, baseManifest, canonicalInstanceKeys);
-	if (!baseManifest) {
-		throw new IndexV8IncrementalCompileError('SOURCE_INDEX_INCONSISTENT', 'Incremental compile requires a base manifest');
+		|| Date.parse(baseManifest.lastFullScanAt) > Date.parse(input.committedAt)
+		|| (input.sourceIndexes && !isSourceIndexShapeConsistent(input.indexData, input.sourceIndexes))) {
+		return await compileFull(input, baseManifest, canonicalInstanceKeys);
 	}
 
+	const indexes = input.sourceIndexes ?? buildIndexV8RamSourceIndexes(input.indexData);
 	const closure = collectIndexV8DirtyClosure(input.indexData, indexes, input.dirtyBatch, input.baseMembership);
 	const dirtyShardIds = [...closure.shardIds].sort(compareText);
 	if (dirtyShardIds.length === 0) {
@@ -237,23 +233,21 @@ export async function compileIndexV8Incremental(
 		const encoded = await encodeIndexV8Shard(shardId, records);
 		const descriptorIndex = descriptors.findIndex(descriptor => descriptor.shardId === shardId);
 		if (descriptorIndex < 0) throw new IndexV8IncrementalCompileError('SOURCE_INDEX_INCONSISTENT', 'Base descriptor is missing');
-		if (!sameDescriptor(descriptors[descriptorIndex], encoded.descriptor)) {
+		if (!shardDescriptorsEqual(descriptors[descriptorIndex], encoded.descriptor)) {
 			descriptors[descriptorIndex] = encoded.descriptor;
 			changedShardPayloads.set(shardId, encoded.payload);
 		}
 	}
 	const totals = countAuthority(indexes);
-	const metadataChanged = baseManifest.lastFullScanAt !== input.lastFullScanAt
-		|| baseManifest.coherenceBasis !== input.coherenceBasis
-		|| baseManifest.indexSemanticsSignature !== input.indexSemanticsSignature
-		|| baseManifest.totals.sourceCount !== totals.sourceCount
+	const metadataChanged = baseManifest.totals.sourceCount !== totals.sourceCount
 		|| baseManifest.totals.taskInstanceCount !== totals.taskInstanceCount;
 	if (changedShardPayloads.size === 0 && !metadataChanged) {
 		return unchangedResult(input, baseManifest, 'incremental', dirtyShardIds, closure.currentMembership);
 	}
 	const encodedManifest = await buildIndexV8Manifest({
 		committedAt: input.committedAt,
-		lastFullScanAt: input.lastFullScanAt,
+		// A later local scan may have reproduced the existing snapshot without writing it.
+		lastFullScanAt: baseManifest.lastFullScanAt,
 		coherenceBasis: input.coherenceBasis,
 		indexSemanticsSignature: input.indexSemanticsSignature,
 		totals,
@@ -296,29 +290,29 @@ async function compileFull(
 		sources,
 		canonicalInstanceKeys,
 	});
-	const changedShardPayloads = new Map(snapshot.shardPayloads);
-	const baseDescriptors = baseManifest?.shards;
-	const changedDescriptorCount = baseDescriptors
-		? snapshot.manifest.shards.filter((descriptor, index) => !sameDescriptor(descriptor, baseDescriptors[index])).length
-		: snapshot.manifest.shards.length;
+	const baselineMembership = buildIndexV8BaselineMembership(input.indexData);
+	const dirtyShardIds = getAllIndexV8ShardIds();
+	const unchanged = baseManifest && sameIndexV8Content(baseManifest, snapshot.manifest);
+	const changed = unchanged ? [] : snapshot.manifest.shards.filter((descriptor, index) => (
+		!baseManifest || !shardDescriptorsEqual(descriptor, baseManifest.shards[index])
+	));
 	return {
-		status: 'changed',
+		status: unchanged ? 'unchanged' : 'changed',
 		mode: 'full',
 		sequence: input.dirtyBatch.sequence,
 		...(baseManifest ? {
 			expectedBaseSnapshotId: baseManifest.snapshotId,
 			expectedBaseManifestPayload: input.baseManifestPayload,
 		} : {}),
-		manifest: snapshot.manifest,
-		manifestPayload: snapshot.manifestPayload,
-		changedShardPayloads,
-		dirtyShardIds: getAllIndexV8ShardIds(),
-		shardsWritten: changedDescriptorCount,
-		shardsReused: getAllIndexV8ShardIds().length - changedDescriptorCount,
-		bytesWritten: snapshot.manifest.shards
-			.filter((descriptor, index) => !baseManifest || !sameDescriptor(descriptor, baseManifest.shards[index]))
-			.reduce((total, descriptor) => total + descriptor.bytes, 0),
-		baselineMembership: buildIndexV8BaselineMembership(input.indexData),
+		manifest: unchanged ? baseManifest : snapshot.manifest,
+		manifestPayload: unchanged ? input.baseManifestPayload! : snapshot.manifestPayload,
+		// A full rebuild can restore a missing shard of the exact same base.
+		changedShardPayloads: snapshot.shardPayloads,
+		dirtyShardIds,
+		shardsWritten: changed.length,
+		shardsReused: dirtyShardIds.length - changed.length,
+		bytesWritten: changed.reduce((total, descriptor) => total + descriptor.bytes, 0),
+		baselineMembership,
 	};
 }
 
@@ -454,16 +448,6 @@ function* iterateAuthorityInstances(data: Readonly<IndexData>): IterableIterator
 		const instanceKey = deriveIndexV8InstanceKey(task.primary.filePath, task.primary.lineNumber, task.primary.format);
 		yield [instanceKey, { ...task, instanceKey }];
 	}
-}
-
-function sameDescriptor(left: IndexShardDescriptorV8, right: IndexShardDescriptorV8 | undefined): boolean {
-	return right !== undefined
-		&& left.shardId === right.shardId
-		&& left.path === right.path
-		&& left.sha256 === right.sha256
-		&& left.bytes === right.bytes
-		&& left.sourceCount === right.sourceCount
-		&& left.taskInstanceCount === right.taskInstanceCount;
 }
 
 function compareText(left: string, right: string): number {

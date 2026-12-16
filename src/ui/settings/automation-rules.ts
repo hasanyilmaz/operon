@@ -1,5 +1,5 @@
 import { App, Notice } from 'obsidian';
-import { AUTOMATION_CONFIRMATIONS, createAutomationRuleId, readAutomationRules, type AutomationConfirmation, type AutomationRule, type AutomationRulesSettings } from '../../core/automation-rules';
+import { AUTOMATION_CONFIRMATIONS, type MoveConfirmation, createAutomationRuleId, readAutomationRules, type AutomationConfirmation, type AutomationRule, type AutomationRulesSettings } from '../../core/automation-rules';
 import { t } from '../../core/i18n';
 import type { OperonStorage } from '../../storage/operon-storage';
 import { AutomationRuleModal, type AutomationEditorSource } from '../automation-rule-modal';
@@ -10,12 +10,12 @@ import { scopeSettingsModal } from './settings-scope';
 import { createSettingsAddButton } from './settings-ui';
 
 // Non-integer option keys keep the two named choices on either end of an HTML dropdown.
-export function automationOptionKey(option: AutomationConfirmation): string {
+export function automationOptionKey(option: AutomationConfirmation | MoveConfirmation): string {
 	return typeof option === 'number' ? 'over-' + option : option;
 }
 
-export function automationConfirmationOptions(): Record<string, string> {
-	return Object.fromEntries(AUTOMATION_CONFIRMATIONS.map(option => [
+export function automationConfirmationOptions(options: readonly (AutomationConfirmation | MoveConfirmation)[] = AUTOMATION_CONFIRMATIONS): Record<string, string> {
+	return Object.fromEntries(options.map(option => [
 		automationOptionKey(option), option === 'always' ? t('settings', 'automationAlwaysAsk')
 			: option === 'none' ? t('settings', 'automationNoLimit') : String(option),
 	]));

@@ -1,16 +1,50 @@
+import { isSafeVaultRelativePath, isVaultConfigPath } from './vault-path-safety';
 import { isWeekNumberOperator, isValidWeekNumber } from './calendar-row-week';
 import { FILTER_FIELD_TYPES, type FilterGroup, type FilterFieldType, type FilterNode, type ProjectSerialScope } from '../types/settings';
 import { normalizeProjectSerialScopes, PROJECT_SERIAL_SCOPE_FILTER_FIELD } from './project-serials';
 
 export const AUTOMATION_CONFIRMATIONS = ['always', 5, 10, 15, 20, 25, 50, 100, 'none'] as const;
 export type AutomationConfirmation = typeof AUTOMATION_CONFIRMATIONS[number];
+export const MOVE_CONFIRMATIONS = ['always', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+export type MoveConfirmation = typeof MOVE_CONFIRMATIONS[number];
+export const DEFAULT_MOVE_CONFIRMATION = 5;
 
 export interface AutomationAction {
 	id: string;
 	field: string;
-	operation: 'add' | 'remove';
+	operation: 'add' | 'remove' | 'move';
 	value: string | string[];
-	valueEncoding?: 'vault-v1' | 'relative-day-v1';
+	valueEncoding?: 'vault-v1' | 'relative-day-v1' | 'vault-root-v1';
+}
+
+export interface FileTaskMoveAction extends AutomationAction {
+	field: 'fileTask';
+	operation: 'move';
+	value: string;
+	valueEncoding?: 'vault-root-v1';
+}
+
+/** An empty path denotes the root only when explicitly selected. Drafts never authorize a move. */
+export function isFileTaskMove(action: unknown, allowDraft = false, configDir?: string): action is FileTaskMoveAction {
+	if (!record(action) || !named(action.id) || action.operation !== 'move' || action.field !== 'fileTask') return false;
+	if (action.valueEncoding === 'vault-root-v1') return action.value === '';
+	if (action.valueEncoding !== undefined || typeof action.value !== 'string') return false;
+	if (action.value === '') return allowDraft;
+	// Stored rules are portable. Only the editor and execution know the current vault.
+	return isSafeVaultRelativePath(action.value) && (!configDir || !isVaultConfigPath(action.value, configDir));
+}
+
+function hasNativeCondition(node: FilterNode): boolean {
+	return 'children' in node ? node.children.some(hasNativeCondition) : node.field.startsWith('file.property:');
+}
+
+export function automationRuleUsesNative(rule: AutomationRule): boolean {
+	return hasNativeCondition(rule.scope) || hasNativeCondition(rule.target)
+		|| rule.actions.some(action => action.field.startsWith('file.property:'));
+}
+
+export function hasFileTaskMove(rule: AutomationRule): boolean {
+	return rule.actions.some(action => action.operation === 'move');
 }
 
 export interface AutomationRule {
@@ -23,9 +57,30 @@ export interface AutomationRule {
 	actions: AutomationAction[];
 }
 
+/** A move rule's display name is independent of its membership and approval. */
+export function automationRuleIdentity(rule: AutomationRule): AutomationRule {
+	return hasFileTaskMove(rule) ? { ...rule, name: '' } : rule;
+}
+
+export function automationRuleVersion(rule: AutomationRule | undefined): string {
+	return rule ? JSON.stringify(automationRuleIdentity(rule)) : '';
+}
+
+export function currentAutomationRules(shown: readonly AutomationRule[], stored: readonly AutomationRule[]): AutomationRule[] | null {
+	const byId = new Map(stored.map(rule => [rule.id, rule]));
+	const current: AutomationRule[] = [];
+	for (const rule of shown) {
+		const saved = byId.get(rule.id);
+		if (!saved || automationRuleVersion(saved) !== automationRuleVersion(rule)) return null;
+		current.push(saved);
+	}
+	return current;
+}
+
 export interface AutomationRulesSettings {
 	version: 1;
 	confirmation: AutomationConfirmation;
+	moveConfirmation?: MoveConfirmation;
 	rules: AutomationRule[];
 }
 
@@ -83,9 +138,13 @@ function validRule(value: unknown): value is AutomationRule {
 	if (!record(value) || !named(value.id) || !named(value.name) || (value.mode !== 'manual' && value.mode !== 'auto')
 		|| typeof value.active !== 'boolean' || !validRoot(value.scope) || !validRoot(value.target) || !Array.isArray(value.actions)) return false;
 	const ids = new Set<string>();
+	let hasMove = false;
 	for (const action of value.actions as unknown[]) {
-		if (!record(action) || !named(action.id) || ids.has(action.id) || !named(action.field)
-			|| (action.valueEncoding !== undefined && ((action.valueEncoding !== 'vault-v1' && action.valueEncoding !== 'relative-day-v1') || typeof action.value !== 'string'))
+		if (!record(action) || !named(action.id) || ids.has(action.id) || !named(action.field)) return false;
+		if (action.operation === 'move') {
+			if (hasMove || !isFileTaskMove(action, !value.active)) return false;
+			hasMove = true;
+		} else if ((action.valueEncoding !== undefined && ((action.valueEncoding !== 'vault-v1' && action.valueEncoding !== 'relative-day-v1') || typeof action.value !== 'string'))
 			|| (action.operation !== 'add' && action.operation !== 'remove') || (typeof action.value !== 'string' && !strings(action.value))) return false;
 		ids.add(action.id);
 	}
@@ -94,6 +153,7 @@ function validRule(value: unknown): value is AutomationRule {
 
 export function isAutomationRulesSettings(value: unknown): value is AutomationRulesSettings {
 	return record(value) && value.version === 1 && AUTOMATION_CONFIRMATIONS.some(option => option === value.confirmation)
+		&& (value.moveConfirmation === undefined || MOVE_CONFIRMATIONS.some(option => option === value.moveConfirmation))
 		&& Array.isArray(value.rules) && value.rules.every(validRule)
 		&& new Set(value.rules.map(rule => rule.id)).size === value.rules.length;
 }

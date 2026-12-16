@@ -16102,6 +16102,21 @@ button.operon-field-picker-trigger,
 	grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr) auto;
 }
 
+body .operon-move-folders.operon-searchable-option-picker-panel button.operon-searchable-option-picker-item {
+	flex-shrink: 0;
+	height: auto;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.operon-automation-action-row > button.operon-automation-operation[hidden] {
+	display: none;
+}
+
+.operon-automation-operation[hidden] + .operon-field-picker-trigger {
+	grid-column: span 2;
+}
+
 .operon-automation-action-row > button.operon-automation-operation.is-icon {
 	border: 1px solid var(--background-modifier-border);
 	background: transparent;

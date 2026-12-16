@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {
 	buildMobileNotificationsSnapshot,
 	formatOffsetInstant,
+	parseExistingMobileNotificationsProducerState,
+	validateMobileNotificationsSnapshot,
 } from '../src/core/mobile-notifications-snapshot';
 import {
 	MobileNotificationsExporter,
@@ -169,13 +171,13 @@ class FakeIndexer {
 	listenerCount(): number { return this.listeners.size; }
 }
 
-function buildSnapshot(tasks: IndexedTask[], generatedAtEpochMs: number) {
+function buildSnapshot(tasks: IndexedTask[], generatedAtEpochMs: number, timezone = 'Europe/Berlin') {
 	return buildMobileNotificationsSnapshot({
 		tasks,
 		generatedAtEpochMs,
 		vaultId: VAULT_ID,
 		vaultName: 'Stratejya Next',
-		timezone: 'Europe/Berlin',
+		timezone,
 		catchUpMinutes: 60,
 		appearanceSettings: DEFAULT_SETTINGS,
 		isDuplicateOperonId: () => false,
@@ -232,7 +234,51 @@ function createExporter(
 	});
 }
 
+function testZeroOffsetSnapshots(): void {
+	const epochMs = Date.parse('2026-12-11T10:15:00Z');
+	const input = task();
+	input.fieldValues = { reminderDatetimes: localDatetime(epochMs) };
+	const original = structuredClone(input);
+	const formatToParts = Intl.DateTimeFormat.prototype.formatToParts;
+	try {
+		// Different mobile runtimes can spell the same zero offset differently.
+		for (const label of ['GMT', 'UTC', 'GMT+00:00', 'GMT-00:00', 'UTC+00:00', 'UTC-00:00']) {
+			Intl.DateTimeFormat.prototype.formatToParts = function (date) {
+				const parts: Intl.DateTimeFormatPart[] = formatToParts.call(this, date);
+				return parts.map(part => part.type === 'timeZoneName' ? { ...part, value: label } : part);
+			};
+			const snapshot = buildSnapshot([input], epochMs - 60_000, 'Europe/London');
+			const notification = snapshot.tasks[0]?.notifications[0];
+			assert.equal(notification?.triggerAt, '2026-12-11T10:15:00Z', label);
+			assert.equal(notification.triggerAtEpochMs, epochMs, label);
+			assert.equal(notification.occurrenceId, `${input.operonId}@${epochMs}`, label);
+		}
+	} finally {
+		Intl.DateTimeFormat.prototype.formatToParts = formatToParts;
+	}
+	assert.deepEqual(input, original);
+
+	// Retain the identity and generation time of an older producer, but never publish its signed zero.
+	const legacy = buildSnapshot([input], epochMs - 60_000, 'Europe/London');
+	const notification = legacy.tasks[0].notifications[0];
+	for (const suffix of ['+00:00', '-00:00']) {
+		notification.triggerAt = '2026-12-11T10:15:00' + suffix;
+		assert.throws(() => validateMobileNotificationsSnapshot(legacy), /invalid mobile notification occurrence/);
+		assert.deepEqual(parseExistingMobileNotificationsProducerState(serialize(legacy)), {
+			vaultId: VAULT_ID,
+			lastGeneratedAtEpochMs: legacy.generatedAtEpochMs,
+		});
+	}
+	for (const invalid of ['2026-12-11T10:14:00+00:00', '2026-12-11T10:15:00+01:00']) {
+		notification.triggerAt = invalid;
+		assert.equal(parseExistingMobileNotificationsProducerState(serialize(legacy)), null);
+	}
+}
+
 async function run(): Promise<void> {
+	testZeroOffsetSnapshots();
+	assert.equal(formatOffsetInstant(Date.parse('2026-07-11T09:15:00Z'), 'Europe/London'), '2026-07-11T10:15:00+01:00');
+	assert.equal(formatOffsetInstant(Date.parse('2026-12-11T10:15:00Z'), 'America/New_York'), '2026-12-11T05:15:00-05:00');
 	const contractSnapshot = buildSnapshot([task()], nowMs);
 	assert.equal(contractSnapshot.enabled, true);
 	assert.equal(contractSnapshot.tasks[0]?.notifications.length, 1, 'same-epoch sources merge');
@@ -252,7 +298,12 @@ async function run(): Promise<void> {
 	const ownerDocument = new FakeDocument();
 	ownerDocument.defaultView = ownerWindow;
 	const priorGeneratedAt = nowMs + 10_000;
-	adapter.externalWrite(path, serialize(buildSnapshot([task('Stale synced content')], priorGeneratedAt)));
+	const syncedTask = task('Stale synced content');
+	syncedTask.fieldValues = { reminderDatetimes: localDatetime(nowMs + 60 * 60_000) };
+	const synced = buildSnapshot([syncedTask], priorGeneratedAt, 'UTC');
+	const syncedNotification = synced.tasks[0].notifications[0];
+	syncedNotification.triggerAt = syncedNotification.triggerAt.replace(/Z$/u, '+00:00');
+	adapter.externalWrite(path, serialize(synced));
 	let adoptedVaultId: string | null | undefined;
 	const exporter = createExporter(adapter, indexer, ownerWindow, ownerDocument, true, value => {
 		adoptedVaultId = value;

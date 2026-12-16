@@ -85,6 +85,183 @@ test('batch source publication waits for all canonical scans and releases only i
   assert.equal(f.reads.filter(path=>path==='N2.md').length,2);
  } finally {f.indexer.destroy();}
 });
+function renameSource(f: ReturnType<typeof fixture>, from: string, to: string) {
+ const file = f.files.get(from)!;
+ f.files.delete(from);
+ file.path = to;
+ f.files.set(to, file);
+ f.contents.set(to, f.contents.get(from)!);
+ f.contents.delete(from);
+ f.indexer.handleFileRename(from, to);
+}
+
+test('ten File Task renames scan no unrelated instances and share one final native reconciliation', async () => {
+ const f = fixture(250);
+ try {
+  for (const task of f.tasks) {
+   f.contents.set(task.primary.filePath, '---\noperonId: ' + task.operonId + '\nValue: 1\n---\n');
+  }
+  await f.indexer.fullReindex();
+  assert.equal(f.indexer.getAllTasks().length, 250);
+  const untouched = f.native.getTask(f.indexer.getTask('n000249')!);
+  const instances = (f.indexer as unknown as { taskInstances: Map<string, IndexedTask> }).taskInstances;
+  let scans = 0, prepared = 0;
+  for (const key of ['values', 'entries', 'keys', 'forEach', Symbol.iterator] as const) {
+   const method = instances[key];
+   Object.defineProperty(instances, key, { get: () => { scans++; return method; } });
+  }
+  const prepare = f.native.prepare.bind(f.native);
+  f.native.prepare = tasks => { prepared += tasks.length; prepare(tasks); };
+  const renamedFrom = new Map<string, string>();
+  for (let i = 0; i < 10; i++) {
+   const from = f.tasks[i].primary.filePath, to = 'Archive/' + from;
+   renamedFrom.set(to, from);
+   renameSource(f, from, to);
+  }
+  await tick();
+  assert.equal(scans, 0);
+  assert.equal(prepared, 0);
+  assert.equal(f.reads.length, 250);
+  for (const [to, from] of renamedFrom) {
+   assert.deepEqual(f.indexer.getTaskIdsInFileSnapshot(from), []);
+   const moved = f.indexer.getFileTaskByPath(to)!;
+   assert.equal(moved.primary.filePath, to);
+   assert.equal(f.native.getTask(moved).available, false);
+  }
+  const waiting = f.native.ensure([f.indexer.getTask('n000000')!]);
+  f.contents.set('Archive/N0.md', '---\noperonId: n000000\nValue: 42\n---\n');
+  f.files.get('Archive/N0.md')!.stat.mtime++;
+  await f.indexer.reindexCommittedMutationSources([...renamedFrom.keys(), ...renamedFrom.values()],
+   { renamedFrom, notify: false, requireAllSources: true });
+  await waiting;
+  assert.ok(scans <= 1);
+  assert.equal(f.reads.length, 260);
+  assert.equal(f.native.getTask(f.indexer.getTask('n000000')!).properties.get('value')?.value, 42);
+  assert.equal(f.native.getTask(f.indexer.getTask('n000249')!), untouched);
+  assert.equal(await f.indexer.flushPendingRamReindexNow(), 0);
+ } finally { f.indexer.destroy(); }
+});
+
+test('a late read of a reused old path cannot publish properties for the replacement', async () => {
+ const f = fixture(1);
+ try {
+  await f.indexer.fullReindex();
+  await tick();
+  const old = f.indexer.getTask('n000000')!;
+  const published: string[] = [];
+  f.native.subscribeSource(path => published.push(path));
+  let late: Promise<void> | undefined;
+  const stop = f.native.subscribe(() => {
+   stop();
+   late = f.native.ensure([old]);
+  });
+  renameSource(f, 'N0.md', 'Moved.md');
+  const replacement = new TFile(...(['N0.md'] as unknown as []));
+  replacement.stat = { ...f.files.get('Moved.md')!.stat };
+  f.files.set('N0.md', replacement);
+  f.contents.set('N0.md', '- [ ] Replacement {{operonId:: x000000}} {{Other:: true}}\n');
+  await tick();
+  assert.ok(late);
+  await late;
+  assert.deepEqual(published, []);
+  assert.equal(f.native.usedPropertyNames().has('other'), false);
+  assert.equal(f.indexer.getTask('n000000')!.primary.filePath, 'Moved.md');
+ } finally { f.indexer.destroy(); }
+});
+
+test('failed destination scan releases pending native readers and a retry restores the moved task', async () => {
+ const f = fixture(1);
+ try {
+  await f.indexer.fullReindex();
+  renameSource(f, 'N0.md', 'Moved.md');
+  await tick();
+  const moved = f.indexer.getTask('n000000')!;
+  const waiting = f.native.ensure([moved]);
+  const read = f.app.vault.read;
+  f.app.vault.read = async () => { throw new Error('simulated destination read failure'); };
+  await f.indexer.flushPendingRamReindexNow();
+  await waiting;
+  assert.equal(f.native.getTask(moved).available, false);
+  f.app.vault.read = read;
+  f.edit('Moved.md', '88');
+  await f.indexer.reindexFilePath('Moved.md');
+  assert.equal(f.native.getTask(f.indexer.getTask('n000000')!).properties.get('value')?.value, 88);
+ } finally { f.indexer.destroy(); }
+});
+
+test('successive renames update file and inline tasks before the pending scan and retire an excluded source', async () => {
+ const f = fixture(2);
+ try {
+  f.settings.excludedFolders = ['Outside'];
+  f.contents.set('N0.md', '---\noperonId: file001\nValue: 9\n---\n' + f.contents.get('N0.md')!);
+  await f.indexer.fullReindex();
+  const before = f.indexer.getTask('file001')!;
+  const paths: string[] = [];
+  const off = f.indexer.subscribeIndexReconciliation(event => {
+   if (event.kind === 'incremental') paths.push(...(event.changes ?? []).map(delta => delta.after?.primary.filePath ?? '-'));
+  });
+  renameSource(f, 'N0.md', 'A.md');
+  renameSource(f, 'A.md', 'B.md');
+  await tick();
+  off();
+  assert.deepEqual(paths, ['A.md', 'A.md', 'B.md', 'B.md']);
+  assert.deepEqual(f.indexer.getTaskIdsInFileSnapshot('A.md'), []);
+  assert.deepEqual([...f.indexer.getTaskIdsInFileSnapshot('B.md')].sort(), ['file001', 'n000000']);
+  assert.equal(f.native.getTask(before).available, false);
+  assert.equal(await f.indexer.flushPendingRamReindexNow(), 1);
+  assert.equal(f.native.getTask(f.indexer.getTask('n000000')!).properties.get('value')?.value, 0);
+  assert.equal(f.native.getTask(f.indexer.getTask('file001')!).properties.get('value')?.value, 9);
+  renameSource(f, 'B.md', 'Outside/B.md');
+  await tick();
+  assert.deepEqual(f.indexer.getTaskIdsInFileSnapshot('B.md'), []);
+  assert.deepEqual(f.indexer.getAllTasks().map(task => task.operonId), ['n000001']);
+  assert.equal(f.reads.length, 3);
+ } finally { f.indexer.destroy(); }
+});
+
+test('moving and deleting a noncanonical copy keeps the duplicate conflict until only one source remains', async () => {
+ const f = fixture(2);
+ try {
+  f.contents.set('N1.md', f.contents.get('N1.md')!.replace('n000001', 'n000000'));
+  await f.indexer.fullReindex();
+  assert.equal(f.indexer.getTask('n000000')!.primary.filePath, 'N0.md');
+  const locations = f.indexer.getDuplicateInstanceSnapshots('n000000').map(copy => ({ ...copy.primary }));
+  const release = f.indexer.beginExpectedDuplicateOperonIdTransition('n000000', locations);
+  assert.equal(f.indexer.hasDuplicateOperonIdConflict('n000000'), false);
+  renameSource(f, 'N1.md', 'Copy.md');
+  await tick();
+  assert.deepEqual(f.indexer.getAllDuplicateInstanceSnapshots().map(copy => copy.primary.filePath), ['Copy.md', 'N0.md']);
+  release();
+  assert.equal(f.native.getTask(f.indexer.getTask('n000000')!).available, false);
+  await f.indexer.flushPendingRamReindexNow();
+  f.files.delete('Copy.md');
+  await f.indexer.handleFileDelete('Copy.md');
+  assert.equal(f.indexer.hasDuplicateOperonIdConflict('n000000'), false);
+  assert.equal(f.native.getTask(f.indexer.getTask('n000000')!).properties.get('value')?.value, 0);
+ } finally { f.indexer.destroy(); }
+});
+
+test('source membership uses the exact raw path even when normalized paths share a bucket', async () => {
+ const f = fixture(2);
+ try {
+  await f.indexer.fullReindex();
+  const composed = 'Caf\u00e9.md', decomposed = 'Cafe\u0301.md';
+  renameSource(f, 'N0.md', composed);
+  renameSource(f, 'N1.md', decomposed);
+  await tick();
+  renameSource(f, composed, 'Moved.md');
+  await tick();
+  assert.equal(f.indexer.getTask('n000000')!.primary.filePath, 'Moved.md');
+  assert.equal(f.indexer.getTask('n000001')!.primary.filePath, decomposed);
+  await f.indexer.flushPendingRamReindexNow();
+  assert.equal(f.native.getTask(f.indexer.getTask('n000001')!).properties.get('value')?.value, 1);
+  f.files.delete(decomposed);
+  await f.indexer.handleFileDelete(decomposed);
+  assert.equal(f.indexer.getTask('n000001'), undefined);
+  assert.equal(f.indexer.getTask('n000000')!.primary.filePath, 'Moved.md');
+ } finally { f.indexer.destroy(); }
+});
+
 test('source delete, exclusion and rename retire native records and pending identities',async()=>{
  const f=fixture(3);try {
   await f.indexer.fullReindex();const old=f.indexer.getTask('n000000')!;

@@ -227,11 +227,16 @@ test('startup recovery permits explicit writes only over the exact preserved sou
 test('external archive cursor updates without side effects and next local stop targets correct task',()=>{
  const main=readFileSync('main.ts','utf8');const section=main.slice(main.indexOf('private reconcileFileTaskArchiveAfterTimerStateChange('),main.indexOf('private async startUnassignedTimer('));
  const body=section.slice(section.indexOf('{')+1,section.lastIndexOf('}'));
- const archived:string[]=[];let active:string|null='a';const context={lastActiveTimerTaskId:null as string|null,timeTracker:{getActiveOperonId:()=>active},fileTaskArchiver:{scheduleAfterTimerFinalized:(id:string)=>archived.push(id)}};
+ const archived:string[]=[], changes:boolean[]=[];let active:string|null='a', refreshes=0;
+ const context={lastActiveTimerTaskId:null as string|null,timeTracker:{getActiveOperonId:()=>active},
+  automationFileMoves:{timerChanged:(external:boolean)=>changes.push(external)},
+  autoAutomationEvents:{timerChanged:()=>{refreshes++;}},
+  fileTaskArchiver:{scheduleAfterTimerFinalized:(id:string)=>archived.push(id)}};
  const reconcile=new Function('source',body).bind(context);
  reconcile('local');active='b';reconcile('external');assert.equal(context.lastActiveTimerTaskId,'b');assert.deepEqual(archived,[]);
  active=null;reconcile('local');assert.deepEqual(archived,['b']);
  active='a';reconcile('external');active=null;reconcile('external');active='c';reconcile('local');assert.deepEqual(archived,['b']);
+ reconcile('local');assert.deepEqual(changes,[false,true,false,true,true,false]);assert.equal(refreshes,3);
 });
 
 test('unresolved active task is distinct from idle and Runtime checks readiness',async()=>{

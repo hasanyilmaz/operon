@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "無法轉換混合了 Operon 行內欄位與 Tasks 表情符號後設資料的行。",
       "indexRebuilding": "正在重建索引……",
       "indexRebuilt": "索引已重建 — {{count}} 個任務",
+      "indexRecoveringOpenSource": "正在復原任務索引。你可以繼續編輯來源檔案。",
+      "indexRecoveryNeedsReview": "無法自動復原任務索引。請開啟「索引診斷」進行檢查。",
       "inlineCopied": "行內任務行已複製到剪貼簿",
       "inlineCreatedTrashFailed": "已建立行內任務，但將原始檔移至回收站失敗。可能仍存在重複的 operonId。",
       "inlineInsertFailed": "將行內任務插入到配置的目標檔案失敗。",
@@ -1208,11 +1210,23 @@
       "automationDeleteAction": "刪除操作",
       "automationEditRule": "編輯自動化規則",
       "automationField": "操作欄位",
+      "automationFieldFailure": "欄位更新失敗",
       "automationFilterOnly": "僅供篩選",
       "automationInactive": "未啟用",
       "automationInvalid": "無效的值",
       "automationMode": "執行模式",
       "automationModifiedGroup": "最後修改：{{date}}",
+      "automationMoveConfirmation": "移動檔案前詢問",
+      "automationMoveConfirmationDesc": "要移動的檔案數超過此限制時要求確認。重複或略過的檔案不列入計算。",
+      "automationMoveCount": "待移動的檔案",
+      "automationMoveEmpty": "請選擇資料夾或將規則儲存為未啟用狀態。",
+      "automationMoveFailure": "移動失敗",
+      "automationMoveFolderUnavailable": "目標資料夾無法使用。",
+      "automationMoveInlineOnly": "此規則僅符合行內任務。移動檔案需要檔案任務，因此不會執行任何動作。",
+      "automationMoveSkipped": "已略過的檔案",
+      "automationMoveTo": "將檔案移動到",
+      "automationMoveUnknown": "請檢查結果",
+      "automationMovedCount": "已移動的檔案",
       "automationName": "自動化名稱",
       "automationNextPage": "下一頁",
       "automationNoLimit": "無上限",
@@ -3997,5 +4011,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "83d20b3771397411a0ea52ab8e71e98826a1aeb07a19cb0666c67342bc5209ed"
+  "sourceVersion": "bd35726df4bea09808b1be617c1b58f320d1c0e3f005741c366a4bc25f7bcf87"
 }

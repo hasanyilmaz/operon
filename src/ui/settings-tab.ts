@@ -20,7 +20,8 @@ import { changeTaskEditorLayout } from '../core/task-editor-layout';
 import { renderTaskEditorSectionsSettings } from './settings/task-editor-section-settings';
 import { editorSectionLabel } from './editor-sections-layout';
 import type { InterfaceIconRowSelection } from './settings/interface-editor-ui';
-import { AUTOMATION_CONFIRMATIONS, isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from '../core/automation-rules';
+import { AUTOMATION_CONFIRMATIONS, DEFAULT_MOVE_CONFIRMATION, MOVE_CONFIRMATIONS, isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from '../core/automation-rules';
+import type { MovePlanOptions } from '../core/automation-change-plan';
 import { savedAutomationRunError, type AutomationEditorSource } from './automation-rule-modal';
 import { projectIndexedNativeProperties } from './table/table-native-property';
 import { automationConfirmationOptions, automationOptionKey, mountAutomationRules, openAutomationEditor } from './settings/automation-rules';
@@ -938,6 +939,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 	private readonly onAutomationSaved?: AutomationEditorSource['runSaved'];
 	private readonly runAutomationDraft?: AutomationEditorSource['runDraft'];
 	private readonly planAutomationRule: AutomationEditorSource['plan'];
+	private readonly automationMoveProtection?: AutomationEditorSource['moveProtection'];
 	private onSettingsChanged: (change?: 'property-icons') => void;
 	private onDockRefreshLayout: () => void;
 	private hasPendingSettingsChange = false;
@@ -1000,7 +1002,15 @@ export class OperonSettingsTab extends PluginSettingTab {
 
 	constructor(
 		app: App,
-		plugin: Plugin & { runAutomationDraft?(draft: AutomationRule): Promise<void>; requestSavedAutomationRun?(rule: AutomationRule): void; planAutomationRules?(rules: readonly AutomationRule[], confirmation: AutomationConfirmation, options: { includePreviewTaskIds: boolean }): ReturnType<AutomationEditorSource['plan']> },
+		plugin: Plugin & {
+			runAutomationDraft?(draft: AutomationRule): Promise<void>;
+			requestSavedAutomationRun?(rule: AutomationRule): void;
+			automationMoveProtection?(preview: boolean): Promise<NonNullable<MovePlanOptions['protectedFile']>>;
+			planAutomationRules?(rules: readonly AutomationRule[], confirmation: AutomationConfirmation, options: {
+				includePreviewTaskIds: boolean;
+				moveOptions?: MovePlanOptions;
+			}): ReturnType<AutomationEditorSource['plan']>;
+		},
 		settings: OperonSettings,
 		storage: OperonStorage,
 		onSettingsChanged: (change?: 'property-icons') => void,
@@ -1053,9 +1063,10 @@ export class OperonSettingsTab extends PluginSettingTab {
 		this.pluginVersion = plugin.manifest.version;
 		if (plugin.requestSavedAutomationRun) this.onAutomationSaved = rule => plugin.requestSavedAutomationRun!(rule);
 		if (plugin.runAutomationDraft) this.runAutomationDraft = draft => plugin.runAutomationDraft!(draft);
-		this.planAutomationRule = rule => {
+		if (plugin.automationMoveProtection) this.automationMoveProtection = () => plugin.automationMoveProtection!(true);
+		this.planAutomationRule = (rule, moveOptions) => {
 			const current = storage.getSettings().automationRules;
-			return plugin.planAutomationRules?.([rule], isAutomationRulesSettings(current) ? current.confirmation : 'always', { includePreviewTaskIds: true });
+			return plugin.planAutomationRules?.([rule], isAutomationRulesSettings(current) ? current.confirmation : 'always', { includePreviewTaskIds: true, moveOptions });
 		};
 		this.onSettingsChanged = onSettingsChanged;
 		this.onDockRefreshLayout = onDockRefreshLayout ?? (() => { });
@@ -1257,6 +1268,10 @@ export class OperonSettingsTab extends PluginSettingTab {
 	}
 
 	getControlValue(key: string): unknown {
+		if (key === 'automation.moveConfirmation') {
+			const raw = this.settings.automationRules;
+			return automationOptionKey(isAutomationRulesSettings(raw) ? raw.moveConfirmation ?? DEFAULT_MOVE_CONFIRMATION : DEFAULT_MOVE_CONFIRMATION);
+		}
   if (key === 'statusDockSections') return normalizeStatusDockSections(this.settings.statusDockSections);
 		if (key === 'taskEditorSections') return normalizeTaskEditorSections(this.settings.taskEditorSections);
 		if (key.startsWith('calendarPresetRangeMode:')) return this.settings.calendarPresets.find(p => p.id === key.slice('calendarPresetRangeMode:'.length))?.rangeMode ?? 'rolling';
@@ -1272,13 +1287,20 @@ export class OperonSettingsTab extends PluginSettingTab {
 	}
 
 	async setControlValue(key: string, value: unknown): Promise<void> {
-		if (key === 'automationRules') {
-			const choice = AUTOMATION_CONFIRMATIONS.find(option => automationOptionKey(option) === value);
-			if (choice === undefined) return;
+		if (key === 'automationRules' || key === 'automation.moveConfirmation') {
 			try {
 				const expected = this.settings.automationRules;
 				const rules = readAutomationRules(expected);
-				if (choice !== rules.confirmation) await this.storage.saveAutomationRules(expected, { ...rules, confirmation: choice });
+				if (key === 'automation.moveConfirmation') {
+					const choice = MOVE_CONFIRMATIONS.find(option => automationOptionKey(option) === value);
+					if (choice === undefined || choice === (rules.moveConfirmation ?? DEFAULT_MOVE_CONFIRMATION)) return;
+					rules.moveConfirmation = choice;
+				} else {
+					const choice = AUTOMATION_CONFIRMATIONS.find(option => automationOptionKey(option) === value);
+					if (choice === undefined || choice === rules.confirmation) return;
+					rules.confirmation = choice;
+				}
+				await this.storage.saveAutomationRules(expected, rules);
 			} catch (error) {
 				console.error('Operon: Automation confirmation save failed', error);
 				new Notice(t('settings', 'automationSaveFailed'));
@@ -1507,6 +1529,7 @@ export class OperonSettingsTab extends PluginSettingTab {
 			const ruleList = entries.find(entry => entry.id === 'automation.ruleList');
 			return { type: 'page', name: pageName, desc, items: this.compactSettingsSearchItems([
 				this.buildSettingsSearchSettingDefinitionFromEntry(entries.find(entry => entry.key === 'automationRules')),
+				this.buildSettingsSearchSettingDefinitionFromEntry(entries.find(entry => entry.id === 'automation.moveConfirmation')),
 				ruleList ? {
 					type: 'group',
 					heading: this.getSettingsSearchText(ruleList.name),
@@ -3261,6 +3284,13 @@ export class OperonSettingsTab extends PluginSettingTab {
 	}
 
 	private buildSettingsSearchControl(entry: OperonSettingsSearchEntry): SettingControl {
+		if (entry.id === 'automation.moveConfirmation') {
+			return {
+				type: 'dropdown', key: entry.id, options: automationConfirmationOptions(MOVE_CONFIRMATIONS),
+				defaultValue: automationOptionKey(DEFAULT_MOVE_CONFIRMATION),
+				disabled: this.settings.automationRules !== undefined && !isAutomationRulesSettings(this.settings.automationRules),
+			};
+		}
 		const key = entry.key;
 		if (!key) {
 			return {
@@ -4579,7 +4609,14 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 	}
 
 	private renderAutomationList(containerEl: HTMLElement): () => void {
-		return mountAutomationRules(this.app, containerEl, this.storage, this.automationEditorSource());
+		const disposeRules = mountAutomationRules(this.app, containerEl, this.storage, this.automationEditorSource());
+		const title = t('settings', 'automationsTitle');
+		const disposeTitle = attachDeclarativeSettingsPageTitleAction(containerEl, title,
+			this.buildNativeSettingsDocsAction(title, 'DOCS-156 Automations').action);
+		return () => {
+			disposeTitle?.();
+			disposeRules();
+		};
 	}
 
 	openAutomationRule(id: string): void {
@@ -4587,7 +4624,7 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 	}
 
 	validateAutomationRun(rule: AutomationRule) {
-		return savedAutomationRunError(rule, this.automationEditorSource());
+		return savedAutomationRunError(rule, this.automationEditorSource(), this.app);
 	}
 
 	private automationEditorSource(): AutomationEditorSource {
@@ -4627,8 +4664,9 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 					this.automationEditorSourceListeners.delete(update);
 				};
 			},
-			plan: rule => {
-				const plan = this.planAutomationRule(rule);
+			moveProtection: this.automationMoveProtection,
+			plan: (rule, moveOptions) => {
+				const plan = this.planAutomationRule(rule, moveOptions);
 				if (plan?.issues.some(issue => issue.reason === 'index-unavailable')) refreshAfterSettlement();
 				return plan;
 			},
@@ -4643,14 +4681,19 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 		this.propertyPoolSettings.clear();
 		if (tabId !== 'tasksReminders') this.disposeReminderSoundPreview();
 		if (tabId === 'tasksAutomations') {
-			new Setting(contentEl).setName(t('settings', 'automationConfirmation')).setDesc(t('settings', 'automationConfirmationDesc'))
-				.addDropdown(dropdown => dropdown.addOptions(automationConfirmationOptions())
-					.setDisabled(this.settings.automationRules !== undefined && !isAutomationRulesSettings(this.settings.automationRules))
-					.setValue(String(this.getControlValue('automationRules')))
-					.onChange(async value => {
-						await this.setControlValue('automationRules', value);
-						dropdown.setValue(String(this.getControlValue('automationRules')));
-					}));
+			for (const [key, label, description, choices] of [
+				['automationRules', 'automationConfirmation', 'automationConfirmationDesc', AUTOMATION_CONFIRMATIONS],
+				['automation.moveConfirmation', 'automationMoveConfirmation', 'automationMoveConfirmationDesc', MOVE_CONFIRMATIONS],
+			] as const) {
+				new Setting(contentEl).setName(t('settings', label)).setDesc(t('settings', description))
+					.addDropdown(dropdown => dropdown.addOptions(automationConfirmationOptions(choices))
+						.setDisabled(this.settings.automationRules !== undefined && !isAutomationRulesSettings(this.settings.automationRules))
+						.setValue(String(this.getControlValue(key)))
+						.onChange(async value => {
+							await this.setControlValue(key, value);
+							dropdown.setValue(String(this.getControlValue(key)));
+						}));
+			}
 			renderSettingsHeading(contentEl, t('settings', 'automationRuleList'));
 			const list = contentEl.createDiv();
 			return this.renderAutomationList(list);

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Невозможно преобразовать строку, в которой смешаны встроенные поля Operon и метаданные эмодзи Tasks.",
       "indexRebuilding": "Перестроение индекса...",
       "indexRebuilt": "Индекс перестроен — {{count}} задач",
+      "indexRecoveringOpenSource": "Идёт восстановление индекса задач. Можно продолжать работу в исходном файле.",
+      "indexRecoveryNeedsReview": "Не удалось автоматически восстановить индекс задач. Для проверки откройте «Диагностика индекса».",
       "inlineCopied": "Строка встроенной задачи скопирована в буфер обмена",
       "inlineCreatedTrashFailed": "Встроенная задача создана, но не удалось переместить исходный файл в корзину. Возможно, остался дублирующийся operonId.",
       "inlineInsertFailed": "Не удалось вставить встроенную задачу в настроенный целевой файл.",
@@ -1208,11 +1210,23 @@
       "automationDeleteAction": "Удалить действие",
       "automationEditRule": "Изменить правило автоматизации",
       "automationField": "Поле действия",
+      "automationFieldFailure": "Не удалось обновить поле",
       "automationFilterOnly": "Только для фильтра",
       "automationInactive": "Неактивно",
       "automationInvalid": "Недопустимое значение",
       "automationMode": "Режим запуска",
       "automationModifiedGroup": "Последнее изменение: {{date}}",
+      "automationMoveConfirmation": "Спрашивать перед перемещением файлов",
+      "automationMoveConfirmationDesc": "Запрашивать подтверждение, если число перемещаемых файлов превышает лимит. Пропущенные файлы не учитываются.",
+      "automationMoveCount": "Файлов к перемещению",
+      "automationMoveEmpty": "Выберите папку или сохраните правило как неактивное.",
+      "automationMoveFailure": "Не удалось переместить",
+      "automationMoveFolderUnavailable": "Папка назначения недоступна.",
+      "automationMoveInlineOnly": "Правило подходит только для встроенных задач. Для перемещения нужна задача-файл. Действия не будут выполнены.",
+      "automationMoveSkipped": "Пропущено файлов",
+      "automationMoveTo": "Переместить файл в",
+      "automationMoveUnknown": "Проверьте результат",
+      "automationMovedCount": "Перемещено файлов",
       "automationName": "Название автоматизации",
       "automationNextPage": "Следующая страница",
       "automationNoLimit": "Без ограничений",
@@ -3997,5 +4011,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "83fb0f243f5550e67f71434725fb55bc09f8a81c2a26c9b8a13a13fd375c3aa0"
+  "sourceVersion": "16cd8021718e4fcf96823cbe85a853923e0ed67dc3b513db2ad923d9c52bb9ae"
 }

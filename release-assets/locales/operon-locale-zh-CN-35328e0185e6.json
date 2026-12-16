@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "无法转换混合了 Operon 行内字段与 Tasks 表情符号元数据的行。",
       "indexRebuilding": "正在重建索引……",
       "indexRebuilt": "索引已重建 — {{count}} 个任务",
+      "indexRecoveringOpenSource": "正在恢复任务索引。你可以继续编辑源文件。",
+      "indexRecoveryNeedsReview": "无法自动恢复任务索引。请打开“索引诊断”进行检查。",
       "inlineCopied": "行内任务行已复制到剪贴板",
       "inlineCreatedTrashFailed": "已创建行内任务，但将源文件移至回收站失败。可能仍存在重复的 operonId。",
       "inlineInsertFailed": "将行内任务插入到配置的目标文件失败。",
@@ -1208,11 +1210,23 @@
       "automationDeleteAction": "删除操作",
       "automationEditRule": "编辑自动化规则",
       "automationField": "操作字段",
+      "automationFieldFailure": "字段更新失败",
       "automationFilterOnly": "仅供筛选",
       "automationInactive": "未启用",
       "automationInvalid": "无效值",
       "automationMode": "运行模式",
       "automationModifiedGroup": "最后修改：{{date}}",
+      "automationMoveConfirmation": "移动文件前询问",
+      "automationMoveConfirmationDesc": "要移动的文件数超过此限制时请求确认。重复或跳过的文件不计入总数。",
+      "automationMoveCount": "待移动的文件",
+      "automationMoveEmpty": "请选择文件夹或将规则保存为未启用状态。",
+      "automationMoveFailure": "移动失败",
+      "automationMoveFolderUnavailable": "目标文件夹不可用。",
+      "automationMoveInlineOnly": "此规则仅匹配行内任务。移动文件需要文件任务，因此所有操作都不会执行。",
+      "automationMoveSkipped": "已跳过的文件",
+      "automationMoveTo": "将文件移动到",
+      "automationMoveUnknown": "请检查结果",
+      "automationMovedCount": "已移动的文件",
       "automationName": "自动化名称",
       "automationNextPage": "下一页",
       "automationNoLimit": "无限制",
@@ -3997,5 +4011,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "4352b007e20aff804a0fa25483060331605db40df5e479dcee9af8ea9165cf7e"
+  "sourceVersion": "6f7e705dab2f4c46efaf9b9daad3569ef048ff7a91f95ea350fd37af35b2f27f"
 }

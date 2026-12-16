@@ -895,3 +895,128 @@ test('padded parent IDs defer ambiguous work without invalidating unrelated tree
 	f.edit('child', task('child', { parentTask: 'parent' }));
 	assert.deepEqual([...f.read('parent', []).pending], ['parent']);
 });
+
+
+function moveSnapshot(paths, extra = {}) {
+	const files = new Map(paths.map(name => [name, Object.assign(new TFile(name), { stat: { mtime: 1, size: 12 } })]));
+	const tasks = paths.map((filePath, n) => task('f' + n, {}, {
+		description: files.get(filePath).basename, primary: { filePath, format: 'yaml', lineNumber: 0 },
+	}));
+	const lookups = [];
+	const moveVault = { configDir: '.config', getAbstractFileByPath(name) { lookups.push(name); return files.get(name); } };
+	return { files, lookups, tasks, state: snapshot(tasks, { moveVault, includePreviewTaskIds: true, ...extra }) };
+}
+const moveTo = value => ({ id: 'to-' + value, operation: 'move', field: 'fileTask', value });
+const moveRule = (name, folder, ...actions) => ({ ...rule(name, [...actions, moveTo(folder)]), mode: 'auto', active: true });
+
+test('move preview restricts the entire rule to File Tasks, with one candidate for a note containing inline tasks', () => {
+	const { tasks, state } = moveSnapshot(['One.md', 'Two.md', 'Photo.jpg']);
+	for (let n = 0; n < 15; n++) tasks.push(task('inline' + n, {}, { primary: { filePath: 'One.md', format: 'inline', lineNumber: n + 4 } }));
+	const r = moveRule('r', 'Out', add('tags', 'review'));
+	const result = planAutomationChanges(state, [r], 'always');
+	assert.deepEqual(result.rules[0].taskIds, { scope: ['f0','f1'], target: ['f0','f1'], changed: ['f0','f1'] });
+	assert.deepEqual(result.fileMoves.map(m => m.destination), ['Out/One.md','Out/Two.md']);
+	assert.equal(result.changedTaskCount, 2);
+	assert.equal(result.affectedTaskCount, 2);
+	assert.ok(result.changes.every(c => c.taskId === 'f0' || c.taskId === 'f1'));
+	const inlineOnly = planAutomationChanges(state, [r], 'always', new Map([['r', new Set(['inline1'])]]));
+	assert.equal(inlineOnly.changedTaskCount, 0);
+	assert.equal(inlineOnly.fileMoves, undefined);
+});
+
+test('move priority is per file and applies only to newly entered rules, without suppressing their other actions', () => {
+	const { state } = moveSnapshot(['One.md', 'Two.md', 'Other.md']);
+	const top = moveRule('top', 'Projects', add('tags', 'project'));
+	const lower = moveRule('lower', 'High', add('tags', 'urgent'));
+	const triggers = new Map([['lower', new Set(['f0','f1'])], ['top', new Set(['f0'])]]);
+	const result = planAutomationChanges(state, [top, lower], 'none', triggers);
+	assert.deepEqual(result.fileMoves.map(m => [m.taskId, m.ruleId, m.destination]), [
+		['f0','top','Projects/One.md'], ['f1','lower','High/Two.md'],
+	]);
+	assert.deepEqual(field(result,'f0','tags').after, ['project','urgent']);
+	assert.deepEqual(field(result,'f1','tags').after, ['urgent']);
+	assert.equal(field(result,'f2','tags'), undefined);
+	assert.equal(result.changedTaskCount, 2);
+	assert.deepEqual(planAutomationChanges(state, [lower, top], 'none', triggers).fileMoves.map(m => m.ruleId), ['lower','lower']);
+});
+
+test('rename and move use only the winning final path even if the intermediate name is occupied', () => {
+	const { files, state, lookups } = moveSnapshot(['A/Original.md'], { fileRenameState: () => assert.fail('intermediate rename') });
+	files.set('A/Renamed.md', new TFile('A/Renamed.md'));
+	const result = planAutomationChanges(state, [moveRule('r','Archive',add('description','Renamed'))], 'always');
+	assert.equal(result.fileMoves[0].destination, 'Archive/Renamed.md');
+	assert.equal(result.fileMoves[0].status, 'ready');
+	assert.equal(field(result,'f0','sourcePath'), undefined);
+	assert.equal(field(result,'f0','description').after, 'Renamed');
+	assert.ok(!lookups.includes('A/Renamed.md'));
+	assert.equal(result.changedTaskCount, 1);
+});
+
+test('two sources with the same final path are both skipped, leaving a third independent move intact', () => {
+	const { state } = moveSnapshot(['A/Report.md', 'B/report.md', 'A/Notes.md']);
+	const result = planAutomationChanges(state, [moveRule('r','Archive',add('tags','review'))], 'always');
+	assert.deepEqual(result.fileMoves.map(m => m.status), ['conflict', 'conflict', 'ready']);
+	assert.equal(result.changedTaskCount, 1);
+	assert.deepEqual(result.rules[0].directTaskIds, ['f2']);
+	assert.ok(result.changes.every(c => c.taskId === 'f2'));
+});
+
+test('a blocked or unchanged winning move never falls through to a lower rule', () => {
+	const { files, state } = moveSnapshot(['A/One.md', 'Top/Two.md']);
+	files.set('Top/One.md', new TFile('Top/One.md'));
+	const result = planAutomationChanges(state, [moveRule('top','Top'), moveRule('lower','Other', add('tags','urgent'))], 'none');
+	assert.deepEqual(result.fileMoves.map(m => [m.ruleId, m.status]), [['top','occupied'],['top','unchanged']]);
+	assert.equal(field(result,'f0','tags'), undefined);
+	assert.deepEqual(field(result,'f1','tags').after, ['urgent']);
+	assert.equal(result.affectedTaskCount, 1);
+});
+
+test('invalid actions and unsafe targets cannot leave partial companion changes', () => {
+	const { state, files } = moveSnapshot(['One.md']);
+	const invalid = [
+		moveRule('two','A', moveTo('B')), moveRule('bad','../Unsafe'),
+		moveRule('config','.config/Data'), moveRule('name','Out', add('description','bad/name')),
+	];
+	for (const r of invalid) {
+		r.actions.push(add('tags', 'review'));
+		const p = planAutomationChanges(state, [r], 'none');
+		assert.equal(p.changes.length, 0, r.id);
+		assert.ok(p.issues.length > 0);
+		assert.ok(!p.fileMoves?.some(m => m.status === 'ready'));
+	}
+	files.delete('One.md');
+	const missing = planAutomationChanges(state, [moveRule('lost','Out',add('tags','review'))], 'none');
+	assert.equal(missing.fileMoves[0].status, 'stale');
+	assert.equal(missing.changedTaskCount, null);
+	assert.equal(missing.changes.length, 0);
+});
+
+test('one move entry among many matches consults only that file and its destination hierarchy', () => {
+	const { state, lookups } = moveSnapshot(Array.from({ length: 1000 }, (_, i) => 'Inbox/' + i + '.md'), {
+		getFrontmatter: () => assert.fail('unnecessary source read'),
+	});
+	const result = planAutomationChanges(state, [moveRule('r', 'Projects/Incoming')], 'none', new Map([['r', new Set(['f933'])]]));
+	assert.deepEqual(result.rules[0].taskIds, {scope: ['f933'], target: ['f933'], changed: ['f933']});
+	assert.equal(result.affectedTaskCount, 1);
+	assert.deepEqual([...new Set(lookups)], ['Inbox/933.md', 'Projects/Incoming/933.md', 'Projects', 'Projects/Incoming']);
+});
+
+test('a rename rejected while projecting its parent never leaves the old filename ready to move', () => {
+	const { state, tasks } = moveSnapshot(['Old.md']);
+	tasks[0].fieldValues.parentTask = 'missing';
+	const result = planAutomationChanges(state, [moveRule('r','Archive',add('description','New'))], 'none');
+	assert.ok(result.issues.some(issue => issue.reason === 'dependent-effect-unavailable'));
+	assert.equal(result.fileMoves, undefined);
+	assert.deepEqual(result.changes, []);
+});
+
+test('combined preview resolves the final folder and filename in either rule order', () => {
+	const { state } = moveSnapshot(['A/Original.md'], { fileRenameState: () => assert.fail('intermediate rename') });
+	const rename = rule('rename', [add('description','New')]);
+	const move = moveRule('move','Out');
+	for (const order of [[rename,move],[move,rename]]) {
+		const result = planAutomationChanges(state, order, 'none');
+		assert.deepEqual(result.fileMoves.map(m => m.destination), ['Out/New.md']);
+		assert.equal(field(result,'f0','sourcePath'), undefined);
+	}
+});

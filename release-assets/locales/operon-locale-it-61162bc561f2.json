@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Impossibile convertire una riga che unisce campi in linea Operon a metadati emoji Tasks.",
       "indexRebuilding": "Ricostruzione dell'indice in corso...",
       "indexRebuilt": "Indice ricostruito — {{count}} attività",
+      "indexRecoveringOpenSource": "Ripristino dell’indice delle attività in corso. Puoi continuare a lavorare nel file sorgente.",
+      "indexRecoveryNeedsReview": "Impossibile ripristinare automaticamente l’indice delle attività. Apri Diagnostica indice per verificarlo.",
       "inlineCopied": "Riga di attività in linea copiata negli appunti",
       "inlineCreatedTrashFailed": "Attività in linea creata, ma lo spostamento del file di origine nel cestino non è riuscito. Potrebbe rimanere un operonId duplicato.",
       "inlineInsertFailed": "Inserimento dell'attività in linea nel file di destinazione configurato non riuscito.",
@@ -1208,11 +1210,23 @@
       "automationDeleteAction": "Rimuovi azione",
       "automationEditRule": "Modifica regola di automazione",
       "automationField": "Campo dell’azione",
+      "automationFieldFailure": "Aggiornamento del campo non riuscito",
       "automationFilterOnly": "Solo filtro",
       "automationInactive": "Inattiva",
       "automationInvalid": "Valore non valido",
       "automationMode": "Modalità di esecuzione",
       "automationModifiedGroup": "Ultima modifica: {{date}}",
+      "automationMoveConfirmation": "Chiedi prima di spostare i file",
+      "automationMoveConfirmationDesc": "Chiedi conferma se il numero di file distinti da spostare supera questo limite. I file ignorati non vengono conteggiati.",
+      "automationMoveCount": "File da spostare",
+      "automationMoveEmpty": "Scegli una cartella o salva la regola come inattiva.",
+      "automationMoveFailure": "Spostamento non riuscito",
+      "automationMoveFolderUnavailable": "La cartella di destinazione non è disponibile.",
+      "automationMoveInlineOnly": "Questa regola include solo attività in linea. Per lo spostamento serve un’attività su file. Nessuna azione verrà eseguita.",
+      "automationMoveSkipped": "File ignorati",
+      "automationMoveTo": "Sposta file in",
+      "automationMoveUnknown": "Controlla il risultato",
+      "automationMovedCount": "File spostati",
       "automationName": "Nome automazione",
       "automationNextPage": "Pagina successiva",
       "automationNoLimit": "Nessun limite",
@@ -3997,5 +4011,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "100aab94b18b68e5300d539a35f81c56ab557f246029a4b1f7409e6717a677c9"
+  "sourceVersion": "e6e1f9923659184e3dd270325b7f7be10f7f3d52fa6bcf157daf6b4a5515c07a"
 }

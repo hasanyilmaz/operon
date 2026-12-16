@@ -27,6 +27,22 @@ export function showAutomationResult(result: ManualAutomationResult, automatic: 
 		if (result.reason === 'index-pending') lines.push(t('settings', 'pipelineRenamePhaseReindexPending'));
 		else if (result.reason === 'source-conflict') lines.push(t('taskEditor', 'filePropertiesUnavailable'));
 	}
+	if (result.status === 'finished' && result.plan.fileMoves) {
+		const skipped = result.plan.fileMoves.filter(move => move.status !== 'ready' && move.status !== 'unchanged');
+		if (skipped.length) lines.push([t('settings', 'automationMoveSkipped') + ' ' + skipped.length, ...skipped.slice(0, 3).map(move => move.source)].join(' · '));
+		if (result.moves) {
+			lines.push(t('settings', 'automationMovedCount') + ' ' + result.moves.moved);
+			for (const failure of result.moves.failures) {
+				const label = failure.kind === 'move' ? 'automationMoveFailure' : failure.kind === 'fields' ? 'automationFieldFailure' : 'automationMoveUnknown';
+				const reason = failure.reason === 'stale' ? t('taskEditor', 'convertToPlainSourceChanged')
+					: failure.reason === 'occupied' ? t('taskEditor', 'fileTaskRenameCollision')
+					: failure.reason === 'folder' ? t('settings', 'automationMoveFolderUnavailable')
+					: failure.reason === 'invalid-path' ? t('settings', 'fileTaskPipelineLocationFolderInvalid') : '';
+				const path = failure.destination ? failure.path + ' → ' + failure.destination : failure.path;
+				lines.push([t('settings', label), path, reason, ...failure.fields ?? []].filter(Boolean).join(' · '));
+			}
+		}
+	}
 	const reasons = new Map<string, Set<string>>();
 	for (const issue of result.plan.issues) {
 		const label = issue.reason === 'ambiguous-property' ? t('taskEditor', 'filePropertiesUnavailable') : t('settings', automationIssueLabels[issue.reason]);

@@ -128,7 +128,7 @@ function currentFileEditorFixture(taskId: string | null | undefined, scannedId?:
  const host = new Host();
  Object.assign(host, {
   app: { workspace, vault: { getAbstractFileByPath: () => file } }, settings: DEFAULT_SETTINGS,
-  indexer: { reindexFilePath: async () => {} }, isExcalidrawTaskSource: () => false,
+  indexer: { reindexFilePath: async () => {}, useSourceDuringRecovery: () => false }, isExcalidrawTaskSource: () => false,
   getQuickSwitcherFileTaskId: () => state.taskId, getMarkdownViewsForPath: () => [],
  });
  return { file, view, state, provider, host, content, notices, openings, win, emit, events, launch: () => host.openCurrentFileEditor(view) };
@@ -163,6 +163,82 @@ test('current-file command reports unresolved or conflicting File Task identity'
   assert.deepEqual(f.openings, []);
   assert.deepEqual(f.notices, ['currentFileEditorUnavailable']);
   assert.equal(f.events.size, 0);
+ }
+});
+
+test('current-file command keeps the source in place during recovery and works on the next request', async () => {
+ for (const id of ['file0001', null]) {
+  const f = currentFileEditorFixture(id, id ?? undefined);
+  let recovering = true, scans = 0, requests = 0;
+  f.host.indexer.useSourceDuringRecovery = (path: string) => {
+   assert.equal(path, f.file.path);
+   if (recovering) requests++;
+   return recovering;
+  };
+  f.host.indexer.reindexFilePath = async () => { scans++; };
+  await f.launch();
+  assert.equal(requests, 1);
+  assert.equal(scans, 0);
+  assert.equal(f.openings.length, 0);
+  assert.deepEqual(f.notices, []);
+  assert.equal(f.events.size, 0);
+  recovering = false;
+  await f.launch();
+  assert.equal(scans, 1);
+  assert.deepEqual(f.openings.map(([kind]) => kind), [id ? 'task' : 'properties']);
+ }
+});
+
+test('current-file command drops stale preparation if recovery starts mid-open', async () => {
+ for (const step of ['reindex', 'create']) {
+  const f = currentFileEditorFixture('file0001', 'file0001');
+  let recovering = false;
+  f.host.indexer.useSourceDuringRecovery = () => recovering;
+  if (step === 'reindex') f.host.indexer.reindexFilePath = async () => { recovering = true; f.state.taskId = undefined; };
+  else f.provider.create = async () => { recovering = true; return f.content; };
+  await f.launch();
+  assert.deepEqual(f.openings, []);
+  assert.deepEqual(f.notices, []);
+  assert.equal(f.content.destroyed, step === 'create' ? 1 : 0);
+  assert.equal(f.events.size, 0);
+ }
+});
+
+test('Quick Switcher leaves Markdown editor requests to Core during recovery and skips unrelated selections', () => {
+ let canOpen = () => false;
+ const Host = methods('main.ts', ['applyWorkspaceTweaks'], {
+  CoreQuickSwitcherIntegration: class { constructor(_app: unknown, readonly options: unknown) {} sync() {} },
+  resolveCoreQuickSwitcherFileOpening: resolveFileLightboxOpening,
+  updateDesktopBackdropDimming: () => {}, getLightboxOwnerLeaf: () => {},
+  openFileLightbox: (_app: unknown, _anchor: unknown, _target: unknown, check: () => boolean) => { canOpen = check; },
+ });
+ let recovering = true;
+ const checks: string[] = [];
+ const task = { path: 'Task.md', extension: 'md' }, note = { path: 'Note.md', extension: 'md' };
+ const host = Object.assign(new Host(), {
+  app: { vault: { getAbstractFileByPath: (path: string) => path === task.path ? task : note } },
+  agentRuntimeLifecycle: { getPhase: () => 'ready' }, settings: { workspaceTweaksCollapseProperties: true },
+  getWorkspaceTweakDocuments: () => [], isExcalidrawTaskSource: (file: TFile) => file.path === 'Drawing.md',
+  indexer: { useSourceDuringRecovery: (path: string) => { checks.push(path); return recovering; } },
+  getQuickSwitcherFileTaskId: (file: TFile) => file.path === task.path ? 'file0001' : null,
+  openEditorForId: (_id: string, _show: boolean, _anchor: unknown, check: () => boolean) => { canOpen = check; },
+ });
+ host.applyWorkspaceTweaks();
+ const prepare = (file: typeof task, mode: string) =>
+  host.coreQuickSwitcher.options.prepareOpening(file, mode, { isConnected: true, ownerDocument: {} });
+ assert.equal(typeof prepare(note, 'source'), 'function');
+ assert.equal(prepare({ path: 'Drawing.md', extension: 'md' }, 'editor'), null);
+ assert.equal(prepare({ path: 'Image.png', extension: 'png' }, 'editor'), null);
+ assert.equal(checks.length, 0);
+ assert.equal(prepare(task, 'editor'), null);
+ assert.equal(prepare(note, 'source-and-editor'), null);
+ assert.deepEqual(checks, [task.path, note.path]);
+ for (const file of [task, note]) {
+  recovering = false;
+  prepare(file, 'editor')();
+  assert.equal(canOpen(), true);
+  recovering = true;
+  assert.equal(canOpen(), false, 'a late recovery must cancel the pending editor');
  }
 });
 

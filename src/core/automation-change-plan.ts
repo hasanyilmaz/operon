@@ -1,9 +1,12 @@
+import { TFile, type Vault } from 'obsidian';
+import { planVaultFileMoves, type PlannedVaultFileMove } from '../storage/vault-file-move';
 import type { WeekNumbering } from './calendar-row-week';
 import { canonicalizeLocalDatetime } from './local-time';
 import type { IndexedTask } from '../types/fields';
 import type { FilterGroup, FilterFieldType, FilterSetCondition, OperonSettings } from '../types/settings';
 import { resolveAutomationWorkflowStatus, resolveReverseWorkflowFromTerminalDate, resolveWorkflowStatus, shouldTriggerOneShotAutomation } from '../types/pipeline';
-import { createAutomationConditionValidator, type AutomationAction, type AutomationConfirmation, type AutomationRule } from './automation-rules';
+import { isOperonExcludedPath } from './operon-path-exclusions';
+import { DEFAULT_MOVE_CONFIRMATION, type MoveConfirmation, createAutomationConditionValidator, hasFileTaskMove, isFileTaskMove, type AutomationAction, type AutomationConfirmation, type AutomationRule } from './automation-rules';
 import { getOperatorsForField, prepareFilterGroupMatcher, type FilterEvaluationOptions } from './filter-evaluator';
 import { parseDependencyIdList, getDependencyEdgeForField, validateDependencyEdgeSet,
 	resolveActiveBlockers, resolveDependencyStatusChangeAttempt, isScheduledDependencyPlanningTransition } from './dependency-graph';
@@ -19,6 +22,7 @@ import { readAutomationField, readActionLiteral, type ActionIssue, type Automati
 import type { TableFilePropertyQueryContext } from '../ui/table/table-file-property';
 
 export interface AutomationPlanSnapshot {
+	moveVault?: Vault;
 	weekNumbering?: WeekNumbering;
 	includePreviewTaskIds?: boolean;
 	tasks: IndexedTask[];
@@ -84,7 +88,19 @@ interface RuleCount {
 	target: number;
 	changed: number;
 }
+interface MoveRequest extends Origin {
+	folder: string;
+}
+
+export interface AutomationFileMove extends Origin {
+	source: string;
+	destination: string;
+	status: PlannedVaultFileMove['status'];
+}
+
 export interface AutomationChangePlan {
+	/** Serializable destinations. The writer must bind them to current vault files before approval. */
+	fileMoves?: AutomationFileMove[];
 	rules: Array<{ ruleId: string; scope: number | null; target: number | null; changed: number | null; directTaskIds: readonly string[] | null; taskIds?: AutomationPreviewTaskIds }>;
 	changes: AutomationFieldChange[];
 	issues: AutomationPlanIssue[];
@@ -166,6 +182,7 @@ interface PlanContext {
 	snapshot: AutomationPlanSnapshot;
 	source: AutomationFieldSource;
 	tasks: Map<string, IndexedTask>;
+	moves: Map<string, MoveRequest>;
 }
 
 function actionBatch(ctx: PlanContext, task: IndexedTask, action: AutomationAction, origin: Origin): IntentBatch | AutomationPlanIssue['reason'] {
@@ -217,6 +234,8 @@ function actionBatch(ctx: PlanContext, task: IndexedTask, action: AutomationActi
 	if (key === 'description') {
 		if (task.primary.format === 'yaml') {
 			if (typeof proposed !== 'string' || !proposed || sanitizeTaskFilename(proposed) !== proposed || proposed === '.' || proposed === '..') return 'invalid-value';
+			// Check a combined rename only at its final location, never at an intermediate path.
+			if (ctx.moves.has(task.operonId)) return { origin, intents };
 			const source = task.primary.filePath;
 			const destination = source.slice(0, source.lastIndexOf('/') + 1) + proposed + '.md';
 			const state = snapshot.fileRenameState(task, destination);
@@ -554,10 +573,69 @@ function guardProjectedTransitions(
 	}
 }
 
+function checkFileMoves(ctx: PlanContext, changes: AutomationFieldChange[], excluded: Set<string>,
+	results: Map<string, AutomationFileMove>, issues: AutomationPlanIssue[]): void {
+	const vault = ctx.snapshot.moveVault;
+	const names = new Map<string, string>();
+	for (const change of changes) if (change.field === 'description') names.set(change.taskId, String(change.after));
+	const requests: { file: TFile; destination: string }[] = [];
+	const bySource = new Map<string, AutomationFileMove>();
+	for (const [id, { folder, ...origin }] of ctx.moves) {
+		if (excluded.has(id)) {
+			const previous = results.get(id);
+			if (previous?.status === 'ready' || previous?.status === 'unchanged') results.delete(id);
+			continue;
+		}
+		const source = ctx.tasks.get(id)!.primary.filePath;
+		const renamed = names.get(id);
+		const name = renamed === undefined ? source.slice(source.lastIndexOf('/') + 1) : renamed + '.md';
+		const destination = folder ? folder + '/' + name : name;
+		const move: AutomationFileMove = { ...origin, source, destination, status: 'stale' };
+		results.set(id, move);
+		const file = vault?.getAbstractFileByPath(source);
+		if (file instanceof TFile && file.path === source && ctx.snapshot.ready && !ctx.snapshot.unavailableIds.has(id)) {
+			requests.push({ file, destination });
+			bySource.set(source, move);
+		}
+	}
+	// A separate rename can claim a move's final filename or a required ancestor.
+	const renames = new Map<string, AutomationFieldChange>();
+	for (const change of changes) if (change.field === 'sourcePath') {
+		const file = vault?.getAbstractFileByPath(String(change.before));
+		if (file instanceof TFile) {
+			requests.push({ file, destination: String(change.after) });
+			renames.set(file.path, change);
+		}
+	}
+	if (vault) for (const checked of planVaultFileMoves(vault, requests)) {
+		const move = bySource.get(checked.source);
+		if (move) move.status = checked.status;
+		else if (checked.status === 'conflict') {
+			const rename = renames.get(checked.source)!;
+			excluded.add(rename.taskId);
+			issues.push({ taskId: rename.taskId, field: 'sourcePath', reason: 'conflict', origins: rename.origins });
+		}
+	}
+	for (const [id, move] of results) {
+		if (excluded.has(id) || move.status === 'ready' || move.status === 'unchanged') continue;
+		excluded.add(id);
+		const reason = move.status === 'stale' ? 'source-unavailable' : move.status === 'invalid-path' ? 'invalid-value' : 'conflict';
+		issues.push({ taskId: id, field: 'sourcePath', reason, origins: [move] });
+	}
+}
+
 function combineBatches(ctx: PlanContext, batches: IntentBatch[], issues: AutomationPlanIssue[]) {
 	const excluded = new Set<string>();
+	const fileMoves = new Map<string, AutomationFileMove>();
+	// A failed companion action (notably an invalid rename) must not leave a partial move.
+	for (const issue of issues) if (issue.taskId && issue.origins && ctx.moves.has(issue.taskId)) excluded.add(issue.taskId);
 	const rejected = new Set<string>();
-	const excludeOrigins = (origins: Origin[]) => { for (const origin of origins) rejected.add(originKey(origin)); };
+	const excludeOrigins = (origins: Origin[]) => {
+		for (const origin of origins) {
+			rejected.add(originKey(origin));
+			if (ctx.moves.has(origin.taskId)) excluded.add(origin.taskId);
+		}
+	};
 	for (;;) {
 		const previous = excluded.size + rejected.size;
 		const changes: AutomationFieldChange[] = [];
@@ -574,7 +652,7 @@ function combineBatches(ctx: PlanContext, batches: IntentBatch[], issues: Automa
 		if (previous !== excluded.size + rejected.size) continue;
 		const graph = projectedGraph(ctx.tasks, changes);
 		const destinations = new Map<string, AutomationFieldChange>();
-		for (const change of changes.filter(c => c.field === 'sourcePath')) {
+		if (!ctx.moves.size) for (const change of changes.filter(c => c.field === 'sourcePath')) {
 			const key = String(change.after).toLowerCase();
 			const other = destinations.get(key);
 			if (other) {
@@ -613,25 +691,22 @@ function combineBatches(ctx: PlanContext, batches: IntentBatch[], issues: Automa
 		guardProjectedTransitions(ctx, finalGraph, transitions, excludeOrigins, issues);
 		if (previous !== excluded.size + rejected.size) continue;
 		const indirect = projectIndirectChanges(ctx, changes, finalGraph, groups, excluded, excludeOrigins, issues);
-		if (previous === excluded.size + rejected.size) return { changes: [...changes, ...indirect], directByRule };
+		if (previous !== excluded.size + rejected.size) continue;
+		if (ctx.moves.size) {
+			checkFileMoves(ctx, changes, excluded, fileMoves, issues);
+			if (previous !== excluded.size + rejected.size) continue;
+			for (const move of fileMoves.values()) if (move.status === 'ready') {
+				const ids = directByRule.get(move.ruleId) ?? new Set<string>();
+				ids.add(move.taskId);
+				directByRule.set(move.ruleId, ids);
+			}
+		}
+		return { changes: [...changes, ...indirect], directByRule, fileMoves };
 	}
 }
 
-/** Date changes and explicit rule saves evaluate the whole scope without a triggering task. */
-export type AutoTriggers = ReadonlyMap<string, ReadonlySet<string> | 'all'>;
-
-/** The caller chooses rules for a draft or a run. All matchers and actions read one original graph. */
-export function planAutomationChanges(
-	snapshot: AutomationPlanSnapshot, rules: readonly AutomationRule[], confirmation: AutomationConfirmation,
-	triggerTasks?: AutoTriggers,
-): AutomationChangePlan {
-	const tasks = new Map(snapshot.tasks.map(task => [task.operonId, task]));
-	const issues: AutomationPlanIssue[] = [];
-	const counts: RuleCount[] = [];
-	const batches: IntentBatch[] = [];
+function automationFilters(snapshot: AutomationPlanSnapshot) {
 	const nativeFields = new Map(snapshot.native?.fields.map(field => [field.key, field]));
-	const ctx: PlanContext = { snapshot, tasks, source: { settings: snapshot.settings, native: snapshot.native, getInlineList: snapshot.getInlineList, getFrontmatter: snapshot.getFrontmatter, nativeFields, pins: snapshot.pins } };
-	if (!snapshot.ready || tasks.size !== snapshot.tasks.length) issues.push({ reason: 'index-unavailable' });
 	const options: FilterEvaluationOptions = { today: snapshot.asOf.slice(0, 10), pipelines: snapshot.settings.pipelines,
 		weekStart: snapshot.settings.calendarWeekStart,
 		weekNumbering: snapshot.weekNumbering,
@@ -656,10 +731,83 @@ export function planAutomationChanges(
 		const cell = snapshot.native?.getCell(task, field.key);
 		return !!cell?.nativeState && cell.readOnlyReason !== 'unavailable' && cell.readOnlyReason !== 'type-conflict';
 	});
+	return { matcher, invalidCondition, nativeFields };
+}
+
+function fileTask(task: IndexedTask): boolean {
+	return task.primary.format === 'yaml' && task.primary.filePath.toLowerCase().endsWith('.md');
+}
+
+/** Use the same three-valued filters for baseline, transitions and final planning. */
+export function fileTaskMoveMatches(snapshot: AutomationPlanSnapshot, rule: AutomationRule, ids?: ReadonlySet<string>) {
+	const { matcher, invalidCondition } = automationFilters(snapshot);
+	const scope = matcher(rule.scope), target = matcher(rule.target);
+	const invalid = invalidCondition(rule.scope) || invalidCondition(rule.target);
+	const matches = new Map<string, boolean | undefined>();
+	for (const task of snapshot.tasks) {
+		const id = task.operonId;
+		if (ids && !ids.has(id)) continue;
+		if (!fileTask(task)) {
+			if (ids) matches.set(id, false);
+			continue;
+		}
+		if (invalid || snapshot.unavailableIds.has(id) || matches.has(id)) {
+			matches.set(id, undefined);
+			continue;
+		}
+		const scoped = scope(task);
+		const result = scoped === 'true' ? target(task) : scoped;
+		matches.set(id, result === 'unknown' ? undefined : result === 'true');
+	}
+	return matches;
+}
+
+/** Explicit saves use the entire scope. For moves, a set contains only new entries. */
+export type AutoTriggers = ReadonlyMap<string, ReadonlySet<string> | 'all'>;
+
+export interface MovePlanOptions {
+	confirmation?: MoveConfirmation;
+	protectedFile?: (task: IndexedTask) => boolean;
+	/** Executions can hold a matched file and all its actions before planning any writes. */
+	admitMove?: (task: IndexedTask, rule: AutomationRule) => boolean;
+}
+
+function exceeds(limit: AutomationConfirmation | MoveConfirmation, count: number): boolean {
+	return limit === 'always' ? count > 0 : typeof limit === 'number' && count > limit;
+}
+
+/** The caller chooses rules for a draft or a run. All matchers and actions read one original graph. */
+export function planAutomationChanges(
+	snapshot: AutomationPlanSnapshot, rules: readonly AutomationRule[], confirmation: AutomationConfirmation,
+	triggerTasks?: AutoTriggers, moveOptions?: MovePlanOptions,
+): AutomationChangePlan {
+	const tasks = new Map(snapshot.tasks.map(task => [task.operonId, task]));
+	const issues: AutomationPlanIssue[] = [];
+	const counts: RuleCount[] = [];
+	const batches: IntentBatch[] = [];
+	const deferRenames = rules.some(hasFileTaskMove);
+	const renames: { task: IndexedTask; action: AutomationAction; origin: Origin }[] = [];
+	const { matcher, invalidCondition, nativeFields } = automationFilters(snapshot);
+	const ctx: PlanContext = { snapshot, tasks, moves: new Map(), source: { settings: snapshot.settings, native: snapshot.native, getInlineList: snapshot.getInlineList, getFrontmatter: snapshot.getFrontmatter, nativeFields, pins: snapshot.pins } };
+	const planAction = (task: IndexedTask, action: AutomationAction, origin: Origin) => {
+		const batch = actionBatch(ctx, task, action, origin);
+		if (typeof batch === 'string') issues.push({ reason: batch, taskId: task.operonId, field: action.field, origins: [origin] });
+		else batches.push(batch);
+	};
+	if (!snapshot.ready || tasks.size !== snapshot.tasks.length) issues.push({ reason: 'index-unavailable' });
 	for (const rule of rules) {
+		const move = rule.actions.find(action => action.operation === 'move');
+		const invalidMove = move && (!isFileTaskMove(move, false, snapshot.moveVault?.configDir)
+			|| rule.actions.filter(action => action.operation === 'move').length > 1);
+		if (invalidMove) {
+			issues.push({ reason: 'invalid-value', field: 'fileTask', ruleId: rule.id });
+			// A draft can still preview Scope and Triggers, never its companion actions.
+			if (!snapshot.includePreviewTaskIds) continue;
+		}
 		const scope = matcher(rule.scope);
 		const trigger = triggerTasks?.get(rule.id);
-		if (triggerTasks && trigger !== 'all' && !Array.from(trigger ?? []).some(id => {
+		if (triggerTasks && !trigger) continue;
+		if (trigger && trigger !== 'all' && !move && !Array.from(trigger).some(id => {
 			const task = tasks.get(id);
 			return task && scope(task) !== 'false';
 		})) continue;
@@ -672,7 +820,11 @@ export function planAutomationChanges(
 		if (invalidTarget) issues.push({ reason: 'condition-unavailable', field: 'target', ruleId: rule.id, ...invalidTarget });
 		if (invalidScope) continue;
 		const target = invalidTarget ? null : matcher(rule.target);
-		for (const task of tasks.values()) {
+		const candidates = move && trigger && trigger !== 'all' ? trigger : tasks.keys();
+		for (const id of candidates) {
+			const task = tasks.get(id);
+			if (!task || (move && (!fileTask(task) || moveOptions?.protectedFile?.(task)
+				|| isOperonExcludedPath(task.primary.filePath, snapshot.settings)))) continue;
 			const scoped = scope(task);
 			if (scoped === 'unknown') issues.push({ reason: 'condition-unavailable', field: 'scope', taskId: task.operonId, ruleId: rule.id });
 			if (scoped !== 'true') continue;
@@ -684,15 +836,22 @@ export function planAutomationChanges(
 			if (targeted !== 'true') continue;
 			count.target++;
 			count.matches?.target.push(task.operonId);
+			if (invalidMove || (move && moveOptions?.admitMove?.(task, rule) === false)) continue;
+			// Rule order selects only the move. Other actions still share the normal conflict resolver.
+			if (move && !ctx.moves.has(id)) {
+				ctx.moves.set(id, { taskId: id, ruleId: rule.id, actionId: move.id, folder: move.value });
+			}
 			for (const action of rule.actions) {
+				if (action === move) continue;
 				const origin = { ruleId: rule.id, actionId: action.id, taskId: task.operonId };
-				const batch = actionBatch(ctx, task, action, origin);
-				if (typeof batch === 'string') issues.push({ reason: batch, taskId: task.operonId, field: action.field, origins: [origin] });
-				else batches.push(batch);
+				// A later rule may supply the destination folder for this rename.
+				if (deferRenames && action.field === 'description' && task.primary.format === 'yaml') renames.push({ task, action, origin });
+				else planAction(task, action, origin);
 			}
 		}
 	}
-	const { changes, directByRule } = combineBatches(ctx, batches, issues);
+	for (const { task, action, origin } of renames) planAction(task, action, origin);
+	const { changes, directByRule, fileMoves } = combineBatches(ctx, batches, issues);
 	for (const count of counts) count.changed = directByRule.get(count.ruleId)?.size ?? 0;
 	const actionable = new Set(rules.filter(rule => rule.actions.length).map(rule => rule.id));
 	const unknownScope = new Set<string>(), unknownTarget = new Set<string>(), unknownChanges = new Set<string>();
@@ -724,8 +883,18 @@ export function planAutomationChanges(
 	const directIds = new Set<string>();
 	for (const ids of directByRule.values()) for (const id of ids) directIds.add(id);
 	const changedTaskCount = unresolved ? null : directIds.size;
-	const affectedTaskCount = unresolved ? null : new Set(changes.map(change => change.taskId)).size;
-	const needsConfirmation = changedTaskCount === null ? null
-		: (confirmation === 'always' && changes.length > 0) || (typeof confirmation === 'number' && changedTaskCount > confirmation);
-	return { rules: result, changes, issues, changedTaskCount, affectedTaskCount, needsConfirmation };
+	const affected = new Set(changes.map(change => change.taskId));
+	// Keep the ordinary action threshold independent, even when both sets contain the same task.
+	const actionCount = confirmation === 'always' ? affected.size
+		: fileMoves.size ? new Set(changes.filter(change => !change.indirect).map(change => change.taskId)).size : directIds.size;
+	const moving = new Set<string>();
+	for (const move of fileMoves.values()) if (move.status === 'ready') {
+		moving.add(move.source);
+		affected.add(move.taskId);
+	}
+	const affectedTaskCount = unresolved ? null : affected.size;
+	const needsConfirmation = unresolved ? null : exceeds(confirmation, actionCount)
+		|| exceeds(moveOptions?.confirmation ?? DEFAULT_MOVE_CONFIRMATION, moving.size);
+	return { rules: result, changes, issues, changedTaskCount, affectedTaskCount, needsConfirmation,
+		...(fileMoves.size ? { fileMoves: [...fileMoves.values()] } : {}) };
 }

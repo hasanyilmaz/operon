@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,27 +13,35 @@ after(() => rm(tmp, { recursive: true, force: true }));
 const out = path.join(tmp, 'helpers.mjs');
 const settingsSource = ts.createSourceFile('settings-tab.ts', await readFile(path.join(root, 'src/ui/settings-tab.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
 const settingsTab = settingsSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'OperonSettingsTab');
-const editorSource = settingsTab.members.find(member => member.name?.getText(settingsSource) === 'automationEditorSource').getText(settingsSource);
+const editorSource = ['automationEditorSource','buildSettingsSearchControl','getControlValue','setControlValue'].map(name =>
+	settingsTab.members.find(member => member.name?.getText(settingsSource) === name).getText(settingsSource)).join('\n');
 await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
-	export { Modal, TFile, Notice, parseYaml } from 'obsidian';
+	export { Modal, TFile, TFolder, Notice, parseYaml } from 'obsidian';
 	export { countNoteScans } from './scripts/test-support/automation-markdown-scan-probe.mjs';
 	export { withSettingsFixture } from './scripts/test-support/settings-preservation-harness';
 	export { createAutomationRule, readAutomationRules } from './src/core/automation-rules';
 	export { AutomationRuleMembership } from './src/systems/automation-rule-membership';
-	export { deactivateAutomationRules, AutomationRunner } from './src/systems/manual-automation-run';
+	export { deactivateAutomationRules, AutomationRunner, selectMoveInputs } from './src/systems/manual-automation-run';
 	export { filterUsesLocalDay } from './src/core/filter-evaluator';
 	export { localToday } from './src/core/local-time';
 	export { registerWorkspaceDayRefresh } from './src/core/filter-day-refresh';
-	export { AutoAutomationEvents, automationTaskImage } from './src/systems/auto-automation-events';
+	export { AutomationFileMoves } from './src/systems/automation-file-moves';
+	export { FileTaskArchiver } from './src/systems/file-task-archiver';
+	export { FileTaskPipelineMover } from './src/systems/file-task-pipeline-mover';
+	export { AutoAutomationEvents, automationTaskImage, createAutomationSourceObserver } from './src/systems/auto-automation-events';
 	import { getNativePropertyIndex } from './src/indexer/native-property-index';
 	import { projectIndexedNativeProperties } from './src/ui/table/table-native-property';
 	export { NativePropertyIndex } from './src/indexer/native-property-index';
 	export { getNativePropertyIndex, projectIndexedNativeProperties };
+	import { DEFAULT_MOVE_CONFIRMATION, MOVE_CONFIRMATIONS, AUTOMATION_CONFIRMATIONS, isAutomationRulesSettings, readAutomationRules } from './src/core/automation-rules';
+	import { automationOptionKey, automationConfirmationOptions } from './src/ui/settings/automation-rules';
 	export class AutomationEditorHost { ${editorSource} }
 	export { OperonIndexer } from './src/indexer/indexer';
+	export { classifyPeriodicFileTask } from './src/core/periodic-note-parent-realignment';
 	export { captureAutomationReadState } from './src/systems/automation-read-state';
 	export { prepareAutomationWork } from './src/systems/automation-task-writes';
 	export { automationApprovalModal, showAutomationResult } from './src/ui/manual-automation-feedback';
+	export { requestFloatingPanelCloseForRoot } from './src/ui/field-pickers/common';
 	export { expandListAction, validAction } from './src/ui/automation-action-editor';
 	export { collectNativeFieldValueCandidates } from './src/ui/custom-field-surfaces';
 	export { AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule } from './src/ui/automation-rule-modal';
@@ -50,7 +58,7 @@ await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 	export { buildProjectedRecurringCalendarItems } from './src/systems/recurrence-projection';
 	export { TaskWriter } from './src/core/task-writer';
 	export { PinnedCache } from './src/storage/pinned-cache';
-	export { planAutomationChanges } from './src/core/automation-change-plan';
+	export { fileTaskMoveMatches, planAutomationChanges } from './src/core/automation-change-plan';
 	export { AggregateCoordinator } from './src/systems/aggregate-coordinator';
 	export { DEFAULT_SETTINGS } from './src/types/settings';
 	export { scanFileWithMappings } from './src/indexer/file-scanner';
@@ -61,10 +69,10 @@ await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 		builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ resolveDir: root,
 			contents: "export * from './scripts/test-support/obsidian'; export { parse as parseYaml, stringify as stringifyYaml } from 'yaml';" }));
 	} }] });
-const { Modal, TFile, Notice, parseYaml, countNoteScans, withSettingsFixture, createAutomationRule, readAutomationRules, deactivateAutomationRules, AutomationRunner, AutomationRuleMembership, captureAutomationReadState, prepareAutomationWork, automationApprovalModal, showAutomationResult, AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule, mountAutomationRules, openAutomationEditor, OperonCommandLinks, statusDockDocument, t,
-	exportOperonSettingsBackupJsonV1, preflightOperonSettingsBackupRestoreV1, createOperonSettingsBackupApplyAcknowledgementV1, expandListAction, validAction, collectNativeFieldValueCandidates,
-	WriteQueue, RepeatSeriesStore, RecurrenceService, buildProjectedRecurringCalendarItems, TaskWriter, PinnedCache, planAutomationChanges, AggregateCoordinator, DEFAULT_SETTINGS, scanFileWithMappings,
-	AutoAutomationEvents, automationTaskImage, NativePropertyIndex, getNativePropertyIndex, projectIndexedNativeProperties, OperonIndexer, filterUsesLocalDay, registerWorkspaceDayRefresh, localToday, AutomationEditorHost } = await import(pathToFileURL(out).href);
+const { Modal, TFile, TFolder, Notice, parseYaml, countNoteScans, withSettingsFixture, createAutomationRule, readAutomationRules, deactivateAutomationRules, AutomationRunner, selectMoveInputs, AutomationRuleMembership, classifyPeriodicFileTask, captureAutomationReadState, prepareAutomationWork, automationApprovalModal, showAutomationResult, AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule, mountAutomationRules, openAutomationEditor, OperonCommandLinks, statusDockDocument, t,
+	exportOperonSettingsBackupJsonV1, preflightOperonSettingsBackupRestoreV1, createOperonSettingsBackupApplyAcknowledgementV1, requestFloatingPanelCloseForRoot, expandListAction, validAction, collectNativeFieldValueCandidates,
+	WriteQueue, RepeatSeriesStore, RecurrenceService, buildProjectedRecurringCalendarItems, TaskWriter, PinnedCache, fileTaskMoveMatches, planAutomationChanges, AggregateCoordinator, DEFAULT_SETTINGS, scanFileWithMappings,
+	AutomationFileMoves, FileTaskArchiver, FileTaskPipelineMover, AutoAutomationEvents, automationTaskImage, createAutomationSourceObserver, NativePropertyIndex, getNativePropertyIndex, projectIndexedNativeProperties, OperonIndexer, filterUsesLocalDay, registerWorkspaceDayRefresh, localToday, AutomationEditorHost } = await import(pathToFileURL(out).href);
 const asOf = '2026-11-20T12:45:00';
 const ruleId = 'rule-a';
 const all = { id: 'root', logic: 'all', children: [] };
@@ -81,7 +89,7 @@ async function fixture(files, opts = {}) {
 	const settings = { ...structuredClone(DEFAULT_SETTINGS), ...opts.settings };
 	let permit, pinData = { version: 1, itemsById: {} };
 	const records = new Map(), tasks = new Map(), frontmatter = new Map(), listeners = new Map();
-	const f = { writes: [], prompts: [], config, rule, tasks, frontmatter, refreshes: 0, known: true,
+	const f = { writes: [], renames: [], prompts: [], config, rule, tasks, frontmatter, refreshes: 0, known: true,
 		editFile: (name, content) => writeFile(path.join(dir, name), content) };
 	const duplicates = new Map();
 	const indexTask = task => {
@@ -94,8 +102,15 @@ async function fixture(files, opts = {}) {
 		tasks.set(key, task);
 	};
 	const vault = {
+		configDir: '.obsidian',
 		getAbstractFileByPath: name => records.get(name),
-		getMarkdownFiles: () => [...records.values()],
+		getMarkdownFiles: () => [...records.values()].filter(file => file instanceof TFile && file.extension === 'md'),
+		createFolder: async name => {
+			await mkdir(path.join(dir, name));
+			const folder = new TFolder(name);
+			records.set(name, folder);
+			return folder;
+		},
 		read: file => readFile(path.join(dir, file.path), 'utf8'),
 		on: (event, cb) => { const set = listeners.get(event) ?? new Set(); listeners.set(event, set); set.add(cb); return [set, cb]; },
 		offref: ([set, cb]) => set.delete(cb),
@@ -112,13 +127,25 @@ async function fixture(files, opts = {}) {
 		},
 	};
 	const app = { vault, metadataCache: { resolvedLinks: {}, getFileCache: () => null }, fileManager: { renameFile: async (file, name) => {
-		await rename(path.join(dir, file.path), path.join(dir, name)); records.delete(file.path); file.path = name; records.set(name, file);
+		const previous = file.path;
+		await rename(path.join(dir, previous), path.join(dir, name));
+		records.delete(previous);
+		Object.assign(file, new TFile(name));
+		records.set(name, file);
+		f.renames.push([previous, name]);
+		for (const notify of listeners.get('rename') ?? []) notify(file, previous);
+		await f.onRename?.(file, previous);
 	} } };
 	const propertyIndex = getNativePropertyIndex(app);
 	propertyIndex.configure(settings);
 	for (const [name, value] of Object.entries(files)) {
 		const file = new TFile(name); file.stat = { mtime: 0, ctime: 0, size: Buffer.byteLength(value) }; records.set(name, file);
+		if (name.includes('/')) {
+			await mkdir(path.dirname(path.join(dir, name)), { recursive: true });
+			for (let folder = path.dirname(name); folder !== '.'; folder = path.dirname(folder)) records.set(folder, new TFolder(folder));
+		}
 		await writeFile(path.join(dir, name), value);
+		if (file.extension !== 'md') continue;
 		const scan = await scanFileWithMappings(app, file, settings.keyMappings);
 		propertyIndex.accept(name, scan.nativeProperties, false);
 		for (const task of scan.inlineTasks) indexTask({ ...task, tier: 'hot', datetimeModified: '',
@@ -140,30 +167,36 @@ async function fixture(files, opts = {}) {
 	await pins.load();
 	const indexedStats = new Map([...records].map(([name, file]) => [name, { ...file.stat }]));
 	const idx = { getGeneration: () => 1, getLiveReadAuthoritySnapshot: () => ({ settled: true }),
+		secondary: { get byFile() { return new Map([...tasks.values()].map(task=>[task.primary.filePath,true])); } },
+		getTaskIdsInFileSnapshot: name => [...tasks.values()].filter(task => task.primary.filePath === name).map(task => task.operonId),
 		isIndexedSourceCurrent: file => indexedStats.get(file.path)?.mtime === file.stat.mtime && indexedStats.get(file.path)?.size === file.stat.size,
 		getAllDuplicateInstanceSnapshots: () => [...duplicates.values()].flat(),
-		subscribeIndexReconciliation: () => () => {}, getTask: key => tasks.get(key) };
+		subscribeIndexReconciliation: listener => { f.reconciled = listener; return () => { f.reconciled = undefined; }; }, getTask: key => tasks.get(key) };
 	const writer = new TaskWriter(app, idx, settings.keyMappings, { getInlinePropertyDefinitions: () => settings.inlinePropertyDefinitions });
 	const aggregates = new AggregateCoordinator({}, {});
 	const ports = { vault,
 		waitForSavedRun: () => f.waitForSavedRun?.() ?? Promise.resolve('ready'),
 		validateSavedRule: saved => savedAutomationRunError(saved, {
 			getSettings: () => settings, getTasks: () => [...tasks.values()], getNativeSnapshot: () => f.native ?? null,
-		}),
+		}, app),
 		available: () => true, now: () => f.now ?? asOf, settings: opts.readRules ?? (() => structuredClone(config)),
-		plan: (saved, policy, clock, triggers, getFrontmatter = t => frontmatter.get(t.operonId), actionReferenceDay, includePreviewTaskIds = false) => planAutomationChanges({ actionReferenceDay, includePreviewTaskIds, tasks: [...tasks.values()], settings, asOf: clock, ready: f.planReady?.() ?? f.known,
-			conditionFields: new Map([['taskIcon', 'text'], ['description', 'text'], ['pinned', 'pinned'], ['dateDue', 'date'], ['tags', 'tags'], ['projectSerialScope', 'projectSerialScope']]), pins: new Set(pins.getPinnedIds()), activeTimerId: null,
+		plan: (saved, policy, clock, triggers, getFrontmatter = t => frontmatter.get(t.operonId), actionReferenceDay, moveOptions, includePreviewTaskIds = false) => planAutomationChanges({ moveVault: vault, actionReferenceDay, includePreviewTaskIds, tasks: [...tasks.values()], settings, asOf: clock, ready: f.planReady?.() ?? f.known,
+			conditionFields: new Map([['__taskDataType', 'text'], ['taskIcon', 'text'], ['description', 'text'], ['pinned', 'pinned'], ['dateDue', 'date'], ['tags', 'tags'], ['projectSerialScope', 'projectSerialScope'], ['blockedBy','list'], ['status','text']]), pins: new Set(pins.getPinnedIds()), activeTimerId: null,
 			unavailableIds: new Set(duplicates.keys()), getDuplicateInstances: idx.getAllDuplicateInstanceSnapshots,
 			getInlineList: (task, name) => propertyIndex.readMappedInlineList(task, name), getFrontmatter, getRepeatSkipDates: () => [], native: f.native,
 			fileRenameState: (_, dest) => records.has(dest) ? 'occupied' : 'available',
 			projectAggregates: (graph, ids) => aggregates.projectAutomationAggregateFields(graph, ids, true),
-		}, saved, policy, triggers),
+		}, saved, policy, triggers, moveOptions),
+		moveProtection: opts.moveProtection,
+		moveRevision: () => String(pins.getGeneration()),
 		prepare: async (plan, yamlSources, seriesIds, asOf) => {
-			const work = await prepareAutomationWork(plan, { app, writer, settings, pins, yamlSources, repeatStore, recurrence, seriesIds, asOf, native: f.native, getTask: idx.getTask, allTasks: [...tasks.values()],
-				readState: captureAutomationReadState(vault, idx, pins, [...tasks.values()], plan.changes, () => JSON.stringify(settings.projectSerialScopes)), indexed: () => !f.staleIndex,
+			const inputs = (!plan.changes.length || f.localMoveInputs) && plan.fileMoves
+				? plan.fileMoves.map(move=>tasks.get(move.taskId)).filter(Boolean) : [...tasks.values()];
+			const work = await prepareAutomationWork(plan, { app, writer, settings, pins, yamlSources, repeatStore, recurrence, seriesIds, asOf, native: f.native, getTask: idx.getTask, allTasks: inputs,
+				readState: captureAutomationReadState(vault, idx, pins, inputs, plan.changes, () => JSON.stringify(settings.projectSerialScopes), f.events?.watching), indexed: () => !f.staleIndex,
 				validPath: async () => true, buffersMatch: name => name !== f.dirty, sync: () => { if (f.syncThrows) throw Error('lost editor acknowledgement'); return true; }, permit: () => permit,
 				withSources: (_, allowed, operation) => operation(allowed),
-				observeSource: f.observeSource, observePin: f.observePin,
+				moving: f.moving, observeSource: f.observeSource, observePin: f.observePin,
 				refresh: async (paths, renamedFrom) => {
 					f.refreshes++;
 					if (f.refreshFails) throw Error('refresh failed');
@@ -184,18 +217,23 @@ async function fixture(files, opts = {}) {
 			} }, saved),
 		exclusive: operation => writer.runExclusiveTaskMutation(async owned => { permit = owned; try { return await operation(); } finally { permit = undefined; } }),
 	};
-	vault.adapter = { write: (name, value) => writeFile(path.join(dir, name), value) };
+	vault.adapter = {
+		stat: async name => ({ type: 'file', mtime: 0, size: (await stat(path.join(dir, name))).size }),
+		exists: name => stat(path.join(dir, name)).then(() => true, () => false),
+		write: (name, value) => writeFile(path.join(dir, name), value),
+	};
 	const repeatStore = new RepeatSeriesStore(app, new WriteQueue(), 'series.json');
 	const recurrence = new RecurrenceService(app, idx, writer, { repeatSeries: repeatStore }, () => settings);
 	const runner = new AutomationRunner();
-	return Object.assign(f, { app, ports, pins, repeatStore, reindexYaml: async key => {
+	return Object.assign(f, { app, ports, pins, repeatStore,
+		resumeManual: move => runner.run(move.request,{ ...ports,resume:move }), reindexYaml: async key => {
 		const task = tasks.get(key);
 		const file = records.get(task.primary.filePath);
 		const scan = await scanFileWithMappings(app, file, settings.keyMappings);
 		Object.assign(task, scan.yamlTask);
 		frontmatter.set(key, parseYaml((await vault.read(file)).split('---')[1]));
 		indexedStats.set(file.path, { ...file.stat });
-	}, preview: draft => ports.plan([draft], config.confirmation, asOf, undefined, undefined, undefined, true), reindexInline: async (key, copyPath) => {
+	}, preview: (draft, options) => ports.plan([draft], config.confirmation, asOf, undefined, undefined, undefined, { confirmation: config.moveConfirmation, ...options }, true), reindexInline: async (key, copyPath) => {
 		const task = copyPath ? duplicates.get(key).find(copy => copy.primary.filePath === copyPath) : tasks.get(key);
 		const file = records.get(task.primary.filePath);
 		const scan = await scanFileWithMappings(app, file, settings.keyMappings);
@@ -1325,6 +1363,12 @@ test('approval pages keep the full union, exact per-rule membership and a read-o
 		const total = openPreview(modal.titleEl.querySelector('.operon-approval-total'));
 		const actual = total.contentEl.querySelectorAll('.operon-reading-task-description').map(el=>el.textContent);
 		assert.deepEqual(actual.toSorted(), [...new Set(rules.flatMap(r=>r.directTaskIds))].sort());
+		const [cancel, apply] = modal.contentEl.querySelector('.operon-confirm-action-buttons').children;
+		cancel.focus();
+		modal.update({ rules:[{ruleId:'r0',directTaskIds:['c']}], fileMoves:[{status:'ready', destination:'New/c.md'}] }, [rules[0]]);
+		assert.deepEqual(total.contentEl.querySelectorAll('.operon-reading-task-description').map(el=>el.textContent),['c']);
+		assert.equal(doc.activeElement,modal.contentEl.querySelector('.operon-confirm-action-buttons').children[0]);
+		apply.click();
 		assert.deepEqual(outcomes, []);
 		modal.close();
 		assert.equal(total.contentEl.children.length,0);
@@ -1693,7 +1737,7 @@ function eventFixture(overrides = {}) {
 			const { rules } = await take(); if (rules.size) batches.push([...rules].map(([key,ids]) => [key,ids === 'all' ? ids : [...ids]]));
 		}); }, error: error => { throw error; }, ...overrides,
 	});
-	const rule = { id:'r', mode:'auto', active:true, scope:all, target:all }, settle = () => new Promise(resolve => setImmediate(resolve));
+	const rule = { id:'r', mode:'auto', active:true, scope:all, target:all, actions:[] }, settle = () => new Promise(resolve => setImmediate(resolve));
 	return { tasks, pins, batches, runs, events, rule, settle };
 }
 
@@ -1919,7 +1963,13 @@ function watchCalendar(f) {
 	let visible = true, current;
 	const results = [];
 	const { events } = eventFixture({
-		today: () => f.now.slice(0,10), foreground: () => visible,
+		configDir: f.app.vault.configDir,
+		today: () => f.now.slice(0,10), foreground: () => visible, currentPath: key => f.tasks.get(key)?.primary.filePath,
+		moveMatches: (rule, ids, day, restore=[]) => fileTaskMoveMatches({
+			tasks: [...f.tasks.values(),...restore], asOf: day, settings: DEFAULT_SETTINGS, unavailableIds: new Set(),
+			conditionFields: new Map([['tags','tags'], ['status','text'], ['dateDue','date'], ['blockedBy','list']]),
+			pins: new Set(f.pins.getPinnedIds()), getRepeatSkipDates: () => [],
+		}, rule, ids),
 		pins: () => f.pins.getPinnedIds(), pin: key => f.pins.getCanonicalEntry(key),
 		taskIds: () => f.tasks.keys(), image: key => {
 			const task = f.tasks.get(key); return task && {core:JSON.stringify(task)};
@@ -2553,4 +2603,1918 @@ test('typed YAML list rechecks member types after approval and preserves a concu
 	assert.equal((await f.run()).applied, 1);
 	assert.equal(f.prompts.length, 2);
 	assert.deepEqual(parseYaml((await f.read('Task.md')).split('---')[1]).Members, ['A; B', '2']);
+});
+
+
+const moveAction = (folder = 'Archive') => ({ ...action('fileTask', folder, 'move'), id: 'act_move0001' });
+const fileNote = (n, fields = '') => '---\noperonId: ' + id(n) + '\n' + fields + '---\nBody\n';
+
+const rootMove = () => ({ ...moveAction(''), valueEncoding: 'vault-root-v1' });
+
+test('explicit root, named folder and empty draft stay distinct through save, copy and restore', async () => {
+	const rules = [rootMove(), moveAction('Vault root'), moveAction('New/Folder'), moveAction('')].map((move, i) => ({
+		...createAutomationRule('Target ' + i), active: i !== 3, actions: [move],
+	}));
+	const settings = { ...readAutomationRules(undefined), rules };
+	const malformed = [
+		{ ...rules[3], active: true },
+		{ ...rules[3], actions: [moveAction('../Outside')] },
+		{ ...rules[3], actions: [moveAction(''), rootMove()] },
+		{ ...rules[3], actions: [{ ...rootMove(), value: 'Vault root' }] },
+		{ ...rules[3], actions: [{ ...rootMove(), operation: 'add', field: 'tags' }] },
+	];
+	for (const bad of malformed) assert.throws(() => readAutomationRules({ ...settings, rules: [bad] }), /Unsupported/u);
+
+	await withSettingsFixture({ table: false }, async disk => {
+		const storage = disk.createStorage();
+		await storage.initialize();
+		await storage.saveAutomationRules(undefined, settings);
+		const reopened = disk.createStorage();
+		await reopened.initialize();
+		const read = () => readAutomationRules(reopened.getSettings().automationRules);
+		assert.deepEqual(read(), settings);
+		const { doc } = statusDockDocument();
+		const host = doc.body.createDiv();
+		const dispose = mountAutomationRules({}, host, reopened, {});
+		try {
+			for (const rule of rules) {
+				const label = t('table', 'duplicatePreset') + ' · ' + rule.name;
+				const copy = host.querySelectorAll('.operon-settings-list-card-action')
+					.find(button => button.querySelector(':scope > [data-operon-accessible-label="true"]')?.textContent === label);
+				const copied = new Promise(resolve => {
+					const off = reopened.subscribeAutomationRules(() => { off(); resolve(); });
+				});
+				copy.click();
+				await copied;
+				const saved = read().rules;
+				const duplicate = saved[saved.findIndex(item => item.id === rule.id) + 1];
+				assert.equal(duplicate.active, false);
+				assert.deepEqual(duplicate.actions, rule.actions);
+			}
+		} finally { dispose(); }
+		const expected = read();
+		const backup = exportOperonSettingsBackupJsonV1({
+			settings: reopened.getSettings(), createdAt: '2026-11-20T12:00:00.000Z',
+			source: { pluginVersion: '4.8.0', obsidianVersion: '1.13.0', dataPackageSchemaVersion: 2 },
+		});
+		assert.equal(backup.ok, true);
+		await reopened.saveAutomationRules(reopened.getSettings().automationRules, readAutomationRules(undefined));
+		const { restorePlan } = preflightOperonSettingsBackupRestoreV1({
+			sourceJson: backup.json, targetSnapshot: await reopened.captureCommittedSettingsBackupSnapshot(), selectedGroups: ['automations'],
+		});
+		assert.ok(restorePlan);
+		const applied = await reopened.applySettingsBackupRestorePlanV1({
+			sourceJson: backup.json, restorePlan, acknowledgement: createOperonSettingsBackupApplyAcknowledgementV1(restorePlan),
+			appliedAt: '2026-11-20T13:00:00.000Z', refreshedVaultReferenceChecks: restorePlan.vaultReferenceChecks,
+		});
+		assert.equal(applied.status, 'success');
+		assert.deepEqual(read().rules, expected.rules.map(rule => ({ ...rule, active: false })));
+	});
+});
+
+test('root moves use a single final name, respect occupied paths and report rename failures accurately', async t => {
+	for (const outcome of ['ok', 'occupied', 'failed', 'named']) {
+		const named = outcome === 'named';
+		const files = { 'In/Report.md': fileNote(1) };
+		if (outcome === 'occupied') files['Done.md'] = 'untouched';
+		const f = await fixture(files, { rule: { actions: [
+			action('description', 'Done'), named ? moveAction('Vault root') : rootMove(), action('tags', 'ready'),
+		] } });
+		const mkdir = t.mock.method(f.app.vault, 'createFolder');
+		if (outcome === 'failed') f.app.fileManager.renameFile = async () => { throw Error('rename failed'); };
+		const destination = named ? 'Vault root/Done.md' : 'Done.md';
+		assert.equal(f.preview(f.rule).fileMoves[0].destination, destination);
+		const result = await f.run({ savedRuleId: ruleId });
+		assert.equal(mkdir.mock.callCount(), named ? 1 : 0);
+		if (outcome === 'ok' || named) {
+			assert.deepEqual(f.renames, [['In/Report.md', destination]]);
+			assert.deepEqual(f.writes, [destination]);
+			assert.match(await f.read(destination), /ready/u);
+		} else {
+			assert.deepEqual([f.writes, f.renames], [[], []]);
+			assert.equal(await f.read('In/Report.md'), fileNote(1));
+			if (outcome === 'failed') {
+				const notices = [];
+				Notice.onNotice = message => notices.push(message);
+				try { showAutomationResult(result, false, new Map()); } finally { Notice.onNotice = null; }
+				assert.match(notices[0], /Move failed.*In\/Report.md → Done.md/u);
+				assert.doesNotMatch(notices[0], /folder is unavailable/u);
+			} else assert.equal(await f.read('Done.md'), 'untouched');
+		}
+	}
+});
+
+test('an unfinished move keeps File Task scope in preview and cannot run companion actions via draft or saved commands', async () => {
+	const f = await fixture({ 'In/File.md': fileNote(1), 'Inline.md': inline(id(2)) }, { rule: {
+		active: false, actions: [action('tags', 'ready'), moveAction('')],
+	} });
+	const preview = f.preview(f.rule);
+	assert.deepEqual(preview.rules[0].taskIds, { scope: [id(1)], target: [id(1)], changed: [] });
+	assert.deepEqual(preview.changes, []);
+	assert.deepEqual(await f.run({ savedRuleId: ruleId }), { status: 'invalid-rule', reason: 'action' });
+	await f.run(f.rule);
+	assert.deepEqual([f.renames, f.writes, f.prompts], [[], [], []]);
+	f.rule.actions[1] = rootMove();
+	assert.equal((await f.run({ savedRuleId: ruleId })).applied, 1);
+	assert.deepEqual(f.renames, [['In/File.md', 'File.md']]);
+	assert.deepEqual(f.writes, ['File.md']);
+});
+
+async function moveEditor(t, actions, moveProtection) {
+	const f = await fixture({ 'In/File.md': fileNote(1), 'Inline.md': inline(id(2)) }, { rule: { actions } });
+	const ui = statusDockDocument();
+	const proto = ui.doc.defaultView.HTMLElement.prototype;
+	proto.replaceChildren = proto.empty;
+	proto.insertAdjacentElement = function (_, el) { return this.parentElement.appendChild(el); };
+	proto.select = () => {};
+	const editor = new AutomationRuleModal(f.app, {
+		getSettings: () => DEFAULT_SETTINGS, getNativeSnapshot: () => null, getTasks: () => [...f.tasks.values()],
+		plan: f.preview, moveProtection, runDraft: () => assert.fail('unexpected run'),
+	}, f.rule, async () => assert.fail('unexpected save'));
+	editor.contentEl = ui.doc.body.createDiv();
+	editor.section = editor.contentEl.createDiv();
+	editor.run = ui.doc.createElement('button');
+	editor.save = ui.doc.createElement('button');
+	editor.activeOption = ui.doc.createElement('option');
+	editor.loadFields();
+	editor.editors.push({ unmount() {} }, { unmount() {} });
+	for (const action of editor.draft.actions) editor.mountAction(action);
+	editor.updateCounts();
+	t.after(() => editor.onClose());
+	return { editor, ui, f };
+}
+
+test('move targets reject the actual config folder in the editor, picker, preview and saved command', async t => {
+	const { editor, ui, f } = await moveEditor(t, [moveAction('Normal'), action('tags', 'ready')]);
+	const row = editor.rows.values().next().value;
+	const input = row.valueHost.children[0];
+	for (const config of ['.obsidian', 'Custom']) {
+		f.app.vault.configDir = config;
+		const forbidden = config.toUpperCase() + '/Data';
+		f.app.vault.getAllFolders = () => [config, forbidden, config + '-notes', 'Parent/' + config].map(name => new TFolder(name));
+		input.value = '';
+		for (const emit of input.handlers.get('focus')) emit({});
+		const options = ui.doc.body.querySelectorAll('.operon-searchable-option-picker-item').map(item => item.textContent);
+		assert.deepEqual(options, ['/ · Vault root', config + '-notes', 'Parent/' + config]);
+		for (const emit of input.handlers.get('keydown')) emit({ key: 'Tab', preventDefault() { } });
+		for (const folder of [config, forbidden]) {
+			editor.draft.actions[0] = moveAction(folder);
+			editor.updateCounts();
+			assert.ok(editor.activeOption.disabled && editor.run.disabled && editor.save.disabled, folder);
+			assert.ok(row.message.textContent);
+			assert.equal(editor.previewTaskIds.changed, null);
+			editor.draft.active = false;
+			assert.equal(editor.canSave(), false);
+			editor.draft.active = true;
+			f.rule.actions[0] = moveAction(folder);
+			assert.ok(readAutomationRules(f.config).rules.length, 'stored settings stay readable');
+			assert.deepEqual(await f.run({ savedRuleId: ruleId }), { status: 'invalid-rule', reason: 'action' });
+			await f.run(f.rule);
+			assert.deepEqual([f.prompts, f.renames, f.writes], [[], [], []]);
+		}
+		for (const move of [rootMove(), moveAction(config + '-notes/New'), moveAction('Parent/' + config)]) {
+			editor.draft.actions[0] = move;
+			editor.updateCounts();
+			assert.ok(editor.canSave());
+			assert.equal(editor.activeOption.disabled, false);
+			assert.equal(editor.run.disabled, false);
+		}
+	}
+});
+
+test('config-folder rules cannot reserve an Auto move or write fields through a valid rule', async () => {
+	for (const first of [false, true]) {
+		const f = await fixture({ 'A.md': fileNote(1) }, { policy: 'none', rule: {
+			mode: 'auto', actions: [moveAction('CUSTOM/Data'), action('tags', 'forbidden')],
+		} });
+		f.app.vault.configDir = 'Custom';
+		f.now = asOf;
+		const { events, idle } = watchCalendar(f);
+		events.requestSavedRule(f.rule);
+		assert.equal(events.pendingMove(id(1)), false);
+		await idle();
+		events.dispose();
+		const allowed = asAuto(f.rule, 'allowed', { actions: [moveAction('Archive')] });
+		f.config.rules = first ? [f.rule, allowed] : [allowed, f.rule];
+		const result = await f.auto(new Map(f.config.rules.map(rule => [rule.id, 'all'])));
+		assert.deepEqual(f.renames, [['A.md', 'Archive/A.md']]);
+		assert.deepEqual(f.writes, []);
+		assert.ok(result.plan.issues.some(issue => issue.ruleId === f.rule.id && issue.reason === 'invalid-value'));
+	}
+});
+
+test('inline-only warning considers nested groups and negative operators, independent of current matches', async t => {
+	const { editor } = await moveEditor(t, [moveAction()]);
+	const type = (kind, operator = 'is') => rootGroup('__taskDataType', 'text', operator, kind).children[0];
+	const other = rootGroup('description', 'text', 'is', 'no match').children[0];
+	const none = (...children) => ({ ...all, logic: 'none', children });
+	const any = (...children) => ({ ...all, logic: 'any', children });
+	const row = editor.rows.values().next().value;
+	for (const [scope, target, warned] of [
+		[all, all, false], [all, any(other), false], [all, any(other, type('inline')), false],
+		[all, none(type('file')), true], [any(type('file', 'isNot')), all, true],
+		[all, none(any(type('file'), other)), true], [none({ ...all, children: [type('file'), other] }), all, false],
+		[any(type('inline')), all, true], [all, any(type('inline', 'isNot')), false],
+	]) {
+		Object.assign(editor.draft, { scope, target });
+		editor.updateCounts();
+		assert.equal(row.message.textContent.includes('inline tasks'), warned, JSON.stringify([scope, target]));
+		assert.ok(editor.canSave());
+		if (warned) assert.ok(editor.run.disabled);
+	}
+});
+
+test('preview waits for periodic protection once per editor and never runs protected tasks', async t => {
+	const gate = Promise.withResolvers();
+	const load = t.mock.fn(() => gate.promise);
+	const { editor, ui } = await moveEditor(t, [rootMove(), action('tags', 'ready')], load);
+	assert.equal(editor.previewTaskIds.changed, null);
+	assert.ok(editor.run.disabled);
+	editor.updateCounts();
+	gate.resolve(task => task.primary.filePath === 'In/File.md');
+	await new Promise(resolve => setImmediate(resolve));
+	ui.flush();
+	assert.deepEqual(editor.previewTaskIds, { scope: [], target: [], changed: [] });
+	assert.ok(editor.run.disabled);
+	editor.updateCounts();
+	assert.equal(load.mock.callCount(), 1);
+});
+
+test('folder control distinguishes literal names, typed paths and explicit root without a full scan', async t => {
+	const { editor, ui, f } = await moveEditor(t, [moveAction(''), action('tags', 'ready')]);
+	let reads = 0;
+	f.app.vault.getAllLoadedFiles = () => assert.fail('full scan');
+	f.app.vault.getAllFolders = () => { reads++; return ['Vault root', 'Existing/Child'].map(path => new TFolder(path)); };
+	const row = editor.rows.values().next().value;
+	const input = row.valueHost.children[0];
+	const emit = (el, event, data = {}) => {
+		for (const fn of el.handlers.get(event) ?? []) fn({ preventDefault() {}, ...data });
+	};
+	const type = value => { input.value = value; emit(input, 'input'); };
+	const key = key => emit(input, 'keydown', { key });
+	const choices = () => ui.doc.body.querySelectorAll('.operon-searchable-option-picker-item');
+	assert.equal(row.operation.hidden, true);
+	assert.equal(editor.canSave(), false);
+	assert.ok(editor.activeOption.disabled && editor.run.disabled);
+	editor.draft.active = false;
+	assert.ok(editor.canSave());
+	emit(input, 'focus');
+	assert.deepEqual(choices().map(item => item.textContent), ['/ · Vault root', 'Existing/Child', 'Vault root']);
+	for (const button of [1, 2]) {
+		const item = choices()[0];
+		emit(item, 'pointerdown', { pointerType: 'mouse', button });
+		emit(item, 'mousedown', { button });
+		assert.deepEqual(editor.draft.actions[0], moveAction(''));
+	}
+	type('Existing');
+	key('Enter');
+	assert.equal(editor.draft.actions[0].value, 'Existing');
+	type('Existing/');
+	type('Existing/New');
+	type('Existing/New/Nested');
+	assert.equal(reads, 1);
+	assert.ok(editor.canSave());
+	assert.equal(editor.draft.actions[0].value, 'Existing/New/Nested');
+	type('../Outside');
+	assert.equal(editor.canSave(), false);
+	type('');
+	key('ArrowDown');
+	key('Enter');
+	assert.deepEqual(editor.draft.actions[0], rootMove());
+	assert.equal(editor.activeOption.disabled, false);
+	assert.equal(input.value, '/ · Vault root');
+	type('');
+	assert.deepEqual(editor.draft.actions[0], moveAction(''));
+	assert.equal(editor.run.disabled, true);
+	const named = choices().find(item => item.textContent === 'Vault root');
+	emit(named, 'pointerdown', { pointerType: 'touch' });
+	assert.equal(editor.draft.actions[0].value, '');
+	named.click();
+	assert.deepEqual(editor.draft.actions[0], moveAction('Vault root'));
+	editor.refresh();
+	assert.equal(editor.run.disabled, false);
+	assert.deepEqual(editor.previewTaskIds.changed, [id(1)]);
+	emit(input, 'focus');
+	assert.ok(requestFloatingPanelCloseForRoot(editor.contentEl, 'escape', true));
+	assert.equal(choices().length, 0);
+	assert.ok(row.element.isConnected);
+	assert.deepEqual([f.writes, f.renames, f.prompts], [[], [], []]);
+});
+
+test('the Actions picker allows one move, resets the operation on field replacement and releases it on removal', async t => {
+	const { editor, ui } = await moveEditor(t, [action('tags', 'ready'), action('description', 'New')]);
+	editor.options = editor.options.filter(item => ['description', 'tags'].includes(item.field))
+		.map(item => ({ ...item, resolveIcon: undefined }));
+	const [first, second] = editor.rows.values();
+	const options = row => {
+		row.field.button.click();
+		return ui.doc.body.querySelectorAll('.operon-searchable-option-picker-item');
+	};
+	const move = buttons => buttons.find(btn => btn.title === 'Move file to (fileTask)');
+	move(options(first)).click();
+	assert.equal(first.operation.hidden, true);
+	assert.equal(editor.draft.actions[0].operation, 'move');
+	assert.equal(move(options(second)), undefined);
+	second.closePicker();
+	const description = options(first).find(btn => btn.textContent === 'Description' || btn.title?.endsWith('(description)'));
+	description.click();
+	assert.equal(first.operation.hidden, false);
+	assert.equal(editor.draft.actions[0].operation, 'add');
+	move(options(second)).click();
+	second.element.children[0].children.at(-1).click();
+	assert.equal(editor.draft.actions.length, 1);
+	assert.ok(move(options(first)));
+});
+
+test('move rule settings validate one portable folder and round-trip with inactive backup restore', async () => {
+	const rule = { ...createAutomationRule('Move'), active: true, mode: 'auto',
+		actions: [moveAction('Inbox/Projects'), { ...action('tags','review'), id:'act_tags0001' }] };
+	const settings = { ...readAutomationRules(undefined), moveConfirmation: 3, rules: [rule] };
+	const move = rule.actions[0];
+	for (const actions of [
+		[move,{...move,id:'act_move0002'}], [{...move,field:'tags'}], [{...move,valueEncoding:'vault-v1'}],
+		...['', '  ', 'a/../b', '/absolute', 'Bad\\Path', 'Bad//Folder', ['Folder']].map(value => [{...move,value}]),
+	]) assert.throws(() => readAutomationRules({...settings, rules:[{...rule,actions}]}), /Unsupported/u);
+	assert.ok(validAction(move, { app: { vault: { configDir: '.obsidian' } }, settings: () => DEFAULT_SETTINGS }));
+	await withSettingsFixture({ table:false }, async disk => {
+		const storage = disk.createStorage();
+		await storage.initialize();
+		await storage.saveAutomationRules(undefined, settings);
+		const reopened = disk.createStorage();
+		await reopened.initialize();
+		assert.deepEqual(reopened.getSettings().automationRules, settings);
+		const backup = exportOperonSettingsBackupJsonV1({
+			settings: reopened.getSettings(),
+			source: { pluginVersion:'4.8.0', obsidianVersion:'1.13.0', dataPackageSchemaVersion:2 },
+			createdAt: '2026-11-20T12:00:00.000Z',
+		});
+		assert.equal(backup.ok,true);
+		const { restorePlan } = preflightOperonSettingsBackupRestoreV1({
+			sourceJson: backup.json, targetSnapshot: await reopened.captureCommittedSettingsBackupSnapshot(), selectedGroups: ['automations'],
+		});
+		assert.ok(restorePlan);
+		const result = await reopened.applySettingsBackupRestorePlanV1({
+			sourceJson: backup.json, restorePlan, acknowledgement: createOperonSettingsBackupApplyAcknowledgementV1(restorePlan),
+			appliedAt: '2026-11-20T13:00:00.000Z', refreshedVaultReferenceChecks: restorePlan.vaultReferenceChecks,
+		});
+		assert.equal(result.status,'success');
+		assert.deepEqual(reopened.getSettings().automationRules, { ...settings, rules: [{...rule,active:false}] });
+	});
+});
+
+test('manual, saved and draft run the selected move once after a read-only preview, with no companion edits on inline tasks', async t => {
+	const body = Array.from({length:15}, (_,i) => inline(id(i+2))).join('');
+	const original = fileNote(1) + body;
+	for (const request of ['manual','saved','draft']) {
+		const f = await fixture({ 'Task.md':original, 'Ordinary.md': inline(id(18)), 'Other.md':'Plain note', 'Test.jpg':'image' }, {
+			rule: { actions: [action('description','Renamed'), moveAction('Archive/Nested'), action('tags','review')] },
+		});
+		f.config.rules.unshift(asAuto(f.rule,'top',{actions:[moveAction('Other')]}));
+		const prepare = t.mock.method(f.ports,'prepare'), exclusive = t.mock.method(f.ports,'exclusive');
+		const read = t.mock.method(f.app.vault,'read'), create = t.mock.method(f.app.vault,'createFolder');
+		const preview = f.preview(f.rule);
+		assert.deepEqual(preview.rules[0].taskIds.changed, [id(1)]);
+		assert.deepEqual([prepare,exclusive,read,create].map(m => m.mock.callCount()), [0,0,0,0]);
+		assert.deepEqual([f.prompts,f.writes,f.renames], [[],[],[]]);
+		const result = await f.run(request === 'manual' ? f.rule.id : request === 'saved' ? {savedRuleId:f.rule.id} : f.rule);
+		assert.equal(result.status,'finished');
+		assert.equal(result.applied,1);
+		assert.equal(result.moves.moved,1);
+		assert.deepEqual(f.renames,[['Task.md','Archive/Nested/Renamed.md']]);
+		assert.deepEqual(f.writes,['Archive/Nested/Renamed.md']);
+		assert.ok(result.plan.changes.every(c=>c.taskId===id(1)));
+		const moved = await f.read(f.writes[0]);
+		assert.ok(moved.endsWith(body));
+		assert.deepEqual(parseYaml(moved.split('---')[1]),{operonId:id(1),tags:['review'],datetimeModified:asOf});
+		assert.equal(await f.read('Ordinary.md'),inline(id(18)));
+		assert.equal(await f.read('Other.md'),'Plain note');
+		assert.equal(await f.read('Test.jpg'),'image');
+	}
+});
+
+test('mixed Auto batches execute an approved move and ordinary rule in one plan', async () => {
+	const f = await fixture({ 'File.md':fileNote(1), 'Legacy.md':inline(id(2)) }, { policy:'always', settings:typedMembers,
+		rule:{mode:'auto',actions:[moveAction(),action('tags','review'),action('participants','Ana')]} });
+	const other = asAuto(f.rule,'old',{actions:[action('tags','ordinary')],scope:rootGroup('description','text','is',id(2))});
+	f.config.rules.push(other);
+	const result = await f.auto(new Map([[ruleId,new Set([id(1)])],[other.id,new Set([id(2)])]]));
+	assert.equal(result.status,'finished');
+	assert.equal(result.applied,2);
+	assert.deepEqual(result.plan.rules.map(r => r.ruleId),[ruleId,'old']);
+	assert.deepEqual(result.plan.issues, []);
+	assert.equal(result.plan.fileMoves[0].destination,'Archive/File.md');
+	assert.ok(result.plan.changes.some(c => c.field === 'participants'));
+	assert.deepEqual(f.writes.sort(),['Archive/File.md','Legacy.md']);
+	assert.match(await f.read('Legacy.md'),/#ordinary/u);
+	assert.match(await f.read('Archive/File.md'),/Ana/u);
+	assert.equal(f.prompts.length,1);
+});
+
+test('move Auto entry applies to all companion actions once, even across recurring edits and re-entry', async () => {
+	const f = await fixture({ 'One.md':fileNote(1), 'Two.md':fileNote(2,'tags: [project]\n') }, {rule:{
+		mode:'auto',target:rootGroup('tags','tags','anyContains','project'), actions:[moveAction(),action('priority','High')],
+	}});
+	f.now = asOf;
+	const {events,results,idle} = watchCalendar(f);
+	const task = f.tasks.get(id(1));
+	const edit = async tags => { task.tags = tags; events.reconcile([id(1)]); events.reconcile([id(1)]); await idle(); };
+	events.wake(); events.rebase(); await idle();
+	assert.equal(results.length,0);
+	await edit(['project']);
+	assert.equal(results.length,1);
+	assert.equal(results[0].status,'finished');
+	assert.deepEqual(results[0].plan.rules[0].directTaskIds,[id(1)]);
+	assert.ok(results[0].plan.changes.some(c => c.field === 'priority' && c.taskId === id(1)));
+	assert.deepEqual(f.renames,[['One.md','Archive/One.md']]);
+	task.primary.filePath = 'Archive/One.md';
+	await f.editFile(task.primary.filePath,fileNote(1,'priority: Medium\n'));
+	await f.reindexYaml(id(1));
+	await edit(['project','next']);
+	await edit([]);
+	assert.deepEqual(results.map(r => r.status), ['finished','dismissed','dismissed']);
+	await edit(['project']);
+	assert.equal(results.at(-1).status,'finished');
+	assert.equal(results.filter(r => r.status === 'finished').length,2);
+	assert.equal(f.renames.length,1);
+	assert.deepEqual(f.writes,['Archive/One.md','Archive/One.md']);
+	events.dispose();
+});
+
+test('a saved move target plans current matches, while name and order changes stay silent', async () => {
+	const f = await fixture({ 'One.md':fileNote(1), 'Two.md':fileNote(2) }, {rule:{mode:'auto',actions:[moveAction()]}});
+	f.now = asOf;
+	const {events,results,idle} = watchCalendar(f);
+	const ctx = { settings:()=>DEFAULT_SETTINGS, nativeType:()=>null };
+	const rename = {...f.rule,name:'Updated'};
+	assert.equal(shouldRunSavedRule(f.rule,rename,ctx),false);
+	const next = {...rename,actions:[moveAction('New')]};
+	assert.ok(shouldRunSavedRule(rename,next,ctx));
+	assert.ok(shouldRunSavedRule({...next,active:false},next,ctx));
+	const other = asAuto(next,'other',{actions:[moveAction('Other')]});
+	f.config.rules = [other,rename]; events.configure(f.config.rules);
+	f.config.rules.reverse(); events.configure(f.config.rules);
+	await idle(); assert.equal(results.length,0);
+	f.config.rules = [next,other]; events.configure(f.config.rules);
+	events.requestSavedRule(next); await idle();
+	assert.equal(results.length,1);
+	assert.deepEqual(results[0].plan.fileMoves.map(m => m.destination),['New/One.md','New/Two.md']);
+	assert.deepEqual(f.writes,[]);
+	events.dispose();
+});
+
+test('a new local day admits only new file matches, not startup, reload, same-day wake or rebuild', async () => {
+	const f = await fixture({ 'A.md':fileNote(1), 'B.md':fileNote(2) }, {rule:{mode:'auto',target:dueToday,actions:[moveAction()]}});
+	f.tasks.get(id(1)).fieldValues.dateDue = '2026-11-20';
+	f.tasks.get(id(2)).fieldValues.dateDue = '2026-11-21';
+	f.now = asOf;
+	const {events,results,idle} = watchCalendar(f);
+	events.wake(); events.wake(); events.rebase(); await idle(); assert.equal(results.length,0);
+	f.now = '2026-11-21T00:00:00';
+	events.wake(); events.wake(); await idle();
+	assert.equal(results.length,1);
+	assert.deepEqual(results[0].plan.fileMoves.map(m => m.taskId),[id(2)]);
+	events.dispose();
+	const restarted = watchCalendar(f);
+	restarted.events.wake(); await restarted.idle();
+	assert.equal(restarted.results.length,0);
+	restarted.events.dispose();
+});
+
+
+test('move events absorb hydration, echoes and temporary disappearance, then admit a real new entry', async () => {
+	const f = eventFixture({ moveMatches: (_,ids) => new Map([...(ids ?? f.tasks.keys())].map(key => {
+		const value = f.tasks.get(key)?.native;
+		return [key, value === undefined ? undefined : value === 'yes'];
+	})) });
+	const {events,tasks,batches,settle} = f;
+	events.configure([{...f.rule, actions:[moveAction()]}]);
+	tasks.set('a',{core:'a',native:'no'}); events.reconcile(['a']); await settle();
+	assert.deepEqual(batches,[]);
+	tasks.set('a',{core:'a',native:'yes'}); events.reconcile(['a']); await settle();
+	assert.deepEqual(batches,[[['r',['a']]]]);
+	tasks.delete('a'); events.reconcile(['a']);
+	tasks.set('a',{core:'other',native:'yes'}); events.reconcile(['a']); await settle();
+	assert.equal(batches.length,1);
+	tasks.set('a',{core:'other',native:'no'}); events.reconcile(['a']); await settle();
+	const image = {core:'own',native:'yes'};
+	events.ownSource('a',image,events.beginSource());
+	tasks.set('a',image); events.reconcile(['a']); await settle();
+	tasks.set('a',{...image,core:'another edit'}); events.reconcile(['a']); await settle();
+	assert.equal(batches.length,1);
+	tasks.delete('a'); events.reconcile(['a']); await settle();
+	tasks.set('a',image); events.reconcile(['a']); await settle();
+	assert.equal(batches.length,2);
+	events.dispose();
+});
+
+test('activation during unsettled indexing seeds the saved matches before unrelated changes', async () => {
+	const gate = Promise.withResolvers();
+	let settled = false;
+	const f = eventFixture({ settled:()=>settled, settle:()=>gate.promise,
+		moveMatches: () => new Map([['a', f.tasks.get('a').core.startsWith('yes')]]) });
+	const r = {...f.rule, actions:[moveAction()]};
+	f.events.configure([r]); f.events.requestSavedRule(r);
+	f.tasks.set('a',{core:'yes'}); f.events.reconcile(['a']);
+	settled = true; gate.resolve(); await f.settle();
+	f.tasks.set('a',{core:'yes, still'}); f.events.reconcile(['a']); await f.settle();
+	assert.deepEqual(f.batches,[[['r','all']]]);
+	f.events.dispose();
+});
+
+test('a same-batch pin reversal does not consume an entry caused by midnight', async () => {
+	let day = '2026-11-20';
+	const f = eventFixture({today:()=>day, moveMatches:()=>new Map([['a', day === '2026-11-21']])});
+	f.events.configure([calendarRule(f.rule,{actions:[moveAction()]})]);
+	f.events.wake(); await f.settle();
+	f.pins.set('a',{pinned:true,updatedAt:asOf}); f.events.pinsChanged();
+	f.pins.clear(); f.events.pinsChanged();
+	day = '2026-11-21'; f.events.wake(); await f.settle();
+	assert.deepEqual(f.batches,[[['daily',['a']]]]);
+	f.events.dispose();
+});
+
+test('resolving another task can cause a new dependency match without changing the File Task itself', async () => {
+	const f = await fixture({'A.md':fileNote(1), 'B.md':fileNote(2)}, {rule:{
+		mode:'auto',target:rootGroup('blockedBy','list','hasNoActiveBlockers'), actions:[moveAction()],
+	}});
+	f.now = asOf;
+	f.tasks.get(id(1)).fieldValues.blockedBy = id(2);
+	const {events,results,idle} = watchCalendar(f);
+	f.tasks.get(id(2)).checkbox = 'done';
+	f.tasks.get(id(2)).fieldValues.status = 'Project.Finished';
+	events.reconcile([id(2)]); await idle();
+	assert.equal(results[0].status,'finished');
+	assert.deepEqual(results[0].plan.fileMoves.map(m => m.taskId),[id(1)]);
+	events.dispose();
+});
+
+test('dependency entry survives a simultaneous pin or source edit that returns to the original value', async () => {
+	for (const kind of ['pin', 'source', 'own pin']) {
+		const f = await fixture({ 'A.md': fileNote(1), 'B.md': fileNote(2) }, {policy: 'none', rule: {
+			mode: 'auto', target: rootGroup('blockedBy', 'list', 'hasNoActiveBlockers'), actions: [moveAction()],
+		}});
+		f.now = asOf;
+		const dependent = f.tasks.get(id(1)), blocker = f.tasks.get(id(2));
+		dependent.fieldValues.blockedBy = id(2);
+		const { events, idle } = watchCalendar(f);
+		blocker.checkbox = 'done';
+		blocker.fieldValues.status = 'Project.Finished';
+		events.reconcile([id(2)]);
+		if (kind === 'source') {
+			dependent.tags = ['temporary']; events.reconcile([id(1)]);
+			dependent.tags = []; events.reconcile([id(1)]);
+		} else {
+			let pinned = true;
+			f.pins.getPinnedIds = () => pinned ? [id(1)] : [];
+			if (kind === 'own pin') {
+				f.pins.getCanonicalEntry = () => ({ pinned: true, updatedAt: 'auto' });
+				events.ownPin(id(1), true, 'auto');
+			}
+			events.pinsChanged();
+			if (kind === 'pin') { pinned = false; events.pinsChanged(); }
+		}
+		await idle();
+		assert.deepEqual(f.renames, kind === 'own pin' ? [] : [['A.md', 'Archive/A.md']], kind);
+		events.dispose();
+	}
+});
+
+test('returning from inline to a File Task re-enters a graph move exactly once', async () => {
+	const f = await fixture({ 'A.md': fileNote(1) }, {policy: 'none', rule: {
+		mode: 'auto', target: rootGroup('blockedBy', 'list', 'hasNoActiveBlockers'), actions: [moveAction(), action('tags', 'ready')],
+	}});
+	f.now = asOf;
+	const { events, idle } = watchCalendar(f);
+	const task = f.tasks.get(id(1));
+	task.primary.format = 'inline';
+	events.reconcile([id(1)]); await idle();
+	assert.deepEqual([f.renames, f.writes], [[], []]);
+	task.primary.format = 'yaml';
+	events.reconcile([id(1)]); await idle();
+	events.reconcile([id(1)]); await idle();
+	assert.deepEqual(f.renames, [['A.md', 'Archive/A.md']]);
+	assert.deepEqual(f.writes, ['Archive/A.md']);
+	events.dispose();
+});
+
+test('Router shares graph matches across one synchronous pass and expires them on input changes', async () => {
+	let eligible = false, visits = 0;
+	const f = eventFixture({ moveMatches: () => {
+		visits += f.tasks.size;
+		return new Map([...f.tasks.keys()].map(key => [key, eligible]));
+	} });
+	f.tasks.clear();
+	for (let i = 0; i < 250; i++) f.tasks.set(id(i), { core: 'open' });
+	const rule = { ...f.rule, target: rootGroup('blockedBy', 'list', 'hasNoActiveBlockers'), actions: [moveAction()] };
+	f.events.configure([rule]);
+	visits = 0;
+	eligible = true;
+	f.tasks.set(id(0), { core: 'closed' });
+	f.events.reconcile([id(0)]);
+	for (const key of f.tasks.keys()) assert.ok(f.events.pendingMove(key));
+	assert.equal(visits, 250);
+	eligible = false;
+	f.tasks.set(id(0), { core: 'open' });
+	f.events.reconcile([id(0)]);
+	assert.equal(f.events.pendingMove(id(1)), false);
+	eligible = true;
+	f.pins.set(id(0), { pinned: true, updatedAt: asOf });
+	f.events.pinsChanged();
+	assert.ok(f.events.pendingMove(id(1)));
+	await Promise.resolve();
+	eligible = false;
+	assert.equal(f.events.pendingMove(id(1)), false);
+	assert.equal(visits, 1000);
+	f.events.dispose();
+});
+
+test('the same Router pass refreshes date-sensitive graph rules across midnight', () => {
+	let day = '2026-11-20';
+	const f = eventFixture({ today: () => day, moveMatches: (_, ids, today) =>
+		new Map([...(ids ?? f.tasks.keys())].map(key => [key, today === '2026-11-20'])) });
+	const rule = { ...f.rule, scope: rootGroup('dateDue', 'date', 'today'),
+		target: rootGroup('blockedBy', 'list', 'hasNoActiveBlockers'), actions: [moveAction()] };
+	f.events.configure([rule]);
+	f.events.requestSavedRule(rule);
+	assert.ok(f.events.pendingMove('a'));
+	day = '2026-11-21';
+	assert.equal(f.events.pendingMove('b'), false);
+	f.events.dispose();
+});
+
+test('native filter catalogs keep context outside a local move and companion action', () => {
+	const rule = { id: ruleId, scope: all, target: rootGroup('file.property:Review', 'text', 'propMissing'),
+		actions: [moveAction(), action('tags', 'ready')] };
+	const inputs = selectMoveInputs([rule], new Map([[ruleId, new Set([id(0)])]]),
+		{ getTask: () => ({ fieldValues: {} }), secondary: { byParent: new Map() } });
+	assert.equal(inputs, undefined);
+});
+
+test('isolated move inputs stay local for simple fields and preserve full projections for related tasks', () => {
+	const task = { fieldValues: {} };
+	const index = { getTask: () => task, secondary: { byParent: new Map() } };
+	const triggers = new Map([[ruleId, new Set([id(0)])]]);
+	const rule = { id: ruleId, scope: all, target: all, actions: [moveAction(), action('tags', 'ready')] };
+	const select = (actions = rule.actions) => selectMoveInputs([{ ...rule, actions }], triggers, index);
+	assert.deepEqual([...select()], [id(0)]);
+	for (const field of ['status', 'dateScheduled', 'blockedBy', 'blocking', 'parentTask', 'repeat', 'file.property:Count']) {
+		assert.equal(select([moveAction(), action(field, 'value')]), undefined, field);
+	}
+	assert.equal(select([action('tags', 'ready')]), undefined);
+	task.fieldValues.parentTask = id(2);
+	assert.equal(select(), undefined);
+	delete task.fieldValues.parentTask;
+	index.secondary.byParent.set(' ' + id(0) + ' ', new Set([id(2)]));
+	assert.equal(select(), undefined, 'aggregate projection trims parent links');
+	assert.deepEqual([...select([moveAction(), action('pinned', 'true')])], [id(0)]);
+	assert.deepEqual([...select([moveAction()])], [id(0)]);
+	triggers.set(ruleId, 'all');
+	assert.equal(select(), undefined);
+	assert.equal(selectMoveInputs([rule], undefined, index), undefined);
+});
+
+test('an unrelated edit with 1000 baseline matches reads only the changed membership and plans no work', async () => {
+	const calls = [];
+	const f = eventFixture({ moveMatches: (_,ids) => {
+		calls.push(ids ? [...ids] : 'baseline');
+		return new Map([...(ids ?? f.tasks.keys())].map(key => [key,true]));
+	}});
+	for (let i=0; i<998; i++) f.tasks.set(id(i),{core:'unchanged'});
+	f.events.configure([{...f.rule,actions:[moveAction()]}]);
+	f.tasks.set('a',{core:'edited'}); f.events.reconcile(['a']); await f.settle();
+	assert.deepEqual(calls,['baseline',['a']]);
+	assert.deepEqual(f.batches,[]);
+	f.events.dispose();
+});
+
+
+const notesFor = n => Object.fromEntries(Array.from({ length:n }, (_, i) => [id(i) + '.md', fileNote(i)]));
+const moveFixture = (n, policy = 'none', actions = [moveAction()]) => fixture(notesFor(n), { policy, rule: { actions } });
+
+test('the searchable move limit reads old settings without writing and offers only Always and 1 through 10', async () => {
+	const host = new AutomationEditorHost();
+	const key = 'automation.moveConfirmation';
+	const initial = { version:1, rules:[], confirmation:'none' };
+	host.settings = { automationRules: structuredClone(initial) };
+	const writes = [];
+	host.storage = { saveAutomationRules: async (before, next) => {
+		assert.deepEqual(before, host.settings.automationRules);
+		writes.push(next);
+		host.settings.automationRules = next;
+	} };
+	host.updateNativeSettingsDefinitions = () => {};
+	const control = host.buildSettingsSearchControl({id:key});
+	assert.equal(control.defaultValue,'over-5');
+	assert.deepEqual(Object.keys(control.options),['always',...Array.from({length:10},(_,i)=>'over-'+(i+1))]);
+	assert.equal(host.getControlValue(key),'over-5');
+	for (const value of ['over-5','none','over-11']) await host.setControlValue(key,value);
+	assert.deepEqual(host.settings.automationRules,initial);
+	assert.equal(writes.length,0);
+	for (const choice of Object.keys(control.options)) {
+		await host.setControlValue(key,choice);
+		assert.equal(host.getControlValue(key),choice);
+		assert.equal(readAutomationRules(writes.at(-1)).confirmation,'none');
+	}
+	for (const value of ['none',0,11,'1',1.5,null]) assert.throws(() => readAutomationRules({...initial,moveConfirmation:value}));
+});
+
+test('the move limit applies above 1, 5 and 10, defaults to 5, and Always asks only for actual moves', async () => {
+	for (const limit of [undefined,1,5,10,'always']) {
+		const boundary = limit === 'always' ? 0 : limit ?? 5;
+		for (const count of [boundary,boundary+1]) {
+			const f = await moveFixture(count, 'always');
+			if (limit !== undefined) f.config.moveConfirmation = limit;
+			const result = await f.run();
+			assert.equal(result.status,'finished');
+			assert.equal(f.prompts.length,Number(count>boundary));
+			assert.equal(f.renames.length,count);
+			assert.deepEqual(f.writes,[]);
+		}
+	}
+});
+
+test('independent thresholds share one prompt and same-folder changes count only towards field actions', async () => {
+	for (const policy of ['always','none']) for (const limit of [1,2]) {
+		const f = await moveFixture(2,policy,[moveAction(),action('tags','ready')]);
+		f.config.moveConfirmation = limit;
+		assert.equal((await f.run()).applied,2);
+		assert.equal(f.prompts.length,Number(policy==='always'||limit===1));
+	}
+	for (const policy of ['always','none']) {
+		const f = await fixture({'Archive/Here.md':fileNote(1)}, {policy,rule:{actions:[moveAction(),action('tags','ready')]}});
+		f.config.moveConfirmation = 'always';
+		assert.equal((await f.run()).applied,1);
+		assert.equal(f.prompts.length,Number(policy==='always'));
+		assert.deepEqual(f.renames,[]);
+		assert.deepEqual(f.writes,['Archive/Here.md']);
+	}
+});
+
+test('four of eight candidates are movable, collisions never fall through or count twice', async () => {
+	const f = await fixture({...notesFor(4),'a/X.md':fileNote(4),'b/X.md':fileNote(5),'Y.md':fileNote(6),'Z.md':fileNote(7),
+		'Archive/Y.md':'Existing Y','Archive/Z.md':'Existing Z'}, {policy:'none',rule:{mode:'auto',actions:[moveAction()]}});
+	const lower = asAuto(f.rule,'fallback',{actions:[moveAction('Other')]});
+	f.config.rules.push(lower);
+	const result = await f.auto(new Map([[ruleId,'all'],[lower.id,'all']]));
+	assert.equal(result.applied,4);
+	assert.equal(result.moves.moved,4);
+	assert.equal(f.prompts.length,0);
+	assert.deepEqual(result.plan.fileMoves.filter(m=>m.status!=='ready').map(m=>m.status).sort(),['conflict','conflict','occupied','occupied']);
+	assert.equal(await f.read('Archive/Y.md'),'Existing Y');
+	assert.ok(f.renames.every(([,target])=>target.startsWith('Archive/')));
+});
+
+test('a rename and move to one final path are both skipped before either can write', async () => {
+	const f = await fixture({'Out/Old.md':fileNote(0),'In/New.md':fileNote(1)}, {policy:'none',rule:{
+		mode:'auto',target:rootGroup('description','text','is','Old'),actions:[action('description','New')]}});
+	const move = asAuto(f.rule,'move',{target:all,actions:[moveAction('Out')]});
+	f.config.rules.push(move);
+	const result = await f.auto(new Map([[ruleId,'all'],[move.id,new Set([id(1)])]]));
+	assert.equal(result.applied,0);
+	assert.deepEqual(result.plan.issues.map(issue=>issue.taskId).sort(),[id(0),id(1)]);
+	assert.deepEqual(f.renames,[]);
+});
+
+test('dismissal of a mixed move creates no folder and writes no fields', async t => {
+	const f = await moveFixture(6,'none',[moveAction('Missing/Nested'),action('tags','ready')]);
+	const mkdir = t.mock.method(f.app.vault,'createFolder');
+	f.confirm = () => 'dismiss';
+	assert.equal((await f.run()).status,'dismissed');
+	assert.equal(mkdir.mock.callCount(),0);
+	assert.deepEqual([f.writes,f.renames],[[],[]]);
+});
+
+test('a confirmed move survives a definite field failure and all nine independent updates finish', async () => {
+	const f = await moveFixture(10,'none',[moveAction(),action('tags','ready')]);
+	f.reject = 'Archive/task002.md';
+	const result = await f.run();
+	assert.deepEqual([result.applied,result.uncertain,result.moves.moved],[9,0,10]);
+	assert.equal(result.moves.failures[0].path,f.reject);
+	assert.equal(result.moves.failures[0].kind,'fields');
+	assert.ok(result.moves.failures[0].fields.includes('tags'));
+	assert.equal(f.renames.length,10);
+	assert.equal(f.writes.length,9);
+	assert.equal(await f.read(f.reject),fileNote(2));
+	assert.ok(f.writes.every(path => path.startsWith('Archive/')));
+	const notices = [];
+	Notice.onNotice = message => notices.push(message);
+	try { showAutomationResult(result,false,new Map()); } finally { Notice.onNotice = null; }
+	assert.match(notices[0],/Files moved 10/u);
+	assert.match(notices[0],/Field update failed.*Archive\/task002.md.*tags/u);
+});
+
+test('mixed write failure lists an inline description but not the successful File Task rename', async () => {
+	const f = await fixture({ 'File.md': fileNote(1) + inline(id(2)) + inline(id(3)) }, {policy: 'none', rule: {
+		mode: 'auto', actions: [moveAction(), action('description', 'Renamed')],
+	}});
+	const other = asAuto(f.rule, 'other', { scope: rootGroup('__taskDataType', 'text', 'is', 'inline'), actions: [action('description', 'new inline text')] });
+	f.config.rules.push(other);
+	f.reject = 'Archive/Renamed.md';
+	const result = await f.auto(new Map([[ruleId, new Set([id(1)])], [other.id, new Set([id(2)])]]));
+	assert.deepEqual(f.renames, [['File.md', f.reject]]);
+	assert.equal(result.moves.moved, 1);
+	assert.equal(result.moves.failures.length, 1);
+	assert.deepEqual(result.plan.changes.filter(c => c.field === 'description' && c.taskId !== id(1)).map(c => c.taskId).sort(), [id(2), id(3)]);
+	assert.deepEqual(result.moves.failures[0].fields.filter(key => key === 'description'), ['description']);
+	assert.match(await f.read(f.reject), /task002/u);
+	const notices = [];
+	Notice.onNotice = text => notices.push(text);
+	try { showAutomationResult(result, true, new Map()); } finally { Notice.onNotice = null; }
+	assert.match(notices[0], /Field update failed.*Renamed\.md.*description/u);
+});
+
+test('a changed source, occupied disk target or failed mkdir suppresses the failed move and its fields', async () => {
+	for (const failure of ['source','target','mkdir']) {
+		const f = await moveFixture(2,'none',[moveAction(),action('tags','new')]);
+		if (failure==='source') {
+			const read = f.app.vault.adapter.stat;
+			f.app.vault.adapter.stat = name => name==='task000.md' ? {type:'file',mtime:100,size:2} : read(name);
+		} else if (failure==='target') f.app.vault.adapter.exists = async name=>name==='Archive/task000.md';
+		else {
+			const create = f.app.vault.createFolder;
+			let first = true;
+			f.app.vault.createFolder = name => { if (first) { first=false; throw Error('mkdir'); } return create(name); };
+		}
+		const result = await f.run();
+		assert.equal(result.applied,1);
+		const reason = failure==='source' ? 'stale' : failure==='target' ? 'occupied' : 'folder';
+		assert.deepEqual(result.moves.failures,[{path:'task000.md',destination:'Archive/task000.md',kind:'move',reason}]);
+		const notices = [];
+		Notice.onNotice = message => notices.push(message);
+		try { showAutomationResult(result,false,new Map()); } finally { Notice.onNotice = null; }
+		assert.match(notices[0],failure==='source' ? /source task changed|source changed/iu : failure==='target' ? /already exists/iu : /target folder is unavailable/iu);
+		assert.equal(await f.read('task000.md'),fileNote(0));
+		assert.deepEqual(f.writes,['Archive/task001.md']);
+	}
+});
+
+test('unknown field results and invalidated settings halt moves without replay', async () => {
+	for (const reason of ['unknown','settings']) {
+		const f = await moveFixture(3,'none',[moveAction(),action('tags','ready')]);
+		if (reason==='unknown') f.unknown='Archive/task000.md';
+		else f.onRename=()=>{ f.config.moveConfirmation=1; };
+		const result = await f.run();
+		assert.equal(result.uncertain,Number(reason==='unknown'));
+		assert.equal(f.renames.length,1);
+		assert.equal(f.writes.length,Number(reason==='unknown'));
+		assert.equal(result.moves.failures[0].kind,reason==='unknown'?'unknown':'fields');
+	}
+});
+
+test('protected daily/weekly containers and excluded sources stay put, excluded destinations retire only their own IDs', async () => {
+	const configs = [
+		{kind:'daily',folder:'Daily',format:'YYYY-MM-DD',createAsOperonTask:true},
+		{kind:'weekly',folder:'Weekly',format:'GGGG-[W]WW',createAsOperonTask:true},
+	];
+	const f = await fixture({'Daily/2026-08-20.md':fileNote(0),'Weekly/2026-W34.md':fileNote(1),'Ignore/Skip.md':fileNote(2),'A.md':fileNote(3)+inline(id(5)),'B.md':fileNote(4)},
+		{policy:'none',settings:{excludedFolders:['Ignore']},rule:{actions:[moveAction('Ignore'),action('tags','new')]},
+			moveProtection:async()=>task=>classifyPeriodicFileTask(task,configs).kind!=='none'});
+	f.onRename = (file,previous) => {
+		const ids = [...f.tasks.values()].filter(task=>task.primary.filePath===previous).map(task=>task.operonId);
+		for (const key of ids) f.tasks.delete(key);
+		f.reconciled({kind:'incremental',affectedOperonIds:ids});
+	};
+	const result = await f.run();
+	assert.equal(result.applied,2);
+	assert.deepEqual(f.writes,['Ignore/A.md','Ignore/B.md']);
+	assert.ok((await f.read('Ignore/A.md')).endsWith(inline(id(5))));
+});
+
+
+async function watchMoves(n) {
+	const f = await fixture(notesFor(n), { policy:'none', rule:{
+		mode:'auto', target:rootGroup('tags','tags','anyContains','eligible'), actions:[moveAction()],
+	}});
+	f.now = asOf;
+	const watch = watchCalendar(f);
+	const change = (start, end, enabled = true) => {
+		const ids = [];
+		for (let i=start;i<end;i++) {
+			f.tasks.get(id(i)).tags = enabled ? ['eligible'] : [];
+			ids.push(id(i));
+		}
+		watch.events.reconcile(ids);
+	};
+	return { f, ...watch, change };
+}
+
+
+function attachMoveTimers(f, activeId, settings = DEFAULT_SETTINGS) {
+	const pending = [];
+	const files = new AutomationFileMoves({
+		task: key => f.tasks.get(key), file: path => f.app.vault.getAbstractFileByPath(path),
+		settings: () => settings, activeId: () => activeId,
+		resume: move => {
+			if (move.request === undefined) f.events.resumeMove(move);
+			else pending.push(f.resumeManual(move));
+		},
+	});
+	f.ports.fileMoves = files;
+	f.app.vault.on('rename', (file, from) => files.renamed(file, from));
+	f.moving = (file, to) => files.moving(file, to, [...f.tasks.values()].filter(task =>
+		task.primary.filePath === file.path).map(task => task.operonId));
+	f.refresh = async (paths, renamed) => {
+		for (const [to, from] of renamed) {
+			for (const task of f.tasks.values()) if (task.primary.filePath === from) task.primary.filePath = to;
+		}
+		for (const task of f.tasks.values()) if (paths.has(task.primary.filePath) && task.primary.format === 'yaml') await f.reindexYaml(task.operonId);
+	};
+	return { files, async setTimer(next) {
+		activeId = next;
+		files.timerChanged();
+		f.events?.timerChanged();
+		return Promise.all(pending.splice(0));
+	} };
+}
+
+test('timer on a File Task or one of its 15 inline tasks waits before both thresholds and resumes only that file', async () => {
+	for (const active of [id(0),id(14)]) for (const target of ['Archive','Outside']) {
+		const body = Array.from({length:15}, (_,i) => inline(id(i+10))).join('');
+		const f = await fixture({...notesFor(6),'task000.md':fileNote(0)+body}, {
+			policy:'none',settings:{excludedFolders:['Outside']},rule:{actions:[moveAction(target),action('tags','ready')]}});
+		const {files,setTimer} = attachMoveTimers(f,active);
+		const result = await f.run();
+		assert.equal(result.applied,5);
+		assert.equal(f.prompts.length,0);
+		assert.ok(files.owns(f.tasks.get(id(0))));
+		assert.equal(await f.read('task000.md'),fileNote(0)+body);
+		assert.deepEqual(await setTimer(active),[],'a failed stop does not release the move');
+		const range = '2026-11-20T12:15:00/2026-11-20T12:30:00';
+		const logged = active===id(0) ? body : body.replace(inline(active),inline(active,' {{trackers:: '+range+'}}'));
+		const fresh = fileNote(0,'duration: 15\n'+(active===id(0) ? 'trackers: '+range+'\n' : ''))+logged;
+		await f.editFile('task000.md',fresh);
+		f.app.vault.getAbstractFileByPath('task000.md').stat.size = Buffer.byteLength(fresh);
+		await f.reindexYaml(id(0));
+		f.config.moveConfirmation = 'always';
+		const [resumed] = await setTimer(null);
+		assert.equal(resumed.applied,1);
+		assert.deepEqual(f.prompts.map(([plan])=>plan.affectedTaskCount),[1]);
+		assert.equal(f.renames.length,6);
+		assert.equal(f.writes.length,6);
+		const final = target+'/task000.md';
+		assert.match(await f.read(final), /duration: 15/u);
+		assert.match(await f.read(final), /ready/u);
+		assert.ok((await f.read(final)).endsWith(logged));
+		assert.ok((await f.read(final)).includes(range));
+		assert.deepEqual(await setTimer(null),[]);
+	}
+});
+
+test('manual rename, shutdown, changed rule, or leaving the matching scope cancels all delayed actions', async () => {
+	for (const reason of ['reopen','moved','disabled','changed','left']) {
+		const f = await fixture(notesFor(1),{policy:'none',rule:{target:rootGroup('description','text','is','task000'),
+			actions:[moveAction(),action('tags','ready')]}});
+		const {files,setTimer} = attachMoveTimers(f,id(0));
+		assert.equal((await f.run()).applied,0);
+		assert.ok(files.owns(f.tasks.get(id(0))));
+		if (reason==='reopen') files.close();
+		if (reason==='moved') {
+			await f.app.vault.createFolder('Mine');
+			await f.app.fileManager.renameFile(f.app.vault.getAbstractFileByPath('task000.md'),'Mine/task000.md');
+			f.tasks.get(id(0)).primary.filePath='Mine/task000.md';
+		}
+		if (reason==='disabled') f.rule.active=false;
+		if (reason==='changed') f.rule.actions[0].value='Other';
+		if (reason==='left') f.tasks.get(id(0)).description='Changed';
+		await setTimer(null);
+		assert.equal(f.renames.length, Number(reason==='moved'),reason);
+		assert.equal(f.writes.length,0,reason);
+	}
+});
+
+test('a rejected batch never arms the waiting file or falls back to Router', async () => {
+	const f = await moveFixture(7);
+	const {files,setTimer} = attachMoveTimers(f,id(0));
+	f.confirm = () => 'dismiss';
+	assert.equal((await f.run()).status,'dismissed');
+	assert.ok(files.owns(f.tasks.get(id(0))) && files.owns(f.tasks.get(id(2))));
+	assert.deepEqual(await setTimer(null),[]);
+	assert.equal(f.renames.length,0);
+});
+
+test('a timer starting during approval removes only the newly blocked file before write', async () => {
+	const f = await moveFixture(2);
+	f.config.moveConfirmation='always';
+	const {setTimer} = attachMoveTimers(f,null);
+	f.confirm = async () => { if (f.prompts.length===1) await setTimer(id(0)); return 'apply'; };
+	assert.equal((await f.run()).applied,1);
+	assert.deepEqual(f.prompts.map(([plan])=>plan.affectedTaskCount),[2,1]);
+	assert.deepEqual(f.renames,[['task001.md','Archive/task001.md']]);
+	await setTimer(null);
+	assert.equal(f.renames.length,2);
+});
+
+test('Auto timer resume preserves the matched rule identities, rechecks just the held task and never replays the baseline', async () => {
+	const {f,events,change,idle} = await watchMoves(3);
+	const {setTimer} = attachMoveTimers(f,id(1));
+	change(0,2);
+	assert.ok(events.pendingMove(id(1)));
+	await idle();
+	assert.deepEqual(f.renames,[['task000.md','Archive/task000.md']]);
+	const other = asAuto(f.rule,'earlier',{target:all,actions:[moveAction('Other')]});
+	f.config.rules.unshift(other);
+	events.configure(f.config.rules);
+	await setTimer(null);
+	await idle();
+	assert.deepEqual(f.renames.at(-1),['task001.md','Archive/task001.md']);
+	assert.equal(f.renames.length,2);
+	events.dispose();
+});
+
+test('timer release merges into one open Auto confirmation and observes the current threshold', async () => {
+	const {f,events,change,idle} = await watchMoves(7);
+	const {setTimer} = attachMoveTimers(f,id(0));
+	const opened = Promise.withResolvers(), decision = Promise.withResolvers(), updated = Promise.withResolvers();
+	f.confirm = () => { opened.resolve(); return decision.promise; };
+	f.ports.updateApproval = plan => updated.resolve(plan?.affectedTaskCount);
+	change(0,7); await opened.promise;
+	assert.equal(f.prompts[0][0].affectedTaskCount,6);
+	await setTimer(null);
+	assert.equal(await updated.promise,7);
+	decision.resolve('apply');
+	await idle();
+	assert.equal(f.prompts.length,1);
+	assert.equal(f.renames.length,7);
+	events.dispose();
+});
+
+test('a timer starting during rename holds only the remaining fields and resumes at the new path once', async () => {
+	for (const active of [id(0),id(14)]) {
+		const f = await fixture({...notesFor(2),'task000.md':fileNote(0)+inline(id(14))},
+			{policy:'none',rule:{actions:[moveAction(),action('status','Project.Finished')]}});
+		const {setTimer} = attachMoveTimers(f,null);
+		f.onRename = async (file, from) => {
+			file.stat = {mtime:0,ctime:0,size:Buffer.byteLength(await f.read(file.path))};
+			if (from !== 'task000.md') return;
+			if (active === id(14)) f.tasks.get(active).primary.filePath=file.path;
+			await setTimer(active);
+		};
+		const first = await f.run();
+		assert.equal(first.applied,1);
+		assert.deepEqual(first.moves,{moved:2,failures:[]});
+		assert.deepEqual(f.writes,['Archive/task001.md']);
+		assert.doesNotMatch(await f.read('Archive/task000.md'),/Finished/u);
+		const [resumed] = await setTimer(null);
+		assert.equal(resumed.applied,1);
+		assert.match(await f.read('Archive/task000.md'),/Project.Finished/u);
+		assert.equal(f.renames.length,2);
+		assert.deepEqual(await setTimer(null),[]);
+	}
+});
+
+test('a late timer resumes the full dependent status group without replaying either rename', async () => {
+	for (const mode of ['manual','auto']) for (const start of [1,2]) {
+		const f = await fixture({'A.md':fileNote(0,'blockedBy: [task001]\n'),'B.md':fileNote(1,'blocking: [task000]\n')},
+			{policy:'none',rule:{mode,actions:[moveAction(),action('status','Project.Finished')]}});
+		f.now=asOf;
+		const watch = mode==='auto' ? watchCalendar(f) : undefined;
+		const {setTimer} = attachMoveTimers(f,null);
+		f.onRename = async file => {
+			file.stat={mtime:0,ctime:0,size:Buffer.byteLength(await f.read(file.path))};
+			if (f.renames.length===start) await setTimer(id(1));
+		};
+		const first = watch ? await f.auto(new Map([[ruleId,'all']])) : await f.run();
+		assert.deepEqual(first.moves,{moved:start,failures:[]});
+		assert.deepEqual(f.writes,[]);
+		await setTimer(null);
+		await watch?.idle();
+		assert.equal(f.renames.length,2);
+		for (const path of ['Archive/A.md','Archive/B.md']) assert.match(await f.read(path),/Project.Finished/u,mode+' '+path);
+		watch?.events.dispose();
+	}
+});
+
+test('one committed move and its fields do not trigger another move when indexing runs between the writes', async t => {
+	const f = await moveFixture(1,'none',[moveAction('Important'),action('tags','ready')]);
+	f.config.rules.push(asAuto(f.rule,'follow',{target:rootGroup('tags','tags','anyContains','ready'),actions:[moveAction('Second')]}));
+	f.now=asOf;
+	const {events,idle} = watchCalendar(f);
+	const {files} = attachMoveTimers(f,null);
+	const index = new OperonIndexer(f.app,{getSettings:()=>DEFAULT_SETTINGS});
+	t.after(()=>{events.dispose();index.destroy();});
+	const native = getNativePropertyIndex(f.app);
+	await index.reindexCommittedMutationSources(['task000.md']);
+	f.observeSource = createAutomationSourceObserver(index,events,files,new Set([id(0)]));
+	events.ports.image = key => {
+		const task = index.getTask(key);
+		return task && automationTaskImage(task,native);
+	};
+	events.rebase();
+	const refresh = f.refresh;
+	t.after(index.subscribeIndexReconciliation(event=>events.reconcile(event.affectedOperonIds)));
+	const updateStat = async file => { file.stat={mtime:0,ctime:0,size:Buffer.byteLength(await f.read(file.path))}; };
+	f.onRename = async (file,previous) => {
+		await updateStat(file);
+		index.handleFileRename(previous,file.path);
+		await new Promise(resolve=>setImmediate(resolve));
+	};
+	f.refresh = async (paths,renamedFrom) => {
+		for (const path of renamedFrom.keys()) await updateStat(f.app.vault.getAbstractFileByPath(path));
+		await refresh(paths,renamedFrom);
+		await index.reindexCommittedMutationSources([...paths],{notify:false,requireAllSources:true,renamedFrom});
+	};
+	const result = await f.run();
+	await idle();
+	assert.equal(result.applied,1);
+	assert.ok(!result.refreshPending);
+	assert.match(await f.read('Important/task000.md'),/ready/u);
+	assert.deepEqual(f.renames,[['task000.md','Important/task000.md']]);
+});
+
+test('excluded moves silently rebase dependent rules while an external deletion still triggers them', async () => {
+	for (const when of ['during','after','mixed','external']) {
+		const f = await fixture({'A.md':fileNote(1,'blockedBy: [task002]\n'),'B.md':fileNote(2,'status: Project.Finished\n'),'C.md':fileNote(3)},
+			{policy:'none',settings:{excludedFolders:['Ignore']},rule:{target:rootGroup('description','text','is','B'),
+				actions:[moveAction('Ignore'),action('tags','ready')]}});
+		f.now=asOf;
+		f.tasks.get(id(2)).checkbox='done';
+		f.config.rules.push(asAuto(f.rule,'follow',{target:rootGroup('blockedBy','list','hasActiveBlockers'),actions:[moveAction('Blocking')]}));
+		const {events,idle} = watchCalendar(f);
+		const {files} = attachMoveTimers(f,null);
+		const index = { getTask: key=>f.tasks.get(key), getTaskIdsInFileSnapshot: path => [...f.tasks.values()].filter(task =>
+			task.primary.filePath === path).map(task=>task.operonId) };
+		const observe = createAutomationSourceObserver(index,events,files,new Set([id(2)]));
+		f.observeSource = (...args) => args[4]==='exit' ? observe(...args) : Promise.resolve(()=>{});
+		const remove = () => {
+			f.tasks.delete(id(2));
+			f.reconciled?.({kind:'incremental',affectedOperonIds:[id(2)]});
+			events.reconcile([id(2)]);
+			if (when === 'mixed') {
+				f.tasks.get(id(3)).tags=['unrelated'];
+				events.reconcile([id(3)]);
+			}
+		};
+		if (when === 'external') remove();
+		else {
+			if (when === 'during') f.onRename=remove;
+			else f.refresh=remove;
+			assert.equal((await f.run()).applied,1);
+			assert.match(await f.read('Ignore/B.md'),/ready/u);
+		}
+		await idle();
+		assert.deepEqual(f.renames,when==='external' ? [['A.md','Blocking/A.md']] : [['B.md','Ignore/B.md']],when);
+		events.dispose();
+	}
+});
+
+test('a move plus rename uses FileManager once and distinguishes whole-file links from a relocated inline block', async t => {
+	const f = await fixture({'Before.md':fileNote(1)+inline(id(2)),'Mention.md':'[[Before#-'+id(2)+']]'},
+		{policy:'none',rule:{actions:[moveAction(),action('description','After'),action('tags','ready')]}});
+	f.app.metadataCache.resolvedLinks['Mention.md']={'Before.md':1};
+	f.onRename = async () => {
+		const note = f.app.vault.getAbstractFileByPath('Mention.md');
+		await f.app.vault.process(note, text => text.replace('Before','After'));
+	};
+	const {files} = attachMoveTimers(f,null);
+	const list = t.mock.method(f.app.vault,'getMarkdownFiles');
+	assert.equal((await f.run()).applied,1);
+	assert.deepEqual(f.renames,[['Before.md','Archive/After.md']]);
+	assert.equal(await f.read('Mention.md'), '[[After#-'+id(2)+']]');
+	assert.match(await f.read('Archive/After.md'), /ready/u);
+	assert.equal(files.movedTogether(id(9),'Before.md','Archive/After.md'),false);
+	assert.ok(files.movedTogether(id(2),'Before.md','Archive/After.md'));
+	assert.equal(files.movedTogether(id(2),'Before.md','Archive/After.md'),false);
+	assert.equal(f.tasks.get(id(2)).primary.filePath,'Archive/After.md');
+	assert.equal(list.mock.callCount(),0);
+});
+
+
+test('a duplicate backlink outside the representative index still protects a companion status write', async () => {
+	const f = await fixture({ 'Old/A.md': fileNote(0), 'Copy.md': inline(id(1)) + '[[Old/A]]', 'Last.md': inline(id(1)) },
+		{ policy: 'none', rule: { actions: [moveAction(), action('status', 'Project.Finished')] } });
+	f.app.metadataCache.resolvedLinks['Copy.md'] = { 'Old/A.md': 1 };
+	f.onRename = () => f.app.vault.process(f.app.vault.getAbstractFileByPath('Copy.md'), text => text.replace('Old/A', 'Archive/A'));
+	const result = await f.run();
+	assert.deepEqual(f.renames, [['Old/A.md', 'Archive/A.md']]);
+	assert.match(await f.read('Copy.md'), /Archive\/A/u);
+	assert.equal(result.applied, 1);
+	assert.match(await f.read('Archive/A.md'), /Project\.Finished/u);
+});
+
+test('FileManager may rewrite links in another indexed note without hiding concurrent edits', async t => {
+	const mention = 'Refs/Mention.md';
+	const original = inline(id(3))+'![[Before#-task002|Alias]] and [see](../Before.md#part)\n';
+	const expected = original.replace('Before#','After#').replace('../Before.md','../Archive/After.md');
+	for (const [kind,rewrite] of [
+		['links',expected], ['text',expected+'User edit'], ['anchor',expected.replace('#part','#other')],
+		['alias',expected.replace('Alias','Changed')], ['target',expected.replace('After#','Wrong#')],
+		['task',expected.replace('[ ]','[x]')], ['relative',expected.replace('../Archive/','../')], ['ambiguous',expected],
+	]) {
+		const f = await fixture({'Before.md':fileNote(1)+inline(id(2)),[mention]:original,'Unrelated.md':inline(id(4))},
+			{policy:'none',rule:{actions:[moveAction(),action('description','After'),action('tags','ready')]}});
+		f.app.metadataCache.resolvedLinks[mention]={'Before.md':2};
+		f.app.metadataCache.getFirstLinkpathDest = name => name==='After' ? f.app.vault.getAbstractFileByPath(kind==='ambiguous'?'Unrelated.md':'Archive/After.md') : null;
+		f.localMoveInputs = true;
+		const read = t.mock.method(f.app.vault,'read');
+		const list = t.mock.method(f.app.vault,'getMarkdownFiles');
+		f.onRename = async () => {
+			await f.app.vault.process(f.app.vault.getAbstractFileByPath(mention),()=>rewrite);
+			f.reconciled({kind:'incremental',affectedOperonIds:[id(3)]});
+		};
+		attachMoveTimers(f,null);
+		const result = await f.run();
+		assert.equal(list.mock.callCount(),0);
+		assert.ok(!read.mock.calls.some(call=>call.arguments[0].path==='Unrelated.md'));
+		assert.deepEqual(f.renames,[['Before.md','Archive/After.md']]);
+		assert.equal(result.applied,Number(kind==='links'),kind);
+		assert.equal((await f.read('Archive/After.md')).includes('ready'),kind==='links',kind);
+		assert.equal(await f.read(mention),rewrite);
+	}
+});
+
+test('a short link to a different file is not accepted when the intended destination is the vault root', async () => {
+	const f = await fixture({'Old/Before.md':fileNote(1),'Refs/Mention.md':inline(id(2))+'[[Old/Before]]','Refs/After.md':'Other'},
+		{policy:'none',rule:{actions:[rootMove(),action('description','After'),action('tags','ready')]}});
+	f.app.metadataCache.resolvedLinks['Refs/Mention.md']={'Old/Before.md':1};
+	f.app.metadataCache.getFirstLinkpathDest = () => f.app.vault.getAbstractFileByPath('Refs/After.md');
+	f.onRename = () => f.app.vault.process(f.app.vault.getAbstractFileByPath('Refs/Mention.md'),text=>text.replace('Old/Before','After'));
+	const result = await f.run();
+	assert.equal(result.moves.moved,1);
+	assert.equal(result.applied,0);
+	assert.doesNotMatch(await f.read('After.md'),/ready/u);
+});
+
+test('a move-only run continues after reindexing an inline backlink outside its narrow inputs', async () => {
+	const f = await fixture({'Old/A.md':fileNote(1),'Old/B.md':fileNote(2),'Mention.md':inline(id(3))+'[[Old/A]]'},
+		{policy:'none',rule:{actions:[moveAction()]}});
+	f.app.metadataCache.resolvedLinks['Mention.md']={'Old/A.md':1};
+	f.onRename = async (file,from) => {
+		if (from!=='Old/A.md') return;
+		await f.app.vault.process(f.app.vault.getAbstractFileByPath('Mention.md'),text=>text.replace('Old/A','Archive/A'));
+		f.reconciled({kind:'incremental',affectedOperonIds:[id(3)]});
+	};
+	assert.deepEqual((await f.run()).moves,{moved:2,failures:[]});
+});
+
+for (const moveOnly of [true,false]) test('native backlinks update observed tasks without starting Auto, move only='+moveOnly, async t => {
+	const note = 'Mention.md';
+	const f = await fixture({'Before.md':fileNote(1),[note]:inline(id(2),' [[Before]]')},
+		{policy:'none',rule:{actions:moveOnly ? [moveAction()] : [moveAction(),action('description','After'),action('tags','ready')]}});
+	f.app.metadataCache.resolvedLinks[note]={'Before.md':1};
+	f.app.metadataCache.getFirstLinkpathDest = name => f.app.vault.getAbstractFileByPath(name+'.md') ?? null;
+	const {files} = attachMoveTimers(f,null);
+	const index = new OperonIndexer(f.app,{getSettings:()=>DEFAULT_SETTINGS});
+	t.after(()=>index.destroy());
+	const native = getNativePropertyIndex(f.app);
+	await index.reindexCommittedMutationSources([note]);
+	const queue = [];
+	const {events,rule} = eventFixture({taskIds:()=>[id(2)],run:take=>new Promise(resolve=>queue.push(async()=>{ const batch=await take();resolve();return batch; })),
+		image: key=>automationTaskImage(index.getTask(key),native)});
+	t.after(()=>events.dispose());
+	events.configure([rule]);
+	f.events=events;
+	f.observeSource = createAutomationSourceObserver(index,events,files,new Set([id(1)]));
+	const update = async edit => {
+		const file = f.app.vault.getAbstractFileByPath(note);
+		const value = await f.app.vault.process(file,edit);
+		file.stat={mtime:file.stat.mtime+1,ctime:0,size:Buffer.byteLength(value)};
+		await index.reindexCommittedMutationSources([note]);
+		events.reconcile([id(2)]);
+	};
+	const destination = moveOnly ? 'Archive/Before' : 'Archive/After';
+	f.onRename = () => update(text=>text.replace('Before',destination));
+	assert.equal((await f.run()).applied,1);
+	assert.ok(events.known.get(id(2)).core.includes(destination));
+	assert.equal((await queue.shift()()).rules.size,0);
+	await update(text=>text.replace(destination,'User change'));
+	assert.deepEqual([...(await queue.shift()()).rules.get(rule.id)],[id(2)]);
+});
+
+test('two File Tasks can move in either order when FileManager rewrites a link in the next source', async () => {
+	for (const first of ['A','B']) {
+		const A = fileNote(1), B = fileNote(2)+'[[Old/A#Section]]\n';
+		const f = await fixture(first==='A' ? {'Old/A.md':A,'Old/B.md':B} : {'Old/B.md':B,'Old/A.md':A},
+			{policy:'none',rule:{actions:[moveAction(),action('tags','ready')]}});
+		f.app.metadataCache.resolvedLinks['Old/B.md']={'Old/A.md':1};
+		const referrer = f.app.vault.getAbstractFileByPath('Old/B.md');
+		f.onRename = async (file,from) => {
+			if (from!=='Old/A.md') return;
+			const text = await f.app.vault.process(referrer, value=>value.replace('Old/A','Archive/A'));
+			referrer.stat={mtime:0,ctime:0,size:Buffer.byteLength(text)};
+		};
+		const result = await f.run();
+		assert.deepEqual(result.moves,{moved:2,failures:[]},first);
+		assert.equal(result.applied,2);
+		assert.match(await f.read('Archive/B.md'),/\[\[Archive\/A#Section\]\]/u);
+		assert.match(await f.read('Archive/B.md'),/ready/u);
+	}
+});
+
+test('a concurrent edit to a monitored task is not mistaken for a native backlink update', async () => {
+	const f = await fixture({'Before.md':fileNote(1),'Other.md':inline(id(2))+'[[Before]]'},
+		{policy:'none',rule:{actions:[moveAction(),action('tags','ready')]}});
+	f.app.metadataCache.resolvedLinks['Other.md']={'Before.md':1};
+	f.onRename = () => f.app.vault.process(f.app.vault.getAbstractFileByPath('Other.md'), text => text+'User edit');
+	await f.run();
+	assert.doesNotMatch(await f.read('Archive/Before.md'), /ready/u);
+	assert.match(await f.read('Other.md'), /User edit/u);
+});
+
+function routerFixture(t, f, terminal = false) {
+	const pending = new Map();
+	let serial = 0;
+	t.mock.method(globalThis.activeWindow,'setTimeout',cb => { pending.set(++serial,cb); return serial; });
+	t.mock.method(globalThis.activeWindow,'clearTimeout',key => pending.delete(key));
+	const settings = { ...DEFAULT_SETTINGS, fileTaskArchiveFolder:'Finished',
+		pipelines: ['First','Second'].map(name=>({ id:name,name,statuses:[{label:'Open'},{label:'Done'}] })),
+		fileTaskPipelineLocations: ['First','Second'].map(pipelineId=>({ pipelineId,folder:'Inbox' })) };
+	const task = f.tasks.get(id(0));
+	task.fieldValues.status = 'First.'+(terminal ? 'Done' : 'Open');
+	if (terminal) task.checkbox='done';
+	const before = structuredClone(task);
+	before.checkbox='open'; before.fieldValues.status='';
+	const index = { getTask:key=>f.tasks.get(key), hasDuplicateOperonIdConflict:()=>false };
+	const {files} = attachMoveTimers(f,null,settings);
+	const options = {automationOwns: task=>files.owns(task)||f.events?.pendingMove(task.operonId),
+		isPeriodicContainer:()=>false};
+	const archive = new FileTaskArchiver(f.app,index,()=>settings,options);
+	const pipeline = new FileTaskPipelineMover(f.app,index,()=>settings,options);
+	t.after(()=>{ archive.destroy(); pipeline.destroy(); });
+	const drain = async () => {
+		for (const [key,cb] of pending) { pending.delete(key); cb(); }
+		await Promise.all([...archive.serialByTaskId.values(), ...pipeline.serialByTaskId.values()]);
+	};
+	return {archive,pipeline,files,settings,task,before,drain,pending};
+}
+
+for (const same of [true,false]) test('Router retains the companion status after a move, same folder='+same, async t => {
+	const f = await fixture({[same?'Important/task000.md':'task000.md']:fileNote(0)},
+		{policy:'none',rule:{actions:[moveAction('Important'),action('status','Project.Finished')]}});
+	const {archive,pipeline,files,task,drain} = routerFixture(t,f);
+	task.fieldValues.status='';
+	const before = structuredClone(task);
+	const index = new OperonIndexer(f.app,{getSettings:()=>DEFAULT_SETTINGS});
+	t.after(()=>index.destroy());
+	f.observeSource = createAutomationSourceObserver(index,undefined,files,new Set([id(0)]));
+	const refresh = f.refresh;
+	f.refresh = async (paths,renamed) => {
+		if (!same) {
+			task.primary.filePath='Important/task000.md';
+			pipeline.scheduleForIndexedChange(before,task);
+		}
+		await refresh(paths,renamed);
+	};
+	assert.equal((await f.run()).applied,1);
+	assert.equal(task.fieldValues.status,'Project.Finished');
+	assert.ok(files.owns(task));
+	archive.scheduleForIndexedChange(before,task);
+	await drain();
+	assert.deepEqual(f.renames,same ? [] : [['task000.md','Important/task000.md']]);
+	task.fieldValues.status='First.Open';
+	task.checkbox='open';
+	assert.equal(files.owns(task),false);
+});
+
+for (const terminal of [false,true]) test('Router respects an Automation dismissal in either scheduling order, terminal='+terminal, async t => {
+	const f = await fixture({'task000.md':fileNote(0)}, {policy:'none',rule:{actions:[moveAction('Important')]}});
+	const {archive,pipeline,files,task,before,drain,settings} = routerFixture(t,f,terminal);
+	const router = terminal ? archive : pipeline;
+	router.scheduleForIndexedChange(before,task);
+	f.config.moveConfirmation='always';
+	f.confirm=async () => { await drain(); assert.deepEqual(f.renames,[]); return 'dismiss'; };
+	assert.equal((await f.run()).status,'dismissed');
+	assert.ok(files.owns(task));
+	const same = structuredClone(task);
+	task.tags.push('edited');
+	task.description='Minor edit';
+	router.scheduleForIndexedChange(same,task);
+	archive.scheduleAfterTimerFinalized(task.operonId);
+	await drain();
+	assert.deepEqual(f.renames,[]);
+	if (terminal) {
+		settings.fileTaskArchiveFolder='Updated';
+		archive.scheduleForIndexedChange(null,task);
+		await drain();
+		assert.deepEqual(f.renames,[['task000.md','Updated/task000.md']]);
+	} else {
+		task.fieldValues.status='Second.Open';
+		assert.equal((await pipeline.settleForIndexedChange(same,task,()=>true)).ok,true);
+		assert.deepEqual(f.renames,[['task000.md','Inbox/task000.md']]);
+	}
+});
+
+test('two new Auto entries outrank the Router in both event orders and share one move', async t => {
+	const {f,events,change,idle} = await watchMoves(1);
+	const {pipeline,task,before,drain} = routerFixture(t,f);
+	const lower = asAuto(f.rule,'lower',{actions:[moveAction('Other'),action('tags','recorded')]});
+	f.config.rules.push(lower);
+	events.configure(f.config.rules);
+	f.config.moveConfirmation = 'always';
+	pipeline.scheduleForIndexedChange(before,task);
+	const next = fileNote(0,'status: First.Open\ntags: [eligible]\n');
+	await f.editFile('task000.md',next);
+	f.app.vault.getAbstractFileByPath('task000.md').stat.size = Buffer.byteLength(next);
+	await f.reindexYaml(id(0));
+	change(0,1);
+	f.confirm = async () => {
+		await drain();
+		assert.equal(f.renames.length,0);
+		return 'apply';
+	};
+	await idle();
+	pipeline.scheduleForIndexedChange(before,task);
+	await drain();
+	assert.equal(f.prompts.length,1);
+	assert.deepEqual(f.renames,[['task000.md','Archive/task000.md']]);
+	assert.match(await f.read('Archive/task000.md'),/recorded/u);
+	events.dispose();
+});
+
+test('Router defers an immediate Pool transition to a not-yet-planned Auto entry, then sees the new cause only',async t=>{
+	const {f,events,change,idle}=await watchMoves(1);
+	const {pipeline,task,before,files}=routerFixture(t,f);
+	const next=fileNote(0,'status: First.Open\ntags: [eligible]\n');
+	await f.editFile('task000.md',next);
+	f.app.vault.getAbstractFileByPath('task000.md').stat.size=Buffer.byteLength(next);
+	await f.reindexYaml(id(0));
+	assert.equal(task.fieldValues.status,'First.Open');
+	change(0,1);
+	assert.ok(events.pendingMove(id(0)));
+	const result=await pipeline.settleForIndexedChange(before,task,()=>true);
+	assert.deepEqual(result,{ok:true});
+	await idle();
+	assert.deepEqual(f.renames,[['task000.md','Archive/task000.md']]);
+	assert.ok(files.owns(task));
+	assert.ok(files.owns(before),'late stale notification does not supersede the latest decision');
+	assert.ok(files.owns(task));
+	events.dispose();
+});
+
+test('archive ignores path-only updates but still handles conversion to terminal YAML and cancellation during folder creation',async t=>{
+	const f=await moveFixture(1);
+	const {archive,files,task,drain,pending}=routerFixture(t,f,true);
+	const previous=structuredClone(task);
+	previous.primary.filePath='old.md';
+	archive.scheduleForIndexedChange(previous,task);
+	assert.equal(pending.size,0);
+	previous.primary.format='inline';
+	archive.scheduleForIndexedChange(previous,task);
+	assert.equal(pending.size,1);
+	const mkdir=f.app.vault.createFolder;
+	f.app.vault.createFolder=async path=>{ files.claim(task); return mkdir(path); };
+	await drain();
+	assert.deepEqual(f.renames,[]);
+});
+
+test('archive accepts a concurrent folder on disk while the vault cache catches up', async t => {
+	const f = await moveFixture(1);
+	const { archive, task, before, drain } = routerFixture(t, f, true);
+	const create = f.app.vault.createFolder;
+	const lookup = f.app.vault.getAbstractFileByPath;
+	f.app.vault.createFolder = async name => {
+		await create(name);
+		f.app.vault.getAbstractFileByPath = path => path === name ? null : lookup(path);
+		throw Error('concurrent folder creation');
+	};
+	archive.scheduleForIndexedChange(before, task);
+	await drain();
+	assert.deepEqual(f.renames, [['task000.md', 'Finished/task000.md']]);
+});
+
+test('a concurrent pipeline move loses permission across an awaited folder creation',async t=>{
+	const f=await moveFixture(1);
+	const {pipeline,files,task,before,drain}=routerFixture(t,f);
+	const mkdir=f.app.vault.createFolder;
+	f.app.vault.createFolder=async path=>{ files.claim(task); return mkdir(path); };
+	pipeline.scheduleForIndexedChange(before,task);
+	await drain();
+	assert.ok(files.owns(task));
+	assert.deepEqual(f.renames,[]);
+});
+
+test('unchanged and occupied paths both keep Router out, until a new archive state',async t=>{
+	const f=await fixture({'Archive/task000.md':fileNote(0),'task001.md':fileNote(1),'Archive/task001.md':'occupied'},
+		{policy:'none',rule:{actions:[moveAction()]}});
+	const {archive,task,files,drain}=routerFixture(t,f);
+	const out=await f.run();
+	assert.deepEqual(out.plan.fileMoves.map(move=>move.status),['unchanged','occupied']);
+	assert.ok(files.owns(f.tasks.get(id(1))));
+	assert.ok(files.owns(task));
+	const before=structuredClone(task);
+	task.checkbox='done';
+	archive.scheduleForIndexedChange(before,task);
+	await drain();
+	assert.deepEqual(f.renames,[['Archive/task000.md','Finished/task000.md']]);
+});
+
+test('a timer starting mid-batch holds its file without dropping independent work or replaying committed moves',async()=>{
+	const f=await moveFixture(3,'none',[moveAction(),action('tags','ready')]);
+	const {setTimer}=attachMoveTimers(f,null);
+	f.onRename=()=>{ if (f.renames.length===1) return setTimer(id(2)); };
+	const result=await f.run();
+	assert.equal(result.applied,2);
+	assert.deepEqual(f.writes,['Archive/task000.md','Archive/task001.md']);
+	assert.equal((await setTimer(null))[0].applied,1);
+	assert.equal(f.renames.length,3);
+});
+
+test('changing the active file mid-batch resumes the first file while the second one waits', async () => {
+	const f = await moveFixture(3);
+	const {setTimer} = attachMoveTimers(f,id(0));
+	f.onRename = () => { if (f.renames.length === 1) return setTimer(id(2)); };
+	assert.equal((await f.run()).applied,1);
+	await setTimer(id(2));
+	assert.deepEqual(f.renames,[['task001.md','Archive/task001.md'],['task000.md','Archive/task000.md']]);
+	await setTimer(null);
+	assert.equal(f.renames.length,3);
+});
+
+test('a timed Auto move still respects a manual relocation during its resumed approval',async()=>{
+	const {f,events,change,idle}=await watchMoves(1);
+	const {setTimer}=attachMoveTimers(f,id(0));
+	f.config.moveConfirmation='always';
+	change(0,1); await idle();
+	f.confirm=async()=>{
+		assert.equal(f.prompts.length,1);
+		await f.app.vault.createFolder('User');
+		await f.app.fileManager.renameFile(f.app.vault.getAbstractFileByPath('task000.md'),'User/task000.md');
+		f.tasks.get(id(0)).primary.filePath='User/task000.md';
+		return 'apply';
+	};
+	await setTimer(null); await idle();
+	assert.equal(f.prompts.length,1);
+	assert.deepEqual(f.renames,[['task000.md','User/task000.md']]);
+	events.dispose();
+});
+
+test('several pending Auto matches for one file retain compatible fields and share one destination',async()=>{
+	const {f,events,change,idle}=await watchMoves(1);
+	const {setTimer}=attachMoveTimers(f,id(0));
+	const extra=asAuto(f.rule,'extra',{target:rootGroup('tags','tags','anyContains','second'),
+		actions:[moveAction('Other'),action('tags','processed')]});
+	f.config.rules.push(extra);
+	events.configure(f.config.rules);
+	change(0,1); await idle();
+	f.tasks.get(id(0)).tags.push('second');
+	events.reconcile([id(0)]); await idle();
+	assert.equal(f.writes.length,0);
+	f.tasks.get(id(0)).tags=[];
+	const updated=fileNote(0,'tags: [eligible, second]\n');
+	await f.editFile('task000.md',updated);
+	f.app.vault.getAbstractFileByPath('task000.md').stat.size=Buffer.byteLength(updated);
+	await f.reindexYaml(id(0));
+	await setTimer(null); await idle();
+	assert.deepEqual(f.renames,[['task000.md','Archive/task000.md']]);
+	assert.match(await f.read('Archive/task000.md'),/processed/u);
+	events.dispose();
+});
+
+test('move preview reuses six unchanged sources for unrelated events and reads again under lock', async t => {
+	const { f, events, change, idle } = await watchMoves(7);
+	const opened = Promise.withResolvers(), decision = Promise.withResolvers();
+	const reads = t.mock.method(f.app.vault, 'read');
+	f.confirm = () => { opened.resolve(); return decision.promise; };
+	const updates = t.mock.fn();
+	f.ports.updateApproval = updates;
+	change(0, 6);
+	await opened.promise;
+	assert.equal(reads.mock.callCount(), 6);
+	for (let i = 0; i < 3; i++) {
+		f.tasks.get(id(6)).description = 'unrelated ' + i;
+		events.reconcile([id(6)]);
+		await new Promise(resolve => setImmediate(resolve));
+	}
+	assert.equal(reads.mock.callCount(), 6);
+	assert.equal(updates.mock.callCount(), 0);
+	decision.resolve('apply');
+	await idle();
+	assert.ok(reads.mock.callCount() >= 12);
+	assert.equal(f.renames.length, 6);
+	events.dispose();
+});
+
+test('move preview checks the current source identity and occupancy before reusing a displayed plan', async () => {
+	for (const reason of ['source', 'occupied']) {
+		const { f, events, change, idle } = await watchMoves(7);
+		const opened = Promise.withResolvers(), decision = Promise.withResolvers();
+		f.confirm = () => { opened.resolve(); return decision.promise; };
+		const updates = [];
+		f.ports.updateApproval = plan => { updates.push(plan?.affectedTaskCount); decision.resolve('dismiss'); };
+		change(0, 6);
+		await opened.promise;
+		const vault = f.app.vault;
+		if (reason === 'source') {
+			const file = vault.getAbstractFileByPath('task000.md');
+			file.stat.mtime++;
+			await f.reindexYaml(id(0));
+			f.tasks.get(id(0)).tags = ['eligible'];
+		} else {
+			const get = vault.getAbstractFileByPath;
+			vault.getAbstractFileByPath = path => path === 'Archive/task000.md' ? new TFile(path) : get(path);
+		}
+		f.tasks.get(id(6)).description = 'unrelated';
+		events.reconcile([id(6)]);
+		await idle();
+		assert.deepEqual(updates, [reason === 'source' ? 6 : 5], reason);
+		assert.deepEqual(f.renames, []);
+		events.dispose();
+	}
+});
+
+test('move settings validation stays bounded as the batch grows, including companion fields', async t => {
+	for (const actions of [[moveAction()], [moveAction(), action('tags', 'ready')]]) {
+		const f = await moveFixture(100, 'none', actions);
+		f.ports.settingsRevision = () => f.config;
+		const reads = t.mock.method(f.ports, 'settings');
+		const result = await f.run();
+		assert.equal(result.moves.moved, 100);
+		assert.equal(f.writes.length, actions.length > 1 ? 100 : 0);
+		assert.equal(reads.mock.callCount(), 3);
+	}
+});
+
+test('locked move guards respect withdrawn triggers and changes to rule priority', async () => {
+	for (const reason of ['withdrawn', 'priority']) {
+		const f = await moveFixture(3, 'none', [moveAction(), action('tags', 'ready')]);
+		f.rule.mode = 'auto';
+		const lower = asAuto(f.rule, 'second', { actions: [moveAction('Other')] });
+		f.config.rules.push(lower);
+		let saved = f.config;
+		f.ports.settings = () => readAutomationRules(saved);
+		f.ports.settingsRevision = () => saved;
+		const triggers = new Map([[ruleId, 'all'], [lower.id, 'all']]);
+		f.onRename = () => {
+			if (f.renames.length !== 1) return;
+			if (reason === 'withdrawn') triggers.delete(ruleId);
+			else saved = { ...saved, rules: [lower, f.rule] };
+		};
+		await f.auto(triggers);
+		assert.equal(f.renames.length, 1, reason);
+		assert.equal(f.writes.length, 0, reason);
+	}
+});
+
+test('locked move guards revalidate replacement settings and lifecycle during a batch', async () => {
+	for (const reason of ['name', 'limit', 'change', 'midnight', 'unload']) {
+		const f = await moveFixture(3, 'none', [moveAction(), action('tags', 'ready')]);
+		let saved = f.config;
+		f.ports.settings = () => readAutomationRules(saved);
+		f.ports.settingsRevision = () => saved;
+		f.onRename = () => {
+			if (f.renames.length !== 1) return;
+			if (reason === 'midnight') f.now = '2026-11-21T00:00:00';
+			else if (reason === 'unload') f.ports.available = () => false;
+			else {
+				saved = structuredClone(saved);
+				if (reason === 'name') saved.rules[0].name = 'Renamed';
+				if (reason === 'limit') saved.moveConfirmation = 1;
+				if (reason === 'change') saved.rules[0].actions[0] = moveAction('Elsewhere');
+			}
+		};
+		await f.run();
+		assert.equal(f.renames.length, reason === 'name' ? 3 : 1, reason);
+		assert.equal(f.writes.length, reason === 'name' ? 3 : 0, reason);
+	}
+});
+
+test('live approval merges new entries, stays required after shrinking and closes only at zero', async () => {
+	for (const final of [8,4,0]) {
+		const {f,events,change,idle} = await watchMoves(8);
+		const opened = Promise.withResolvers(), decision = Promise.withResolvers();
+		let updated = Promise.withResolvers();
+		f.confirm = () => { opened.resolve(); return decision.promise; };
+		f.ports.updateApproval = plan => {
+			updated.resolve(plan?.affectedTaskCount ?? 0);
+			if (!plan) decision.resolve('dismiss');
+		};
+		const update = async (from,to,on,expected) => {
+			change(from,to,on);
+			assert.equal(await updated.promise,expected);
+			assert.equal(f.renames.length,0);
+			updated = Promise.withResolvers();
+		};
+		change(0,6); await opened.promise;
+		assert.equal(f.prompts[0][0].affectedTaskCount,6);
+		await update(6,8,true,8);
+		if (final<8) await update(4,8,false,4);
+		if (!final) await update(0,4,false,0);
+		else decision.resolve('apply');
+		await idle();
+		assert.equal(f.prompts.length,1);
+		assert.equal(f.renames.length,final);
+		events.dispose();
+	}
+});
+
+test('same count with changed members, target or source identity requires fresh consent', async () => {
+	for (const reason of ['membership','target','file']) {
+		const f = await moveFixture(2);
+		f.config.moveConfirmation = 'always';
+		f.rule.target = rootGroup('tags','tags','anyContains','eligible');
+		f.tasks.get(id(0)).tags = ['eligible'];
+		f.confirm = () => {
+			if (f.prompts.length===2) return 'dismiss';
+			if (reason==='membership') {
+				f.tasks.get(id(0)).tags=[];
+				f.tasks.get(id(1)).tags=['eligible'];
+			} else if (reason==='target') f.rule.actions=[moveAction('New')];
+			else {
+				const vault=f.app.vault, get=vault.getAbstractFileByPath;
+				const replacement = Object.assign(new TFile('task000.md'),{stat:{...get('task000.md').stat}});
+				vault.getAbstractFileByPath=name=>name===replacement.path ? replacement : get(name);
+			}
+			return 'apply';
+		};
+		assert.equal((await f.run()).status,'dismissed');
+		assert.deepEqual(f.prompts.map(([plan])=>plan.affectedTaskCount),[1,1]);
+		assert.deepEqual(f.renames,[]);
+	}
+});
+
+test('renaming a move rule retains the queued batch and its consent threshold without adding baseline matches', async () => {
+	for (const edit of ['name', 'target', 'disable', 'delete']) {
+		const { f, events, change, idle, visible, results } = await watchMoves(7);
+		visible(false); change(0, 6); await idle();
+		assert.equal(results.at(-1).status, 'deferred');
+		const next = { ...f.rule, name: 'Updated' };
+		if (edit === 'target') next.actions = [moveAction('Other')];
+		if (edit === 'disable') next.active = false;
+		f.config.rules = edit === 'delete' ? [] : [next];
+		events.configure(f.config.rules);
+		change(4, 6, false); await idle();
+		assert.equal(f.renames.length, 0);
+		visible(true); await idle();
+		assert.deepEqual(f.prompts.map(([plan, rules]) => [plan.affectedTaskCount, rules[0].name]), edit === 'name' ? [[4, 'Updated']] : [], edit);
+		assert.equal(f.renames.length, edit === 'name' ? 4 : 0, edit);
+		events.dispose();
+	}
+});
+
+test('renaming a move rule while confirming or writing preserves one approval and rechecks the rule body', async () => {
+	for (const timing of ['opening', 'writing', 'changed', 'deactivate']) {
+		const { f, events, change, idle, results } = await watchMoves(6);
+		const edit = () => {
+			f.config.rules = [{ ...f.rule, name: 'New title', actions: timing === 'changed' ? [moveAction('Other')] : f.rule.actions }];
+			events.configure(f.config.rules);
+		};
+		f.confirm = () => {
+			if (f.prompts.length > 1) return 'dismiss';
+			if (timing !== 'writing') edit();
+			return timing === 'deactivate' ? 'deactivate' : 'apply';
+		};
+		f.onRename = () => { if (timing === 'writing' && f.renames.length === 1) edit(); };
+		change(0, 6); await idle();
+		assert.equal(f.prompts.length, 1, timing);
+		assert.equal(f.renames.length, ['opening', 'writing'].includes(timing) ? 6 : 0, timing);
+		if (timing === 'deactivate') {
+			assert.equal(f.config.rules[0].active, false);
+			assert.deepEqual(results.at(-1).names, ['New title']);
+		}
+		events.dispose();
+	}
+});
+
+test('an in-flight approval refresh uses the latest move rule name for the expanded batch', async () => {
+	const { f, events, change, idle } = await watchMoves(7);
+	const opened = Promise.withResolvers(), decision = Promise.withResolvers();
+	f.confirm = () => { opened.resolve(); return decision.promise; };
+	const updates = [];
+	f.ports.updateApproval = (plan, rules) => {
+		updates.push([plan?.affectedTaskCount, rules[0]?.name]);
+		decision.resolve('apply');
+	};
+	change(0, 6);
+	await opened.promise;
+	f.onPrepare = () => {
+		f.onPrepare = undefined;
+		f.config.rules = [{ ...f.rule, name: 'Updated during refresh' }];
+		events.configure(f.config.rules);
+	};
+	change(6, 7);
+	await idle();
+	assert.deepEqual(updates, [[7, 'Updated during refresh']]);
+	assert.equal(f.prompts.length, 1);
+	assert.equal(f.renames.length, 7);
+	events.dispose();
+});
+
+test('renaming a move rule preserves pending events, explicit save requests and index retries', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(asOf) });
+	t.mock.method(globalThis.activeWindow, 'setTimeout', globalThis.setTimeout);
+	t.mock.method(globalThis.activeWindow, 'clearTimeout', globalThis.clearTimeout);
+	for (const phase of ['pending', 'saved', 'retry']) {
+		const { f, events, change, idle, results } = await watchMoves(2);
+		if (phase === 'retry') f.staleIndex = true;
+		change(0, 1);
+		if (phase === 'saved') {
+			f.tasks.get(id(1)).tags = ['eligible'];
+			events.requestSavedRule(f.rule);
+		}
+		if (phase === 'retry') {
+			await idle(); assert.equal(results.at(-1).status, 'deferred');
+			f.staleIndex = false;
+		}
+		f.config.rules = [{ ...f.rule, name: 'New title' }];
+		events.configure(f.config.rules);
+		if (phase === 'retry') t.mock.timers.tick(400);
+		await idle();
+		assert.deepEqual(f.renames.map(([from]) => from), phase === 'saved' ? ['task000.md', 'task001.md'] : ['task000.md'], phase);
+		events.dispose();
+	}
+});
+
+test('five background moves proceed, six wait for focus and remain pending after shrink', async () => {
+	for (const count of [5,6]) {
+		const {f,events,change,idle,visible,results} = await watchMoves(count);
+		visible(false); change(0,count); await idle();
+		assert.equal(f.prompts.length,0);
+		assert.equal(f.renames.length,count===5?5:0);
+		if (count===6) {
+			assert.equal(results[0].status,'deferred');
+			change(4,6,false); await idle();
+			assert.equal(f.renames.length,0);
+			visible(true); await idle();
+			assert.equal(f.prompts.length,1);
+			assert.equal(f.renames.length,4);
+		}
+		events.dispose();
+	}
+});
+
+test('backgrounding an open prompt retains consent requirements, disabling and disposal discard it', async () => {
+	for (const mode of ['return','disable','dispose']) {
+		const {f,events,change,idle,visible} = await watchMoves(6);
+		f.confirm = () => { visible(false); return 'background'; };
+		change(0,6); await idle();
+		assert.equal(f.renames.length,0);
+		if (mode==='disable') { f.rule.active=false; events.configure(f.config.rules); }
+		if (mode==='dispose') events.dispose();
+		change(4,6,false); await idle();
+		f.confirm = () => 'dismiss';
+		visible(true); await idle();
+		assert.deepEqual(f.prompts.map(([plan])=>plan.affectedTaskCount),mode==='return'?[6,4]:[6]);
+		visible(true); await idle();
+		assert.equal(f.renames.length,0);
+		assert.equal(f.prompts.length,mode==='return'?2:1);
+		events.dispose();
+	}
+});
+
+test('new entries before a write take the whole run over the limit, no first five escape', async () => {
+	for (const arrival of [1,2]) {
+		const {f,events,change,idle} = await watchMoves(6);
+		let pass = 0;
+		f.onPrepare=()=>{ if (++pass===arrival) change(5,6); };
+		f.confirm=()=> 'dismiss';
+		change(0,5); await idle();
+		assert.deepEqual(f.prompts.map(([plan])=>plan.affectedTaskCount),[6]);
+		assert.equal(f.renames.length,0);
+		events.wake(); await idle();
+		assert.equal(f.prompts.length,1);
+		events.dispose();
+	}
+});
+
+test('index settlement during live approval retains the pending identities and the consent requirement', async () => {
+	const {f,events,change,idle} = await watchMoves(7);
+	const opened = Promise.withResolvers(), decision = Promise.withResolvers();
+	f.confirm = () => { opened.resolve(); return decision.promise; };
+	f.ports.updateApproval = plan => { if (!plan) decision.resolve('dismiss'); };
+	let retry;
+	f.ports.deferIndexRetry = (batch,shown) => { retry = {ids:[...batch.rules.get(ruleId)],shown}; return true; };
+	change(0,6); await opened.promise;
+	f.known=false;
+	change(6,7); await idle();
+	assert.deepEqual(retry,{ids:Array.from({length:7},(_,i)=>id(i)),shown:true});
+	assert.equal(f.renames.length,0);
+	events.dispose();
+});
+
+test('reordering two triggered move rules during the last disk check cannot apply the previous winner', async () => {
+	const f = await moveFixture(1);
+	f.rule.mode='auto';
+	const lower = asAuto(f.rule,'second',{actions:[moveAction('Other')]});
+	f.config.rules.push(lower);
+	const read = f.app.vault.adapter.stat;
+	let changed=false;
+	f.app.vault.adapter.stat=async name => {
+		if (!changed) { changed=true; f.config.rules.reverse(); }
+		return read(name);
+	};
+	const result = await f.auto(new Map([[ruleId,'all'],[lower.id,'all']]));
+	assert.equal(result.applied,0);
+	assert.deepEqual(f.renames,[]);
+});
+
+test('a pin change during locked preparation invalidates a move even when the file is unchanged', async () => {
+	const f = await moveFixture(1);
+	f.rule.scope = rootGroup('pinned','pinned','isPinned');
+	await f.pins.toggle(id(0));
+	let calls=0;
+	f.onPrepare = async () => { if (++calls===2) await f.pins.toggle(id(0)); };
+	const result = await f.run();
+	assert.equal(result.reason,'index-pending');
+	assert.equal(f.renames.length,0);
+});
+
+test('a moving relationship group retains the moves and rolls back dependent fields on failure', async () => {
+	const files = {'A.md':fileNote(0,'blockedBy: [task001]\n'),'B.md':fileNote(1,'blocking: [task000]\n')};
+	const f = await fixture(files,{policy:'none',rule:{actions:[moveAction(),action('status','Project.Finished')]}});
+	f.reject='Archive/B.md';
+	const result = await f.run();
+	assert.equal(result.moves.moved,2);
+	assert.equal(result.applied,0);
+	assert.equal(result.uncertain,0);
+	for (const [file,original] of Object.entries(files)) assert.equal(await f.read('Archive/'+file),original);
+	assert.deepEqual(result.moves.failures.map(failure=>failure.path).sort(),['Archive/A.md','Archive/B.md']);
 });

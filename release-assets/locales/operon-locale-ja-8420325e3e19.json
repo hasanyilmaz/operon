@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3952,
-  "keyFingerprint": "09ed559f857c8a7f8a772757a37a26b9b5d24027cfe358c528dc39b494b0ce2f",
+  "keyCount": 3966,
+  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -948,6 +948,8 @@
       "hybridTasksEmojiUnsupported": "Operon インラインフィールドと Tasks 絵文字メタデータが混在する行は変換できません。",
       "indexRebuilding": "インデックスを再構築中...",
       "indexRebuilt": "インデックスを再構築しました — {{count}} 件のタスク",
+      "indexRecoveringOpenSource": "タスクのインデックスを復旧中です。元のファイルで作業を続けられます。",
+      "indexRecoveryNeedsReview": "タスクのインデックスを自動復旧できませんでした。「インデックス診断」を開いて確認してください。",
       "inlineCopied": "インラインタスク行をクリップボードにコピーしました",
       "inlineCreatedTrashFailed": "インラインタスクを作成しましたが、元ファイルのゴミ箱への移動に失敗しました。重複した operonId が残っている可能性があります。",
       "inlineInsertFailed": "設定された対象ファイルにインラインタスクを挿入できませんでした。",
@@ -1208,11 +1210,23 @@
       "automationDeleteAction": "アクションを削除",
       "automationEditRule": "自動化ルールを編集",
       "automationField": "アクションの項目",
+      "automationFieldFailure": "フィールドを更新できませんでした",
       "automationFilterOnly": "フィルター専用",
       "automationInactive": "無効",
       "automationInvalid": "無効な値",
       "automationMode": "実行モード",
       "automationModifiedGroup": "最終更新：{{date}}",
+      "automationMoveConfirmation": "ファイルを移動する前に確認",
+      "automationMoveConfirmationDesc": "移動するファイル数が上限を超える場合に確認します。重複やスキップするファイルは数えません。",
+      "automationMoveCount": "移動するファイル",
+      "automationMoveEmpty": "フォルダを選択するか、ルールを無効にして保存してください。",
+      "automationMoveFailure": "移動に失敗しました",
+      "automationMoveFolderUnavailable": "移動先のフォルダを利用できません。",
+      "automationMoveInlineOnly": "このルールはインラインタスクのみに一致します。移動にはファイルタスクが必要なため、どのアクションも実行されません。",
+      "automationMoveSkipped": "スキップしたファイル",
+      "automationMoveTo": "ファイルの移動先",
+      "automationMoveUnknown": "結果を確認してください",
+      "automationMovedCount": "移動したファイル",
       "automationName": "自動化の名前",
       "automationNextPage": "次のページ",
       "automationNoLimit": "上限なし",
@@ -3997,5 +4011,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "93c992ff2251666fd396ff36dce2710bfa93c5c8725259fa9339433bd4aef551"
+  "sourceVersion": "2f169ad01863f1a039c1a51479495a67000a4313413ab48d4e690e140ebc4679"
 }
