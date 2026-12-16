@@ -2,7 +2,7 @@
 Notes: Look back at finished work and keep completed tasks tidy
 Icon: list-checks
 Color: "#4f46e5"
-Updated: 2026-11-25T20:00:12+03:00
+Updated: 2026-12-16T00:43:10+01:00
 ---
 
 # Completed task review
@@ -27,12 +27,13 @@ For reviewing the time you spent, rather than the tasks you closed, see [[DOCS-0
 
 Finished tasks do not have to pile up in your active space:
 
-- **Archive file tasks.** Operon can move finished or cancelled [[DOCS-013 File tasks|File Tasks]] after about five seconds to a pipeline-specific archive, or to a fallback archive when no pipeline rule matches. Leaving the fallback empty keeps unmatched terminal tasks in place. See [[DOCS-136 Task Router|Task Router]].
+- **Archive by pipeline.** [[DOCS-136 Task Router|Task Router]] can move finished or cancelled [[DOCS-013 File tasks|File Tasks]] to a pipeline archive or a fallback folder after about five seconds.
+- **Archive by condition.** Use [[DOCS-156 Automations#Archive finished project files|a rule in Automations]] to archive only the tasks you finish in a particular folder. You can also tag them in the same rule.
 - **Auto-unpin finished tasks.** The [[DOCS-032 Pinned Task Dock|Pinned Task Dock]] can drop a task automatically when it reaches a finished or cancelled state, so your pinned set stays current.
 
-A terminal File Task with an active timer stays in its working folder while that timer is still running. After the timer stops successfully, Operon puts the task into the normal archive queue and applies the same pipeline-specific or fallback destination after the usual delay. If the timer cannot be stopped or saved, the task is not archived on the assumption that timing finished.
+Task Router waits for an active timer on the File Task to stop successfully before queuing it for archiving. A **Move file to** action also waits for a timer on an inline task inside the file. Operon rechecks the rule when the timer stops.
 
-Nothing is destroyed by these. Completed tasks keep their record and their tracked time; they just move out of the way.
+Archiving moves the note and preserves the task’s history and tracked time.
 
 ## FAQ
 
@@ -40,13 +41,13 @@ Nothing is destroyed by these. Completed tasks keep their record and their track
 
 **Do completed tasks get deleted?** No. They are kept, and file tasks can be archived to a folder rather than removed.
 
-**Where do archived File Tasks go?** To their matching pipeline archive first, then to the fallback archive. If neither is configured, they stay where they are.
+**Where do archived File Tasks go?** If an automation chooses a folder for the same change, it takes priority. Otherwise, Task Router uses the matching pipeline archive, then the fallback archive. Without either destination, the file stays in place.
 
-**Why is a finished File Task still in its working folder?** An active timer postpones archiving. Stop the timer successfully and the task will enter the normal archive queue.
+**Why is a finished File Task still in its working folder?** Check for an active timer, a pending confirmation, or a file with the same name at the destination. If you cancelled an automation move, Task Router skips that change too.
 
 ## Settings
 
-Operon archive routing lives in **Settings → Operon → Tasks → Task Router → Archive finished/cancelled File Tasks**. **Auto-unpin finished tasks** is under **Interface → Pinned Dock → Automatic Pinning**.
+Set pipeline and fallback archives under **Settings → Operon → Tasks → Task Router → Archive finished/cancelled File Tasks**. Set up conditional moves under **Settings → Operon → Tasks → Automations**. **Auto-unpin finished tasks** is under **Interface → Pinned Dock → Automatic Pinning**.
 
 ## Related
 

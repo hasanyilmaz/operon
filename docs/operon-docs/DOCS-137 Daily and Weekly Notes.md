@@ -2,7 +2,7 @@
 Notes: Configure and use Daily and Weekly Notes as safe task destinations and optional Operon containers
 Icon: calendar-range
 Color: "#059669"
-Updated: 2026-12-03T23:15:51+03:00
+Updated: 2026-12-16T00:46:06+01:00
 ---
 
 # Daily and Weekly Notes
@@ -106,6 +106,8 @@ Heading matching skips YAML frontmatter and fenced code blocks, including headin
 With **Create as Operon Task** enabled, a newly created periodic note receives the minimal File Task fields and becomes the parent of the inline task created inside it. Operon tracks that exact container identity in Plugin-owned state so a later update never guesses from a filename alone.
 
 With the toggle off, a newly created periodic note is ordinary Markdown. Task Creator does not automatically assign a periodic parent, even when routing to an existing File Task container. Turning the toggle off does not convert that existing note back to plain Markdown or remove existing task relationships. A separately chosen parent follows the normal Task Router rules.
+
+A rule that includes [[DOCS-156 Automations#Move file to|Move file to]] skips Daily and Weekly Notes that Operon recognizes as protected task containers. For example, suppose a rule archives completed File Tasks and adds an `archived` tag. When you finish a protected Weekly Note, it stays in its folder and the rule leaves its tags unchanged.
 
 ## Changing the scheduled date
 

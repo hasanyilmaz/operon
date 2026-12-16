@@ -2,7 +2,7 @@
 Notes: Notes whose frontmatter makes the file itself a task
 Icon: file-text
 Color: "#7c3aed"
-Updated: 2026-10-14T11:47:37+02:00
+Updated: 2026-12-16T00:46:06+01:00
 ---
 
 # File tasks
@@ -128,7 +128,9 @@ Open **Settings → Operon → Tasks → File Tasks**:
 - **Excluded folders** keeps selected folders outside Operon's task indexing.
 - **Convert notes** provides the note-conversion tools.
 
-Working folders, parent-aware placement, and archive destinations live separately under **Tasks → Task Router**.
+Set working folders, parent placement, and archive destinations under **Tasks → Task Router**.
+
+To move a File Task when it meets specific conditions, go to **Tasks → Automations** and add [[DOCS-156 Automations#Move file to|Move file to]] under **Actions**. The whole note moves with its inline tasks. The File Task itself must match the rule.
 
 ## Related
 

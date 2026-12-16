@@ -69,8 +69,8 @@
     },
     {
       "path": "DOCS-013 File tasks.md",
-      "sha256": "5830ee0d8efff0fbebfb2c3fe4d64d927221ca81eb007146323f7d50546dbebb",
-      "bytes": 8060
+      "sha256": "fdc641517df48f2b64950d4ac2974f8397bef75b371e497886b552721b6c8e1e",
+      "bytes": 8294
     },
     {
       "path": "DOCS-014 Inline vs file tasks.md",
@@ -114,8 +114,8 @@
     },
     {
       "path": "DOCS-022 Command palette reference.md",
-      "sha256": "b0afbe2a07c94b536fae0ca6c97cb90dbefdddd286dd0b6d4bd6b5fdcddc017c",
-      "bytes": 10071
+      "sha256": "c290c8ed428769c81c10f327ec14c2e65811bdddc8a1cbc2e5dc0862a4b081a9",
+      "bytes": 10340
     },
     {
       "path": "DOCS-023 Create tasks from selected text.md",
@@ -189,8 +189,8 @@
     },
     {
       "path": "DOCS-037 Pipelines and statuses.md",
-      "sha256": "d27e31133f59a88d2bde3eff23aad30e04fd83ef46ef3f338936127a5e1d413a",
-      "bytes": 9667
+      "sha256": "d416e202387bc799d21f979fc0f03db033acc363d9a022b20c58d0a2aa0d4cc6",
+      "bytes": 10002
     },
     {
       "path": "DOCS-038 Task priorities.md",
@@ -264,8 +264,8 @@
     },
     {
       "path": "DOCS-052 Completed task review.md",
-      "sha256": "a016167a2aa5765029018850d8597ad996ac6627295f21dcf9669a66f3522224",
-      "bytes": 3848
+      "sha256": "25ff928fcca47b1d46393366c7df9e85a5f182042603d6b4a3817ddb773248ca",
+      "bytes": 3987
     },
     {
       "path": "DOCS-053 Time session history.md",
@@ -274,8 +274,8 @@
     },
     {
       "path": "DOCS-054 Missing tasks.md",
-      "sha256": "552133f8daa006763bc5b6f45b5f905969c7ce5a10a1dade0b50a4a3e3b00455",
-      "bytes": 3688
+      "sha256": "a5d848c8bb25542bcf122c5980e13caee6ca25bd9e9f9a03b55177ce48523b47",
+      "bytes": 4319
     },
     {
       "path": "DOCS-055 Duplicate IDs.md",
@@ -459,8 +459,8 @@
     },
     {
       "path": "DOCS-091 Rebuild full index.md",
-      "sha256": "201632d92bb1bb112815b742a3a383a898dced7b5caec42711396b497fc7b2ec",
-      "bytes": 2471
+      "sha256": "f88e87af6da67e3a97bdf13c25a9d1eae1d8ec5fea4846967569312a3c772516",
+      "bytes": 2487
     },
     {
       "path": "DOCS-092 Show index stats.md",
@@ -674,8 +674,8 @@
     },
     {
       "path": "DOCS-134 Backup and restore settings.md",
-      "sha256": "3bfa4bbcf1f7bc28caa8b498d9b020b715a33b91f8e59cfe95ff228c385423be",
-      "bytes": 9791
+      "sha256": "2ebc008d660b0877c6ae188cd018a91d3b98fa11a7fd04f8a2e562ac0f849abe",
+      "bytes": 10151
     },
     {
       "path": "DOCS-135 Convert task to plain.md",
@@ -684,13 +684,13 @@
     },
     {
       "path": "DOCS-136 Task Router.md",
-      "sha256": "4c25e7f8ef98ec8569f3e65c502f3413d3d4961befcdcf279b00bb00ae180394",
-      "bytes": 13546
+      "sha256": "b2a59bf3b10421993d826eb322a0be2ec5a1a5f83fefbd62e2d8093b46dd4961",
+      "bytes": 14917
     },
     {
       "path": "DOCS-137 Daily and Weekly Notes.md",
-      "sha256": "03da81586e80222776e0c911c003d1904503a5ca477c3df30157534c25686cf2",
-      "bytes": 15123
+      "sha256": "2deb48c98e9eb7fe37e37fd4d98a3eeb4478b020088ca53da086e39d30cf7721",
+      "bytes": 15468
     },
     {
       "path": "DOCS-138 Task images and galleries.md",
@@ -729,8 +729,8 @@
     },
     {
       "path": "DOCS-145 Canvas and Excalidraw Property Value Pool.md",
-      "sha256": "527d203a5605b0fdcb8ebc5aa8f569f8a66d27c3df94efecb49b0782b5bf7d31",
-      "bytes": 9156
+      "sha256": "3a9ec043f1a8bb202622f1e4bf1a36516d4fc14a0ab6ba151a2cab0f093195de",
+      "bytes": 9396
     },
     {
       "path": "DOCS-146 Operon Groups in Canvas.md",
@@ -759,8 +759,8 @@
     },
     {
       "path": "DOCS-151 Lightbox.md",
-      "sha256": "c5bf4e22820978b46f1d63af1cfd2d5f6545866f4b83e09a3cf01e6f07cba9fa",
-      "bytes": 21775
+      "sha256": "4edc27f2a46b2aa08fc064272318ed2db32a3039c69730b851a2a3246b011032",
+      "bytes": 22171
     },
     {
       "path": "DOCS-152 Status Dock.md",
@@ -779,13 +779,13 @@
     },
     {
       "path": "DOCS-155 Mini Calendar.md",
-      "sha256": "b4ecc25ac955bd131f13f362dac43e6561250cdfd423c880fc99c73500118669",
-      "bytes": 8025
+      "sha256": "9a4cf6e58ab82ce28f61e7cc9f4c063912cd7de00716e60bf8cac4204a9995f9",
+      "bytes": 8281
     },
     {
       "path": "DOCS-156 Automations.md",
-      "sha256": "cec58bce654fe6124e41b746519524e795f9f0e9c95d526f00e4883afeb82902",
-      "bytes": 13804
+      "sha256": "40935fdc72dc6e333147faea07f744ef3e5dc39efab0d41c492807fa62a739d7",
+      "bytes": 17831
     },
     {
       "path": "DOCS-157 URI Finder.md",
@@ -793,5 +793,5 @@
       "bytes": 4059
     }
   ],
-  "generatedAt": "2026-12-11T14:39:22.846Z"
+  "generatedAt": "2026-12-16T10:16:37.868Z"
 }
