@@ -4609,7 +4609,14 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 	}
 
 	private renderAutomationList(containerEl: HTMLElement): () => void {
-		return mountAutomationRules(this.app, containerEl, this.storage, this.automationEditorSource());
+		const disposeRules = mountAutomationRules(this.app, containerEl, this.storage, this.automationEditorSource());
+		const title = t('settings', 'automationsTitle');
+		const disposeTitle = attachDeclarativeSettingsPageTitleAction(containerEl, title,
+			this.buildNativeSettingsDocsAction(title, 'DOCS-156 Automations').action);
+		return () => {
+			disposeTitle?.();
+			disposeRules();
+		};
 	}
 
 	openAutomationRule(id: string): void {

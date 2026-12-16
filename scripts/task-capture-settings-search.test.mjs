@@ -12,7 +12,12 @@ const method = name => {
  return source.slice(start, source.indexOf('\n\tprivate ', start + 1));
 };
 const compiled = await transform(`const t = (_ns, key) => key;
+const mountAutomationRules = (_app, el) => el.mountRules();
+const attachDeclarativeSettingsPageTitleAction = (el, title, action) => el.attachTitle(title, action);
 export default class Harness {
+${method('renderAutomationList')}
+${method('buildNativeSettingsDocsAction')}
+automationEditorSource() { return {}; }
 ${method('buildSettingsSearchTabPage')}
 ${method('compactSettingsSearchItems')}
 ${method('buildSettingsSearchSettingDefinitionFromEntry')}
@@ -55,7 +60,7 @@ for (const [tabId, count] of [['tasksFileTasks',7],['tasksInlineTasks',4],['task
  });
 }
 
-test('Automation Rules renders below its heading in a full-width settings section', () => {
+test('Automations mounts its documentation on the page title and cleans up with the rule list', () => {
  const harness = new Harness();
  const entries = entriesFor('tasksAutomations');
  const confirmation = entries.find(item => item.id === 'automation.automationRules');
@@ -79,11 +84,24 @@ test('Automation Rules renders below its heading in a full-width settings sectio
   addClass(...names) { for (const name of names) classes.add(name); },
   removeClass(name) { classes.delete(name); },
  };
- let rendered;
- const dispose = () => {};
- harness.renderAutomationList = element => { rendered = element; return dispose; };
- assert.equal(ruleList.render({ settingEl: host }), dispose);
- assert.equal(rendered, host);
+ let rules = 0;
+ let help = 0;
+ host.mountRules = () => {
+  rules++;
+  return () => { rules--; };
+ };
+ host.attachTitle = (title, action) => {
+  assert.equal(title, 'automationsTitle');
+  assert.equal(action.docsTarget, 'DOCS-156 Automations');
+  help++;
+  return () => { help--; };
+ };
+ for (let pass = 0; pass < 2; pass++) {
+  const dispose = ruleList.render({ settingEl: host });
+  assert.deepEqual([rules, help], [1, 1]);
+  dispose();
+  assert.deepEqual([rules, help], [0, 0]);
+ }
  assert.ok(!classes.has('setting-item'));
  assert.ok(classes.has('operon-settings-tab-root'));
 });
