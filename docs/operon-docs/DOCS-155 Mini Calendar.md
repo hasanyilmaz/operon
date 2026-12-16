@@ -2,7 +2,7 @@
 Notes: Browse dates, review task activity, and open daily and weekly notes from an independent sidebar
 Icon: calendar-days
 Color: "#0284c7"
-Updated: 2026-12-03T23:13:54+03:00
+Updated: 2026-12-16T00:47:56+01:00
 ---
 
 # Mini Calendar
@@ -84,7 +84,9 @@ Under **Settings → Operon → Views → Calendar → Mini Calendar**, set **Da
 | **Task / Property Editor Only** | The matching editor by itself. |
 | **Source File (New Tab)** | The note directly in a new Obsidian tab. |
 
-File Tasks use [[DOCS-021 Task Editor|Task Editor]]. Regular Markdown notes use [[DOCS-154 Property Editor|Property Editor]]. If Operon cannot verify which editor to use, it opens the source Lightbox and shows a notice. See [[DOCS-151 Lightbox|Lightbox]] for the desktop controls.
+File Tasks use [[DOCS-021 Task Editor|Task Editor]]. Regular Markdown notes use [[DOCS-154 Property Editor|Property Editor]]. If Operon cannot verify which editor to use, it opens the source in [[DOCS-151 Lightbox|Lightbox]].
+
+If you see **The task index is recovering**, you can work in the source note right away, even with **Task / Property Editor Only** selected. Once [[DOCS-054 Missing tasks#Recovery after a sync delay|recovery]] finishes, click the day or week number again to open the editor. Your click settings stay the same.
 
 On phones and tablets running Obsidian Mobile, **Source File (New Tab)** opens a new tab. The other choices open the note in the normal Obsidian file view.
 

@@ -2,7 +2,7 @@
 Notes: Find, favorite, and apply property values on Canvas, Excalidraw, and Kanban
 Icon: layers
 Color: "#0284c7"
-Updated: 2026-11-05T01:14:43+01:00
+Updated: 2026-12-16T00:46:06+01:00
 ---
 
 # Property Value Pool for Canvas, Excalidraw, and Kanban
@@ -47,7 +47,9 @@ Tags: planning → planning; launch
 
 ![MEDIA-DOCS-145-1 - Canvas Property Value Pool task update preview](https://raw.githubusercontent.com/hasanyilmaz/operon/main/docs/media/MEDIA-DOCS-145-1.png)
 
-Drops update the source task, so its other cards and views reflect the change. Changing a File Task's status follows its configured pipeline folder rules. Editing an unrelated field does not by itself relocate a manually placed File Task to a pipeline folder.
+Dropping a value updates the source task, so its other cards and views reflect the change. If a status change triggers both Task Router and a [[DOCS-156 Automations#Rule priority and Task Router|Move file to]] rule, the rule chooses the folder. For example, dropping **Finished** on a File Task can send it to the rule’s destination even when the pipeline has a different archive folder.
+
+Changing an unrelated field does not by itself send a manually placed File Task back to its pipeline folder.
 
 ### Apply a value in Kanban
 

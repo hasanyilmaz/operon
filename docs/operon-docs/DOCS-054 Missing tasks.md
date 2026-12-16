@@ -2,7 +2,7 @@
 Notes: When a task is not showing in Operon's views, and how to fix it
 Icon: search-x
 Color: "#dc2626"
-Updated: 2026-10-29T18:48:06+01:00
+Updated: 2026-12-16T00:47:56+01:00
 ---
 
 # Missing tasks
@@ -11,7 +11,13 @@ A task you expected is not in your filter, Calendar, or Kanban. The good news is
 
 ## Is it indexed?
 
-Operon shows tasks from an index built from your notes. Run **Show index stats** to inspect the current totals, and check the source note, exclusions, filters, and identity conflicts below. If the index remains stale after normal refresh, use [[DOCS-091 Rebuild full index|Rebuild full index]]. External edits normally enter the same update flow; they do not always require a manual rebuild.
+Run **Show index stats** to check the task totals. Open the source note and check its folder, the view’s filters, and any duplicate ID alerts. If the task still doesn’t appear after syncing and refreshing, see [[DOCS-091 Rebuild full index#When to use it|when to rebuild the index]].
+
+### Recovery after a sync delay
+
+A note and its index data can arrive at different times. If Operon says **The task index is recovering**, keep working in the source note. Operon retries in the background. Once sync catches up, try opening the editor again. You usually don’t need to restart Obsidian.
+
+If Operon reports that it could not recover automatically, open **Operon: Index diagnostics** from the command palette. Check **Health** and **Health details** before deciding whether to [[DOCS-091 Rebuild full index#Rebuild is different from repair|rebuild or repair the index]].
 
 ## Did you just update Operon?
 
@@ -21,7 +27,9 @@ Headers appearing before rows, or a loading state in a native-property table, do
 
 ## Is the note in an excluded folder?
 
-Operon can be told to ignore folders. Tasks in an **excluded folder** stay outside the index and every view on purpose, so a task there will not appear. If a task is missing, check whether its note sits in an excluded folder, and remove that folder from the exclusions if it should be indexed.
+Check the note’s current folder, especially if a [[DOCS-156 Automations#Move file to|Move file to]] rule recently archived it. If the destination is excluded, the File Task and all inline tasks in that note disappear from Operon’s index and views. Open the note in Obsidian to see them.
+
+Rebuilding respects exclusions. To bring the tasks back into view, move the note to an indexed folder or remove the folder from **Excluded folders**.
 
 ## Is it actually a task?
 

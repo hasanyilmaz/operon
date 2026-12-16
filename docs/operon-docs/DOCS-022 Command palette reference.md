@@ -2,7 +2,7 @@
 Notes: Operon's context-aware commands
 Icon: terminal
 Color: "#475569"
-Updated: 2026-11-25T15:56:12+03:00
+Updated: 2026-12-16T00:43:10+01:00
 ---
 
 # Command palette reference
@@ -84,7 +84,9 @@ Pool commands are available in their corresponding active Canvas or Excalidraw v
 
 ## Open or run an automation
 
-Every saved rule has two commands. **Open automation › Weekly review** opens the editor for a rule named Weekly review. **Run automation › Weekly review** runs its saved actions once, in either mode and even when the rule is inactive. Operon applies your current confirmation preference to the distinct tasks its actions would change.
+Each saved rule adds two commands. For example, **Open automation › Weekly review** opens the rule editor. **Run automation › Weekly review** applies just that saved rule once, even in Auto mode or while inactive. Complete any missing action values, such as a destination folder, before running it.
+
+**Ask before applying changes** counts tasks with field changes. **Ask before moving files** counts distinct files ready to move. If either setting requires approval, Operon shows one confirmation for the whole run. See [[DOCS-156 Automations#Confirmation and file limits|Confirmation and file limits]].
 
 To copy a link to a command, open [[DOCS-157 URI Finder|URI Finder]] in **Settings → Operon → Core → General**.
 

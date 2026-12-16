@@ -2,12 +2,12 @@
 Notes: Route new and existing inline and file tasks to the right working and archive locations
 Icon: route
 Color: "#2563eb"
-Updated: 2026-11-25T15:54:08+03:00
+Updated: 2026-12-16T00:48:56+01:00
 ---
 
 # Task Router
 
-Task Router is the place where Operon decides where tasks belong. It brings inline capture, Daily and Weekly Note configuration, File Task folders, parent-aware placement, and File Task archiving into one settings page, so the same routing rules govern creation and later lifecycle changes.
+Task Router controls where new tasks are saved and how File Tasks move between working folders and archives. Its settings cover inline capture, Daily and Weekly Notes, parent placement, and destinations by pipeline.
 
 Routing changes location, not identity. An Operon task keeps its `operonId`, fields, relationships, and history when an eligible File Task moves between configured folders.
 
@@ -89,9 +89,20 @@ This toggle works independently of the creation dropdowns. File watching, index 
 
 **File Task Default Save Location** is the fallback folder for new File Tasks. Leave it empty to use the vault root.
 
-**Pipeline locations** can map each pipeline to its own folder. A matching pipeline folder takes priority over parent-aware placement and the default File Task folder. This keeps, for example, Project and Personal File Tasks in different working areas without changing how they are created.
+> [!note] Pipeline Locations will be retired soon
+> Existing rules still work. For new File Task moves, open **Settings → Operon → Tasks → Automations**, choose **Add Rule**, and select [[DOCS-156 Automations#Move file to|Move file to]] under **Actions**.
 
-When an eligible open File Task changes to a pipeline with a valid location rule, Operon moves it to that matching folder after about five seconds. The delay lets the task update and index settle before the file move. If its pipeline is missing, unknown, ambiguous, unconfigured, or mapped to an unsafe destination, Operon leaves the file in place rather than guessing or falling back to the default folder. An explicitly saved empty folder remains a valid rule for the vault root.
+**Pipeline Locations** can map each pipeline to its own folder. A matching pipeline folder takes priority over parent-aware placement and the default File Task folder. This keeps, for example, Project and Personal File Tasks in different working areas without changing how they are created.
+
+When an eligible open File Task changes to a pipeline with a valid location rule, Task Router normally moves it to that folder after about five seconds. The delay lets the task update and index settle before the file move. If the pipeline is missing, unknown, ambiguous, unconfigured, or mapped to an unsafe destination, Task Router leaves the file in place. The default creation folder does not apply here. To use the vault root in a pipeline location rule, save the folder field empty. In Automations, select **/ · Vault root** explicitly.
+
+## When an automation also moves the file
+
+If you’re replacing a pipeline rule, check **Scope** and **Triggers** in Automations. Click the count beside **Run** to review the files before activating the rule. [[DOCS-156 Automations#When files move automatically|Existing matches can move as soon as you save]].
+
+When an automation chooses a destination for the same change, it takes priority over both pipeline and archive routing. Task Router skips that change even if you cancel the move, the file is already in the chosen folder, or the destination is occupied.
+
+Task Router can act again when you switch pipelines, change the relevant routing destination, or finish, cancel, or reopen the task.
 
 ## What happens when routing settings change
 
@@ -125,25 +136,22 @@ The relationship is independent of the chosen folder. A task may keep its parent
 
 ## Archive finished/cancelled File Tasks
 
+> [!note] Archive pipeline locations will be retired soon
+> Existing pipeline archives still work. For new archive rules, use [[DOCS-156 Automations#Move file to|Move file to]] in **Automations**. See [[DOCS-156 Automations#Archive finished project files|Archive finished project files]] for an example.
+
 Finished and cancelled File Tasks can move out of working folders without being deleted.
 
 - A **pipeline archive location** is the first choice for a terminal task in that pipeline.
 - The **fallback archive folder** is used when no pipeline archive rule matches.
 - Leaving the fallback empty keeps unmatched terminal tasks in place.
 
-Terminal moves happen after about five seconds. Operon moves only eligible File Tasks, creates safe missing folders when possible, and refuses an occupied or unsafe destination. A matching pipeline archive always takes priority over the fallback.
+Task Router normally archives eligible files after about five seconds. It creates safe missing folders when possible and skips occupied or unsafe destinations. A [[DOCS-156 Automations#Rule priority and Task Router|move action in Automations]] takes priority for the same change.
 
 ## Example setup
 
-Suppose `Project` tasks work in `20 Projects/Tasks`, `Personal` tasks work in `40 Areas/Tasks`, and all unmatched tasks use `File Tasks`:
+An existing Task Router setup might send `Project` tasks to `20 Projects/Tasks` and `Personal` tasks to `40 Areas/Tasks`, with `File Tasks` as the default folder for new tasks in other pipelines.
 
-- Map `Project` to `20 Projects/Tasks`.
-- Map `Personal` to `40 Areas/Tasks`.
-- Set `File Tasks` as the default File Task folder.
-- Map their terminal tasks to matching archive folders.
-- Set one fallback archive for every other pipeline, or leave it empty to keep unmatched tasks where they are.
-
-The rule set remains readable: the matching pipeline wins, then the relevant fallback applies.
+When a task finishes, Task Router uses the matching pipeline archive if one exists. Otherwise, it uses the fallback archive. If that field is empty, the file stays in place. These rules apply when no automation has already chosen a destination for the same change.
 
 ## FAQ
 
@@ -153,7 +161,7 @@ The rule set remains readable: the matching pipeline wins, then the relevant fal
 
 **Does a pipeline folder remove the parent relationship?** No. It overrides physical placement, not the relationship.
 
-**Are converted notes always moved?** No. They move only when **Move converted notes to their pipeline location** is enabled.
+**Are converted notes always moved?** No. **Move converted notes to their pipeline location** controls Task Router’s handling of conversions. A separate automation can move a converted note once it qualifies as a File Task.
 
 **Are archived tasks deleted?** No. Their Markdown files move; their task identity and data stay intact.
 
@@ -177,3 +185,4 @@ Integrations can read the creation policy and preview one task using these setti
 - [[DOCS-037 Pipelines and statuses|Pipelines and statuses]]
 - [[DOCS-052 Completed task review|Completed task review]]
 - [[DOCS-137 Daily and Weekly Notes|Daily and Weekly Notes]]
+- [[DOCS-156 Automations#Move file to|Move file to]]

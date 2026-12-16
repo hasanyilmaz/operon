@@ -2,7 +2,7 @@
 Notes: Desktop previews, editable file views, navigation controls, and background dimming
 Icon: panels-top-left
 Color: "#0891b2"
-Updated: 2026-12-03T23:21:21+03:00
+Updated: 2026-12-16T00:47:56+01:00
 ---
 
 # Lightbox
@@ -78,9 +78,13 @@ On **Obsidian Desktop**, click or press Enter on an existing file or alias in Co
 
 In the Operon opening modes, Tables and enabled Bases open in the source Lightbox. Obsidian handles modifier shortcuts, unsupported results, and openings where Operon cannot determine the file’s task identity for the requested editor.
 
+During index recovery, choosing a Markdown note in either editor mode opens it in Obsidian’s normal file view. Select it again after recovery to use your configured opening mode.
+
 ## Open the active file's editor
 
 Run **Operon: Open current file’s Task / Property Editor** with a Markdown note active to start with its editor alone. A verified File Task opens [[DOCS-021 Task Editor|Task Editor]]. A regular note opens [[DOCS-154 Property Editor|Property Editor]]. This command has its own starting layout. On desktop you can then use **Show source**.
+
+During [[DOCS-054 Missing tasks#Recovery after a sync delay|index recovery]], the command leaves the current note open so you can keep editing it. Run the command again after recovery to open the matching editor.
 
 ## Supported content
 

@@ -2,7 +2,7 @@
 Notes: Export, preview, restore, and reset portable Operon settings
 Icon: archive-restore
 Color: "#0891b2"
-Updated: 2026-12-11T15:24:54+01:00
+Updated: 2026-12-16T00:43:10+01:00
 ---
 
 # Back up and restore settings
@@ -24,6 +24,8 @@ External Calendar sources and their URLs are included automatically. A private c
 ## What the backup contains
 
 The file contains portable Operon configuration. This includes general preferences, pipelines, priorities, user-facing key mapping overrides, custom keys, saved filters, Calendar and Kanban presets, applicable preset favorites, global Table and Gantt preferences, and External Calendar sources.
+
+The **Automations** group includes saved rules, their [[DOCS-156 Automations#Move file to|Move file to]] destinations, and both confirmation settings. Restoring these settings does not copy the files.
 
 Canvas pool preferences include panel width and visible rows, along with Property Value Pool shortcuts and favorites. Calendar presets retain their **Date range** choice of `Rolling days` or `Calendar week`.
 
@@ -76,7 +78,9 @@ Operon validates the file and previews the result before writing settings. A mal
 
 ## Keep or undo the restored settings
 
-After a successful restore, the restored settings are already active. Select **Keep restored settings** to finalize them, or **Undo restore** to return to the settings that were active immediately before the restore.
+After a successful restore, Operon uses the restored settings immediately. Restored automation rules start **Inactive**. Review the destination folders and matching tasks before activating an Auto rule. Files that already match can move when you activate it.
+
+Select **Keep restored settings** to finalize the restore, or **Undo restore** to return to the previous settings.
 
 Undo is conditional and available only during the current Obsidian session. It is not a crash-safe disk rollback. If you close the result with `×` before deciding, the pending recovery remains available through **Resume recovery** on the Backup & Restore page.
 

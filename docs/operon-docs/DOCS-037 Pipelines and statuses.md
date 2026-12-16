@@ -2,7 +2,7 @@
 Notes: Define the workflow stages a task moves through, and the status grid that configures each
 Icon: workflow
 Color: "#ca8a04"
-Updated: 2026-10-29T18:22:34+01:00
+Updated: 2026-12-16T00:46:06+01:00
 ---
 
 # Pipelines and statuses
@@ -91,6 +91,8 @@ A pipeline can carry an optional **description**: a short note on when this work
 ## Pipeline folders
 
 Task Router can map each pipeline to a working File Task folder and a separate terminal archive folder. A matching pipeline working folder overrides parent-aware placement and the general File Task folder; a matching pipeline archive overrides the fallback archive. These location rules do not change the task's pipeline or identity. See [[DOCS-136 Task Router|Task Router]].
+
+To give one status its own folder, use [[DOCS-156 Automations#Move file to|Move file to]] in an Auto rule. For example, under **Triggers**, match **Status** to `Project.Planned` and set the move destination to `Projects/Planned`. When a File Task in scope enters that status, the rule takes priority over Task Router for that change.
 
 ## FAQ
 

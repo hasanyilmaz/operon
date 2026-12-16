@@ -2,7 +2,7 @@
 Notes: Run a rule on demand or automatically update tasks that meet its conditions
 Icon: cog
 Color: "#475569"
-Updated: 2026-12-11T15:24:54+01:00
+Updated: 2026-12-16T00:44:29+01:00
 ---
 
 # Automations
@@ -42,13 +42,13 @@ Click any counter to open its list. The editor previews group tasks by **Last Mo
 
 Use **Manual** for routines you want to start yourself, such as preparing a review queue before a meeting. You can also use Run for a one-off change without saving a rule. The editor uses the conditions and actions on screen when you click Run, including edits you have not saved. For example, you can change the tag from `review` to `meeting`, run it once, then close the editor. The tasks keep `meeting` and the saved rule still says `review`.
 
-**Inactive** pauses automatic execution. You can explicitly run an inactive rule, including an **Auto · Inactive** rule, and it stays inactive afterward. This lets you use a paused rule for one batch without turning it back on. A one-off run still requires valid conditions and actions and follows your current **Ask before applying changes** preference.
+**Inactive** pauses automatic execution. You can run an inactive rule once, even in **Auto** mode, and it stays inactive. Complete the conditions and actions first. The same confirmation settings apply to manual and automatic runs.
 
 ## Save a rule for later or let it run automatically
 
-- **Manual** — Choose **Save Rule** to keep the rule for your next review. Saving a manual rule stores its definition. Use Run when you want to update the tasks.
-- **Auto · Inactive** — Save a rule in this state to keep it available on demand while automatic runs are paused.
-- **Auto · Active** — Saving a new rule in this state, activating it, or saving a change to its conditions or actions starts an evaluation against the current tasks. Editing only the rule name leaves the tasks alone.
+- Choose **Manual** and click **Save Rule** to keep a rule for later. Click **Run** when you want to apply it.
+- Save as **Auto · Inactive** to keep the rule available on demand while automatic runs are paused.
+- When you save a new **Auto · Active** rule, activate a rule, or save changes to an active Auto rule’s conditions or actions, Operon evaluates existing matches. Renaming or reordering a rule does not start a run.
 
 If you run the original draft and then save it as **Auto · Active**, Operon checks the tasks as they are now. All five matching tasks already carry `review`. There is nothing more to write or confirm.
 
@@ -64,15 +64,17 @@ Every saved rule adds two commands to Obsidian’s **Command palette**. Search f
 Each command has its own vault-specific URI. In **Settings → Operon → Core → General → URI Finder**, search for the rule name, select **Open automation** or **Run automation**, and click the copy icon. A link follows the saved rule’s ID, so renaming that rule keeps its links working. See [[DOCS-157 URI Finder|URI Finder]] for example addresses.
 
 > [!tip] Run your review from outside Obsidian
-> In URI Finder, copy **Run automation › Weekly review**. In Apple Shortcuts, paste it into an **Open URLs** action. Trigger the shortcut before your weekly meeting. Obsidian handles the link in the specified vault, and Operon runs the saved rule with your usual confirmation preference. If you prefer to inspect the task list first, use the **Open automation** link in the shortcut and click the Actions count in the editor.
+> In URI Finder, copy **Run automation › Weekly review**. In Apple Shortcuts, paste it into an **Open URLs** action. Trigger the shortcut before your weekly meeting. Obsidian handles the link in the specified vault, and Operon runs the saved rule with your current confirmation settings. If you prefer to inspect the task list first, use the **Open automation** link in the shortcut and click the Actions count in the editor.
 
 ## Automatic runs and confirmation
 
-A relevant edit to an in-scope task can trigger an **Auto · Active** rule. When it runs, Operon considers all current matches. For **Weekly review**, the **is today** condition also changes meaning at midnight. Operon checks the current local day when the day changes or Obsidian reopens. A relative date used only as an action value, such as **Scheduled → Tomorrow**, is calculated when the rule runs. It does not schedule a daily run by itself.
+A relevant edit to a task in scope can trigger an **Auto · Active** rule. For a rule with only field actions, Operon considers all current matches. A rule with **Move file to** acts on tasks that have just started matching.
+
+For **Weekly review**, the **is today** condition changes meaning at midnight. Operon checks the current local day when the day changes or Obsidian reopens. A relative date used only as an action value, such as **Scheduled → Tomorrow**, is calculated when the rule runs. It does not schedule a daily run by itself.
 
 In **Scope** or **Triggers**, **Scheduled → this week** follows your **Week start** setting. **Scheduled → week is → 12** matches tasks scheduled in W12 of any year. Entering W12 alone does not trigger an automatic run. See [[DOCS-073 Filter conditions and operators#Filter by week|Filter by week]] for examples of combining or excluding weeks.
 
-Under **Ask before applying changes**, choose **Always ask** (the default), a numeric limit, or **No limit**. The same preference applies to explicit and automatic runs. A numeric limit prompts only **above** the chosen number of distinct tasks. With a limit of **5**, the three changes in the example proceed without a prompt. Five changes also proceed. Six require confirmation.
+For field changes, set **Ask before applying changes** to **Always ask** (the default), a numeric limit, or **No limit**. A numeric limit prompts only when the number of distinct tasks exceeds it. With a limit of **5**, tagging five tasks proceeds without a prompt. Tagging six requires confirmation. File moves have a separate limit.
 
 In a confirmation, click the **total in the heading** to inspect all distinct tasks that will change, or the **count beside a rule** to inspect just its targets. A task affected by two rules can appear in both lists and still count once in the total. These previews are read-only. When more than four rules are listed, use the page controls to see the rest.
 
@@ -82,38 +84,87 @@ For an explicit run, **Cancel run** skips the changes and keeps the saved rule�
 
 ![MEDIA-DOCS-156-2 - Weekly review confirmation with task count and approval controls](https://raw.githubusercontent.com/hasanyilmaz/operon/main/docs/media/MEDIA-DOCS-156-2.png)
 
+## Move file to
+
+In **Actions**, click **Add Action** and choose **Move file to**. Each rule can include one move. All actions in that rule apply only to eligible [[DOCS-013 File tasks|File Tasks]]. If the conditions select only inline tasks, the editor warns you and no actions run.
+
+### Choose a destination
+
+Pick a folder or type a path such as `Archives/Projects`. Operon creates missing folders when the file moves. Select **/ · Vault root** for the top level. With a blank destination, you can only save an **Inactive** draft.
+
+> **MEDIA-DOCS-156-4:** An automation rule matching one File Task, with Move file to and the selected destination folder visible under Actions.
+
+![MEDIA-DOCS-156-4 - Automation rule with Move file to and the destination folder for one File Task](https://raw.githubusercontent.com/hasanyilmaz/operon/main/docs/media/MEDIA-DOCS-156-4.png)
+
+Inline tasks travel with the note. Operon skips protected Daily and Weekly Notes and files in excluded folders. An excluded folder can still be a destination. Moving a note there removes its tasks from Operon views.
+
+### When files move automatically
+
+Review the count beside **Run** before activating an Auto rule or saving changes to its conditions or actions. Existing matches can move as soon as you save.
+
+After that, all actions run once when a file starts matching. For example, editing a finished task won’t repeat a completion rule. If the file stays in scope, marking the task open and then done again triggers the rule. Restarting Obsidian leaves existing matches in place. Use **Run** to apply the selected rule to current matches.
+
+### Rule priority and Task Router
+
+If several Auto rules start matching the same file at once, the first of those rules with **Move file to** chooses the folder. Use **Move up** and **Move down** in **Automation Rules** to set that order. Other actions still follow the usual conflict checks.
+
+Operon skips lower move actions and [[DOCS-136 Task Router#When an automation also moves the file|Task Router]] for that change, even if you cancel the move or the destination is occupied.
+
+### Confirmation and file limits
+
+Set **Ask before moving files** to **Always ask** or a number from **1** to **10**. At the default of **5**, a move-only rule can move five files without asking. A batch of six needs approval for all six.
+
+Each file ready to move counts once. Skipped files don’t count. A file already in the destination can still receive a tag, which counts toward **Ask before applying changes**. Choosing **No limit** for field changes leaves the move limit in effect.
+
+If either setting requires approval, one dialog covers the whole run. Check **Files to move** and the folders before choosing **Apply changes**. Cancelling skips both moves and field changes. During an Auto run the list can update. A smaller batch still needs your approval unless no changes remain.
+
+### What can prevent a move?
+
+- **Running timer.** A timer on the File Task or an inline task inside it delays that file and its related actions. Other files can proceed. Operon rechecks the rule when the timer stops. Moving the file yourself or restarting Obsidian cancels the pending move.
+- **Name conflict.** Different filenames can share a folder. Operon skips a file if its destination is occupied. If two files would end up at the same path, it skips both.
+- **Write failure.** Operon combines a rename and a move in one step, then updates fields. If the move fails, it skips the related field changes. If a field update fails afterward, the file stays in its new folder. Check the reported fields before retrying.
+
 ## Rules you can use in your vault
 
-These recipes adapt common review handoffs, due-date defaults, and overdue triage to Operon. Pick folder names, statuses, people, and priorities from your own vault. The triggers below describe a task’s **current state**. When enabling an Auto rule, inspect the Actions count to see which existing tasks qualify too. [ClickUp’s automation examples](https://clickup.com/blog/automation-examples/)
+Pick folder names, statuses, people, and priorities from your own vault. The triggers below describe a task’s **current state**. When enabling an Auto rule, inspect the Actions count to see which existing tasks qualify too. [ClickUp’s automation examples](https://clickup.com/blog/automation-examples/)
 
 ### Hand off editorial work to a reviewer
 
-- **Scope** — Choose the folder tree containing your editorial work.
-- **Triggers** — Select the **Status** your pipeline uses for work awaiting review, for example **In Review**.
-- **Actions** — Add the reviewer to the task’s people field and add the tag `needs-review`.
-- **Mode** — Save as **Auto · Active**. An article in review now appears in a filter for that reviewer. Other people already on the task stay assigned.
+- In **Scope**, choose the folder tree containing your editorial work.
+- In **Triggers**, select the **Status** your pipeline uses for work awaiting review, for example **In Review**.
+- In **Actions**, add the reviewer to the task’s people field and add the tag `needs-review`.
+- Save as **Auto · Active**. An article in review now appears in a filter for that reviewer. Other people already on the task stay assigned.
 
 ### Give new requests a first deadline
 
-- **Scope** — Choose the folder tree where you capture incoming requests.
-- **Triggers** — Use **All** with **Created → is today** and **Due → has no value**.
-- **Actions** — Set **+ Due** and select **3 days from now** from the date suggestions.
-- **Mode** — Save as **Auto · Active**. A request created on Monday without a deadline gets Thursday as its due date. A request that already has a deadline keeps it. Once Operon fills in Due, that request no longer matches the empty-date condition.
+- In **Scope**, choose the folder tree where you capture incoming requests.
+- In **Triggers**, use **All** with **Created → is today** and **Due → has no value**.
+- In **Actions**, set **+ Due** and select **3 days from now** from the date suggestions.
+- Save as **Auto · Active**. A request created on Monday without a deadline gets Thursday as its due date. A request that already has a deadline keeps it. Once Operon fills in Due, that request no longer matches the empty-date condition.
 
 ### Bring overdue work into a triage meeting
 
-- **Scope** — Choose the project folder you review in the meeting.
-- **Triggers** — Use **All** with **Due → before today** and **Operon Task → is open**.
-- **Actions** — Set **+ Pinned → Yes** and add the tag `triage`.
-- **Mode** — Save as **Manual**. At the start of the meeting, use its Run command to bring overdue work into the Pinned Dock. Tasks due today and completed tasks stay out of this batch. Running it again skips tasks that already have both the pin and the tag.
+- In **Scope**, choose the project folder you review in the meeting.
+- In **Triggers**, use **All** with **Due → before today** and **Operon Task → is open**.
+- In **Actions**, set **+ Pinned → Yes** and add the tag `triage`.
+- Save as **Manual**. At the start of the meeting, use its Run command to bring overdue work into the Pinned Dock. Tasks due today and completed tasks stay out of this batch. Running it again skips tasks that already have both the pin and the tag.
 
 > **MEDIA-DOCS-156-3:** The overdue triage rule with both conditions visible (open and due before today) and two actions to pin the tasks and add the triage tag.
 
 ![MEDIA-DOCS-156-3 - Overdue project triage conditions and actions](https://raw.githubusercontent.com/hasanyilmaz/operon/main/docs/media/MEDIA-DOCS-156-3.png)
 
+### Archive finished project files
+
+1. In **Scope**, choose **Folders → is in folder tree → Projects**.
+2. In **Triggers**, choose **Operon Task → is done**.
+3. In **Actions**, choose **Move file to** and enter `Archives/Projects`. Add **+ Tags → archived** if you also want a tag.
+4. Click the count beside **Run** to review the files that would change. Save as **Auto · Active** when you are ready.
+
+When you finish `Projects/Proposal.md`, Operon moves it to `Archives/Projects/Proposal.md` and then applies the optional tag.
+
 ## Actions by field
 
-Click the **+** or **−** at the start of an action row to switch the operation. For a single value, **+** sets it and **−** clears a match. For a list, each row adds or removes one member. An already present addition or an absent removal produces no change for that row.
+Click the **+** or **−** at the start of a field action row to switch the operation. For a single value, **+** sets it and **−** clears a match. For a list, each row adds or removes one member. An already present addition or an absent removal produces no change for that row. **Move file to** has a folder picker and no **+** or **−** switch.
 
 | Field | + | − | Example |
 |---|---|---|---|
@@ -136,4 +187,6 @@ Click the **+** or **−** at the start of an action row to switch the operation
 - [[DOCS-063 Date and time picker|Date and time picker]]
 - [[DOCS-117 Reminder rules|Reminder rules]]
 - [[DOCS-064 Recurrence picker|Recurrence picker]]
+- [[DOCS-013 File tasks|File tasks]]
+- [[DOCS-136 Task Router|Task Router]]
 - [[DOCS-157 URI Finder|URI Finder]]
