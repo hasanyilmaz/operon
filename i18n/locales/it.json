@@ -2944,6 +2944,13 @@
 		"invalidReminder": "Promemoria non valido"
 	},
 	"taskEditor": {
+		"fieldConflict": "Modificato altrove. Scegli il valore da mantenere.",
+		"partialSave": "Altre modifiche salvate. Risolvi i conflitti qui sotto.",
+		"sessionDraft": "Le modifiche non salvate vengono conservate solo per questa sessione.",
+		"sourceValue": "Origine",
+		"draftValue": "Bozza",
+		"useSource": "Usa origine",
+		"useDraft": "Usa bozza",
 		"propertyEditorAdd": "Aggiungi proprietà",
 		"propertyEditorConflict": "La nota sorgente è cambiata durante la modifica. La bozza è stata conservata.",
 		"propertyEditorSaveFailed": "Impossibile salvare le proprietà. La bozza è stata conservata.",

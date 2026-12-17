@@ -2944,6 +2944,13 @@
 		"invalidReminder": "Lembrete inválido"
 	},
 	"taskEditor": {
+		"fieldConflict": "Alterado em outro lugar. Escolha o valor a manter.",
+		"partialSave": "Outras alterações salvas. Resolva os conflitos abaixo.",
+		"sessionDraft": "As alterações não salvas são mantidas somente nesta sessão.",
+		"sourceValue": "Origem",
+		"draftValue": "Rascunho",
+		"useSource": "Usar origem",
+		"useDraft": "Usar rascunho",
 		"propertyEditorAdd": "Adicionar propriedade",
 		"propertyEditorConflict": "A nota de origem foi alterada durante a edição. O rascunho foi mantido.",
 		"propertyEditorSaveFailed": "Não foi possível salvar as propriedades. O rascunho foi mantido.",

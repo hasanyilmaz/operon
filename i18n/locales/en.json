@@ -2944,6 +2944,13 @@
 		"invalidReminder": "Invalid reminder"
 	},
 	"taskEditor": {
+		"fieldConflict": "Changed elsewhere. Choose the value to keep.",
+		"partialSave": "Other edits saved. Resolve the conflicting values below.",
+		"sessionDraft": "Unsaved edits kept for this session only.",
+		"sourceValue": "Source",
+		"draftValue": "Draft",
+		"useSource": "Use source",
+		"useDraft": "Use draft",
 		"propertyEditorAdd": "Add Property",
 		"propertyEditorConflict": "The source note changed while you were editing. Your draft was kept.",
 		"propertyEditorSaveFailed": "The properties could not be saved. Your draft was kept.",

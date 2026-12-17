@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3967,
-  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
+  "keyCount": 3974,
+  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -3608,6 +3608,7 @@
       "dockSelectTask": "Sélectionner ou créer une tâche",
       "dockSelectTaskOnly": "Sélectionner une nouvelle tâche",
       "dockTaskCreatorTitle": "Créateur de tâches",
+      "draftValue": "Brouillon",
       "dueDate": "Date d'échéance",
       "dueDatePlaceholder": "Date d'échéance",
       "editNote": "Modifier la note",
@@ -3635,6 +3636,7 @@
       "estimateReallocationTooltip": "Soustraire ce delta d'estimation de la chaîne parente pour conserver la même estimation totale.",
       "estimateReallocationUnavailable": "L'estimation du parent a changé pendant que ce dialogue était ouvert. Réessayez.",
       "estimateReallocationUncoveredDeltaLabel": "Delta non couvert",
+      "fieldConflict": "Modifié ailleurs. Choisissez la valeur à conserver.",
       "fieldMenuAddField": "Ajouter un champ",
       "fieldMenuEmpty": "Aucun champ masqué",
       "fieldMenuTitle": "Champs",
@@ -3711,6 +3713,7 @@
       "parentTaskClearFirst": "Effacez la tâche parente actuelle avant d'en choisir une autre.",
       "parentTaskHighlight": "Tâche parente",
       "parentTaskPlaceholder": "Rechercher par operonId ou texte de tâche",
+      "partialSave": "Autres modifications enregistrées. Résolvez les conflits ci-dessous.",
       "pathLabel": "Chemin :",
       "pickFileTaskTemplate": "Choisir un modèle",
       "pickFileTaskTemplateShort": "Modèle",
@@ -3897,6 +3900,7 @@
       "searchSubtasks": "Rechercher des sous-tâches",
       "searchTags": "#étiquette",
       "sessionAddFiveMinutes": "+ 5 min",
+      "sessionDraft": "Les modifications non enregistrées sont conservées uniquement pour cette session.",
       "sessionEnd": "Fin",
       "sessionOriginalDuration": "Durée : {{duration}}",
       "sessionOriginalRange": "Original : {{range}}",
@@ -3907,6 +3911,7 @@
       "showMoreSubtasksMany": "Afficher {{count}} sous-tâches de plus",
       "showMoreSubtasksOne": "Afficher {{count}} sous-tâche de plus",
       "showPropertyEditor": "Afficher l’éditeur de propriétés",
+      "sourceValue": "Source",
       "startDatePlaceholder": "Date de début",
       "startTracker": "Démarrer le suivi",
       "started": "Commencée",
@@ -3959,6 +3964,8 @@
       "unassignedTrackerReadOnly": "Minuteur actif non assigné. Assignez-le avant de le modifier.",
       "untitledTask": "(sans titre)",
       "untitledTaskFile": "Tâche sans titre",
+      "useDraft": "Utiliser le brouillon",
+      "useSource": "Utiliser la source",
       "webLinkRequired": "Utilisez un lien http ou https.",
       "workflow": "Workflow"
     },
@@ -4012,5 +4019,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "13bb056d3a4adbe5cf62480228cf2b0fce375116e0b53b875d2070723a73c981"
+  "sourceVersion": "70b905c12ef5136363e436ba8ddb51325bbd2fb400693c3c21cdb0780fdd5940"
 }

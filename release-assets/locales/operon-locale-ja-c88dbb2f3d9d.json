@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3967,
-  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
+  "keyCount": 3974,
+  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -3608,6 +3608,7 @@
       "dockSelectTask": "タスクを選択または新規作成",
       "dockSelectTaskOnly": "新しいタスクを選択",
       "dockTaskCreatorTitle": "タスク作成",
+      "draftValue": "下書き",
       "dueDate": "期限日",
       "dueDatePlaceholder": "期限日",
       "editNote": "ノートを編集",
@@ -3635,6 +3636,7 @@
       "estimateReallocationTooltip": "同じ合計見積もりを保つため、この見積もりの差分を親チェーンから差し引きます。",
       "estimateReallocationUnavailable": "このダイアログを開いている間に親の見積もりが変更されました。もう一度お試しください。",
       "estimateReallocationUncoveredDeltaLabel": "未カバーの差分",
+      "fieldConflict": "別の場所で変更されました。残す値を選択してください。",
       "fieldMenuAddField": "フィールドを追加",
       "fieldMenuEmpty": "非表示のフィールドはありません",
       "fieldMenuTitle": "フィールド",
@@ -3711,6 +3713,7 @@
       "parentTaskClearFirst": "別の親タスクを選択する前に、現在の親タスクをクリアしてください。",
       "parentTaskHighlight": "親タスク",
       "parentTaskPlaceholder": "operonId またはタスクテキストで検索",
+      "partialSave": "他の変更は保存されました。競合する値を選択してください。",
       "pathLabel": "パス:",
       "pickFileTaskTemplate": "テンプレートを選択",
       "pickFileTaskTemplateShort": "テンプレート",
@@ -3897,6 +3900,7 @@
       "searchSubtasks": "サブタスクを検索",
       "searchTags": "#タグ",
       "sessionAddFiveMinutes": "+ 5分",
+      "sessionDraft": "未保存の変更はこのセッション中のみ保持されます。",
       "sessionEnd": "終了",
       "sessionOriginalDuration": "時間: {{duration}}",
       "sessionOriginalRange": "元: {{range}}",
@@ -3907,6 +3911,7 @@
       "showMoreSubtasksMany": "さらに {{count}} 件のサブタスクを表示",
       "showMoreSubtasksOne": "さらに {{count}} 件のサブタスクを表示",
       "showPropertyEditor": "プロパティエディターを表示",
+      "sourceValue": "元の値",
       "startDatePlaceholder": "開始日",
       "startTracker": "トラッカーを開始",
       "started": "開始",
@@ -3959,6 +3964,8 @@
       "unassignedTrackerReadOnly": "未割り当てのタイマーが実行中です。編集する前に割り当ててください。",
       "untitledTask": "（無題）",
       "untitledTaskFile": "無題のタスク",
+      "useDraft": "下書きを使う",
+      "useSource": "元の値を使う",
       "webLinkRequired": "http または https のリンクを使用してください。",
       "workflow": "ワークフロー"
     },
@@ -4012,5 +4019,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "9f8e30f427ed0a6eb089b18eea2289c82d6c65f5bafbadee8463d94ff52491ec"
+  "sourceVersion": "e22c35e4c3ccb6c47932820f9ae70383bbf37d9a189cdf6aa7ed3697c7f3d210"
 }

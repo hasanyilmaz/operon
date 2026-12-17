@@ -2944,6 +2944,13 @@
 		"invalidReminder": "잘못된 알림"
 	},
 	"taskEditor": {
+		"fieldConflict": "다른 곳에서 변경되었습니다. 유지할 값을 선택하세요.",
+		"partialSave": "다른 변경 사항이 저장되었습니다. 아래 충돌을 해결하세요.",
+		"sessionDraft": "저장하지 않은 변경 사항은 이 세션 동안만 유지됩니다.",
+		"sourceValue": "원본",
+		"draftValue": "초안",
+		"useSource": "원본 사용",
+		"useDraft": "초안 사용",
 		"propertyEditorAdd": "속성 추가",
 		"propertyEditorConflict": "편집 중에 원본 노트가 변경되었습니다. 초안은 유지되었습니다.",
 		"propertyEditorSaveFailed": "속성을 저장할 수 없습니다. 초안은 유지되었습니다.",

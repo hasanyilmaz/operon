@@ -2944,6 +2944,13 @@
 		"invalidReminder": "無効なリマインダー"
 	},
 	"taskEditor": {
+		"fieldConflict": "別の場所で変更されました。残す値を選択してください。",
+		"partialSave": "他の変更は保存されました。競合する値を選択してください。",
+		"sessionDraft": "未保存の変更はこのセッション中のみ保持されます。",
+		"sourceValue": "元の値",
+		"draftValue": "下書き",
+		"useSource": "元の値を使う",
+		"useDraft": "下書きを使う",
 		"propertyEditorAdd": "プロパティを追加",
 		"propertyEditorConflict": "編集中に元のノートが変更されました。下書きは保持されています。",
 		"propertyEditorSaveFailed": "プロパティを保存できませんでした。下書きは保持されています。",

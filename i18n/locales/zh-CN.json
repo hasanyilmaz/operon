@@ -2944,6 +2944,13 @@
 		"invalidReminder": "无效提醒"
 	},
 	"taskEditor": {
+		"fieldConflict": "已在其他位置更改。请选择要保留的值。",
+		"partialSave": "其他更改已保存。请解决下方的冲突。",
+		"sessionDraft": "未保存的更改仅在本次会话中保留。",
+		"sourceValue": "来源",
+		"draftValue": "草稿",
+		"useSource": "使用来源值",
+		"useDraft": "使用草稿",
 		"propertyEditorAdd": "添加属性",
 		"propertyEditorConflict": "编辑期间源笔记已更改。草稿已保留。",
 		"propertyEditorSaveFailed": "无法保存属性。草稿已保留。",

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3967,
-  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
+  "keyCount": 3974,
+  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -3608,6 +3608,7 @@
       "dockSelectTask": "Seleziona o crea una nuova attività",
       "dockSelectTaskOnly": "Seleziona una nuova attività",
       "dockTaskCreatorTitle": "Creatore di attività",
+      "draftValue": "Bozza",
       "dueDate": "Data di scadenza",
       "dueDatePlaceholder": "Data di scadenza",
       "editNote": "Modifica nota",
@@ -3635,6 +3636,7 @@
       "estimateReallocationTooltip": "Sottrai questo delta di stima dalla catena delle attività principali per mantenere la stessa stima totale.",
       "estimateReallocationUnavailable": "La stima dell'attività principale è cambiata mentre questa finestra era aperta. Riprova.",
       "estimateReallocationUncoveredDeltaLabel": "Delta non coperto",
+      "fieldConflict": "Modificato altrove. Scegli il valore da mantenere.",
       "fieldMenuAddField": "Aggiungi campo",
       "fieldMenuEmpty": "Nessun campo nascosto",
       "fieldMenuTitle": "Campi",
@@ -3711,6 +3713,7 @@
       "parentTaskClearFirst": "Cancella l'attività principale attuale prima di sceglierne un'altra.",
       "parentTaskHighlight": "Attività principale",
       "parentTaskPlaceholder": "Cerca per operonId o testo dell'attività",
+      "partialSave": "Altre modifiche salvate. Risolvi i conflitti qui sotto.",
       "pathLabel": "Percorso:",
       "pickFileTaskTemplate": "Scegli un modello",
       "pickFileTaskTemplateShort": "Modello",
@@ -3897,6 +3900,7 @@
       "searchSubtasks": "Cerca sotto-attività",
       "searchTags": "#etichetta",
       "sessionAddFiveMinutes": "+ 5 min",
+      "sessionDraft": "Le modifiche non salvate vengono conservate solo per questa sessione.",
       "sessionEnd": "Fine",
       "sessionOriginalDuration": "Durata: {{duration}}",
       "sessionOriginalRange": "Originale: {{range}}",
@@ -3907,6 +3911,7 @@
       "showMoreSubtasksMany": "Mostra altre {{count}} sotto-attività",
       "showMoreSubtasksOne": "Mostra {{count}} altra sotto-attività",
       "showPropertyEditor": "Mostra l’editor delle proprietà",
+      "sourceValue": "Origine",
       "startDatePlaceholder": "Data di inizio",
       "startTracker": "Avvia monitoraggio",
       "started": "Iniziata",
@@ -3959,6 +3964,8 @@
       "unassignedTrackerReadOnly": "Timer attivo non assegnato. Assegnalo prima di modificarlo.",
       "untitledTask": "(senza titolo)",
       "untitledTaskFile": "Attività senza titolo",
+      "useDraft": "Usa bozza",
+      "useSource": "Usa origine",
       "webLinkRequired": "Usa un collegamento http o https.",
       "workflow": "Flusso di lavoro"
     },
@@ -4012,5 +4019,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "54708b89c49793dca1a87ba5afb5dc4d5f4762c5cb98f03c3a5f161fb650eb66"
+  "sourceVersion": "e0903769f482b45299ed7e260aa0eb6eaa3ed25398c67b0a9407d39f34f4258e"
 }

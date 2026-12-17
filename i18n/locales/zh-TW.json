@@ -2944,6 +2944,13 @@
 		"invalidReminder": "無效提醒"
 	},
 	"taskEditor": {
+		"fieldConflict": "已在其他位置變更。請選擇要保留的值。",
+		"partialSave": "其他變更已儲存。請解決下方的衝突。",
+		"sessionDraft": "尚未儲存的變更僅在本次工作階段保留。",
+		"sourceValue": "來源",
+		"draftValue": "草稿",
+		"useSource": "使用來源值",
+		"useDraft": "使用草稿",
 		"propertyEditorAdd": "新增屬性",
 		"propertyEditorConflict": "編輯期間來源筆記已變更。草稿已保留。",
 		"propertyEditorSaveFailed": "無法儲存屬性。草稿已保留。",

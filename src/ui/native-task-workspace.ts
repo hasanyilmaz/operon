@@ -395,7 +395,7 @@ export class NativeTaskWorkspace {
   const outcome = await editor.prepareCloseSave();
   if (this.disposed || editor !== this.editor) return false;
   this.focusInvalidDescription = !outcome.ok && outcome.reason === 'description-required';
-  if (outcome.ok && outcome.clean && !editor.isEdited) return true;
+  if (editor.canRetainDraft || outcome.ok && outcome.clean && !editor.isEdited) return true;
   if (!allowDiscard || !outcome.ok && outcome.reason === 'edit-raced') return false;
   const focus = this.shell.ownerDocument.activeElement;
   const discard = await this.provider.confirmDiscard();

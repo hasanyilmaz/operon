@@ -2944,6 +2944,13 @@
 		"invalidReminder": "Geçersiz hatırlatıcı"
 	},
 	"taskEditor": {
+		"fieldConflict": "Başka bir yerde değiştirildi. Korunacak değeri seçin.",
+		"partialSave": "Diğer değişiklikler kaydedildi. Çakışan değerleri seçin.",
+		"sessionDraft": "Kaydedilmemiş değişiklikler yalnızca bu oturumda saklanır.",
+		"sourceValue": "Kaynak",
+		"draftValue": "Taslak",
+		"useSource": "Kaynağı kullan",
+		"useDraft": "Taslağı kullan",
 		"propertyEditorAdd": "Özellik ekle",
 		"propertyEditorConflict": "Siz düzenlerken kaynak not değişti. Taslağınız korundu.",
 		"propertyEditorSaveFailed": "Özellikler kaydedilemedi. Taslağınız korundu.",

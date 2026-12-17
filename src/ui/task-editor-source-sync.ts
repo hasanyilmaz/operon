@@ -1,4 +1,10 @@
-import type { EditorMappedProperty } from '../core/file-task-property-draft';
+import type { TFile } from 'obsidian';
+import type { KeyMapping } from '../types/settings';
+import type { InlinePropertyDefinitions } from '../core/inline-property-definitions';
+import { readParsedInlinePropertyProjection, type InlinePropertySnapshot } from '../core/inline-property-source';
+import { rawYamlPropertyExpectationsEqual, readRawYamlPropertyExpectation, type RawYamlPropertyExpectation } from '../core/raw-yaml-property';
+import type { TaskEditorSaveRequest } from './task-editor-content';
+import { readFileTaskPropertyDocument, type EditorMappedProperty } from '../core/file-task-property-draft';
 import type { OperonField, ParsedTask } from '../types/fields';
 
 export interface TaskEditorSourceState {
@@ -11,6 +17,7 @@ export interface TaskEditorSourceState {
 }
 
 export interface TaskEditorSourceSnapshot {
+	file?: TFile;
 	state: TaskEditorSourceState;
 	/** The displayed state includes native edits that have not reached disk yet. */
 	unsaved?: boolean;
@@ -24,6 +31,10 @@ export interface TaskEditorSourceIntent {
 	operonId: string;
 	baseline: TaskEditorSourceState;
 	changedKeys: readonly string[];
+	file?: TFile;
+	scheduledWorkflow?: boolean;
+	modeChanged?: boolean;
+	awaiting?: readonly EditorConflict[];
 }
 
 const ignoredFields = new Set(['operonId', 'pinned', 'datetimeModified', 'trackers', 'duration', 'activeTracker', 'totalEstimate', 'totalDuration']);
@@ -41,14 +52,14 @@ export function taskEditorChangedKeys(before: TaskEditorSourceState, after: Task
 	return keys;
 }
 
-/** Latest source supplies untouched fields; explicit local edits win per field. */
+/** Overlay selected fields only. The save boundary selects safe edits first. */
 export function mergeTaskEditorSource(
 	latest: TaskEditorSourceState, draft: TaskEditorSourceState, changedKeys: readonly string[],
 ): TaskEditorSourceState {
 	const changed = new Set(changedKeys);
 	const fields = { ...latest.fieldValues };
 	for (const key of changed) {
-		if (key.startsWith('_') || ignoredFields.has(key)) continue;
+		if (['_description', '_tags', '_checkbox'].includes(key) || ignoredFields.has(key)) continue;
 		if (Object.prototype.hasOwnProperty.call(draft.fieldValues, key)) fields[key] = draft.fieldValues[key];
 		else delete fields[key];
 	}
@@ -62,3 +73,126 @@ export function mergeTaskEditorSource(
 	};
 }
 export const TASK_EDITOR_AUTOSAVE_DELAY_MS = 2_000;
+
+export interface EditorConflict {
+	/** Values in this operation must be accepted or dropped together. */
+	keys: string[];
+	property?: { name: string; expected?: RawYamlPropertyExpectation; inline?: InlinePropertySnapshot };
+}
+
+export function editorFieldValue(state: TaskEditorSourceState, key: string): string {
+	if (key === '_description') return state.description.trim();
+	if (key === '_checkbox') return state.checkbox;
+	if (key === '_tags') return JSON.stringify(state.tags);
+	return state.fieldValues[key] ?? '';
+}
+
+function coupledEdits(keys: readonly string[], intent: TaskEditorSourceIntent) {
+	const pending = new Set(keys);
+	const groups: string[][] = [];
+	const schedule = ['dateScheduled', 'datetimeStart', 'datetimeEnd'];
+	if (keys.includes('datetimeEnd') || keys.includes('datetimeStart')) schedule.push('estimate');
+	const workflow = ['status', '_checkbox', 'dateCompleted', 'dateCancelled'];
+	const repeat = ['repeat', 'datetimeRepeatEnd', 'repeatOccurrenceDate', 'repeatSeriesId'];
+	if (intent.scheduledWorkflow) schedule.push(...workflow);
+	if (keys.some(key => repeat.includes(key))) {
+		if (keys.includes('repeatOccurrenceDate') || keys.includes('datetimeRepeatEnd')) schedule.push(...repeat, 'dateDue');
+		if (keys.includes('_checkbox')) workflow.push(...repeat);
+	}
+	for (const key of keys) {
+		if (!pending.delete(key)) continue;
+		const group = [key];
+		for (const member of group) {
+			for (const family of [schedule, workflow, repeat, ...(intent.awaiting ?? []).map(item => item.keys)]) {
+				if (family.includes(member)) for (const other of family) if (pending.delete(other)) group.push(other);
+			}
+		}
+		groups.push(group);
+	}
+	return groups;
+}
+
+/** Classify against the verified note inside the file queue, including explicit property removals. */
+export function planTaskEditorSave(
+	request: TaskEditorSaveRequest, intent: TaskEditorSourceIntent, current: TaskEditorSourceSnapshot & { parsed: ParsedTask; sourceText: string },
+	draft: TaskEditorSourceState, mappings: KeyMapping[], definitions?: InlinePropertyDefinitions,
+) {
+	const pending: EditorConflict[] = [];
+	const changed = new Set(intent.changedKeys.map(key => key === 'tags' ? '_tags' : key));
+	const awaiting = new Set(intent.awaiting?.flatMap(group => group.keys));
+	const awaitingProperty = (name: string) => intent.awaiting?.some(group => group.property?.name === name);
+	const matchedInline: InlinePropertySnapshot[] = [];
+	const conflicts = new Set<string>();
+	const latest = current.state;
+	const baseline = intent.baseline;
+	for (const key of changed) {
+		const remote = editorFieldValue(latest, key);
+		if (current.format === 'inline' && current.parsed.fields.filter(field => field.key === key).length > 1) {
+			conflicts.add(key);
+			continue;
+		}
+		if (remote === editorFieldValue(draft, key)
+			|| key === 'repeatSeriesId' && !baseline.fieldValues.repeatSeriesId && remote && latest.fieldValues.repeat) {
+			changed.delete(key);
+		} else {
+			const mapped = key === '_tags' ? 'tags' : key;
+			const before = baseline.mappedProperties?.[mapped], now = latest.mappedProperties?.[mapped];
+			if (awaiting.has(key) || remote !== editorFieldValue(baseline, key)
+				|| before && (!now || before.name !== now.name || before.type !== now.type
+					|| !rawYamlPropertyExpectationsEqual(before.expected, now.expected))) conflicts.add(key);
+		}
+	}
+
+	const frontmatter = request.fileProperties?.length ? readFileTaskPropertyDocument(current.sourceText)?.frontmatter : undefined;
+	const fileProperties = request.fileProperties?.filter(change => {
+		const name = change.propertyName;
+		const expected = frontmatter && readRawYamlPropertyExpectation(frontmatter, name);
+		const key = change.mappedKey === 'tags' ? '_tags' : change.mappedKey;
+		if (key && !change.remove && !changed.has(key)) return false;
+		if (expected && (change.remove ? !expected.present : rawYamlPropertyExpectationsEqual(expected, { present: true, value: change.value }))) {
+			if (key) changed.delete(key);
+			return false;
+		}
+		if (key) changed.add(key);
+		if (!awaitingProperty(name) && expected && rawYamlPropertyExpectationsEqual(expected, change.expected)) return true;
+		if (key) conflicts.add(key);
+		else pending.push({ keys: [], property: { name, expected: expected ?? undefined } });
+		return false;
+	});
+	const inlineProperties = request.inlineProperties?.filter(change => {
+		const name = change.sourceName;
+		const key = change.mappedKey;
+		const [inline] = readParsedInlinePropertyProjection(current.parsed, { [name]: change.type }, mappings, definitions).properties;
+		if (change.mutation.kind === 'remove' ? !inline.present : inline.state === 'valid'
+			&& rawYamlPropertyExpectationsEqual({ present: true, value: inline.value }, { present: true, value: change.mutation.value })) {
+			matchedInline.push(inline);
+			if (key) changed.delete(key);
+			return false;
+		}
+		if (key) changed.add(key);
+		if (!awaitingProperty(name) && inline.present === change.expected.present && inline.rawValue === change.expected.rawValue) return true;
+		if (key) conflicts.add(key);
+		else pending.push({ keys: [], property: { name, inline, expected: inline.state === 'valid' || inline.state === 'missing'
+			? { present: inline.present, value: inline.value } : undefined } });
+		return false;
+	});
+
+	for (const keys of coupledEdits([...changed], intent)) {
+		if (!keys.some(key => conflicts.has(key))) continue;
+		pending.push({ keys });
+		for (const key of keys) changed.delete(key);
+	}
+	const allowed = (key?: string) => !key || changed.has(key === 'tags' ? '_tags' : key);
+	const changedKeys = [...changed];
+	return {
+		pending, changedKeys, matchedInline,
+		request: {
+			...request, sourceSync: { ...intent, changedKeys, awaiting: pending },
+			fileProperties: fileProperties?.filter(item => allowed(item.mappedKey)),
+			inlineProperties: inlineProperties?.filter(item => allowed(item.mappedKey)),
+			parentTaskIntent: changed.has('parentTask') ? request.parentTaskIntent : 'unchanged',
+			dateScheduledIntent: changed.has('dateScheduled') ? request.dateScheduledIntent : 'unchanged',
+			fileTaskDisplayTitleChange: changed.has('fileTaskDisplayTitle') ? request.fileTaskDisplayTitleChange : undefined,
+		} satisfies TaskEditorSaveRequest,
+	};
+}

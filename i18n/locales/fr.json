@@ -2944,6 +2944,13 @@
 		"invalidReminder": "Rappel non valide"
 	},
 	"taskEditor": {
+		"fieldConflict": "Modifié ailleurs. Choisissez la valeur à conserver.",
+		"partialSave": "Autres modifications enregistrées. Résolvez les conflits ci-dessous.",
+		"sessionDraft": "Les modifications non enregistrées sont conservées uniquement pour cette session.",
+		"sourceValue": "Source",
+		"draftValue": "Brouillon",
+		"useSource": "Utiliser la source",
+		"useDraft": "Utiliser le brouillon",
 		"propertyEditorAdd": "Ajouter une propriété",
 		"propertyEditorConflict": "La note source a changé pendant la modification. Votre brouillon a été conservé.",
 		"propertyEditorSaveFailed": "Impossible d’enregistrer les propriétés. Votre brouillon a été conservé.",

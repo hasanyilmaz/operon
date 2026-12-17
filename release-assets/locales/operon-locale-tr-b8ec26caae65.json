@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3967,
-  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
+  "keyCount": 3974,
+  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -3608,6 +3608,7 @@
       "dockSelectTask": "Bir görev seç veya yeni görev oluştur",
       "dockSelectTaskOnly": "Yeni bir görev seç",
       "dockTaskCreatorTitle": "Görev Oluşturucu",
+      "draftValue": "Taslak",
       "dueDate": "Bitiş tarihi",
       "dueDatePlaceholder": "Bitiş Tarihi",
       "editNote": "Notu düzenle",
@@ -3635,6 +3636,7 @@
       "estimateReallocationTooltip": "Toplam tahmini aynı tutmak için bu tahmin farkını üst görev zincirinden düş.",
       "estimateReallocationUnavailable": "Bu diyalog açıkken üst görev tahmini değişti. Tekrar dene.",
       "estimateReallocationUncoveredDeltaLabel": "Karşılanmayan fark",
+      "fieldConflict": "Başka bir yerde değiştirildi. Korunacak değeri seçin.",
       "fieldMenuAddField": "Alan ekle",
       "fieldMenuEmpty": "Gizli alan yok",
       "fieldMenuTitle": "Alanlar",
@@ -3711,6 +3713,7 @@
       "parentTaskClearFirst": "Başka bir üst görev seçmeden önce mevcut üst görevi kaldır.",
       "parentTaskHighlight": "Üst Görev",
       "parentTaskPlaceholder": "operonId veya görev metni ile ara",
+      "partialSave": "Diğer değişiklikler kaydedildi. Çakışan değerleri seçin.",
       "pathLabel": "Yol:",
       "pickFileTaskTemplate": "Şablon seç",
       "pickFileTaskTemplateShort": "Şablon",
@@ -3897,6 +3900,7 @@
       "searchSubtasks": "Alt görev ara",
       "searchTags": "#tag",
       "sessionAddFiveMinutes": "+ 5dk",
+      "sessionDraft": "Kaydedilmemiş değişiklikler yalnızca bu oturumda saklanır.",
       "sessionEnd": "Bitiş",
       "sessionOriginalDuration": "Süre: {{duration}}",
       "sessionOriginalRange": "Orijinal: {{range}}",
@@ -3907,6 +3911,7 @@
       "showMoreSubtasksMany": "{{count}} alt görev daha göster",
       "showMoreSubtasksOne": "{{count}} alt görev daha göster",
       "showPropertyEditor": "Özellik düzenleyiciyi göster",
+      "sourceValue": "Kaynak",
       "startDatePlaceholder": "Başlangıç Tarihi",
       "startTracker": "Zaman takibini başlat",
       "started": "Başlangıç",
@@ -3959,6 +3964,8 @@
       "unassignedTrackerReadOnly": "Atanmamış aktif zamanlayıcı. Düzenlemek için önce bir göreve ata.",
       "untitledTask": "(adsız)",
       "untitledTaskFile": "Başlıksız Görev",
+      "useDraft": "Taslağı kullan",
+      "useSource": "Kaynağı kullan",
       "webLinkRequired": "http veya https linki kullan.",
       "workflow": "İş Akışı"
     },
@@ -4012,5 +4019,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "a08b813c916928f9f121f554dd92b2c28bf9e950932d27aa1c36da9aef318151"
+  "sourceVersion": "119c5dd1fa6fb193b8e25470e909af89d81ffc33eaec9729a2905315a06917e7"
 }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3967,
-  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
+  "keyCount": 3974,
+  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -3608,6 +3608,7 @@
       "dockSelectTask": "選擇或建立新任務",
       "dockSelectTaskOnly": "選擇新任務",
       "dockTaskCreatorTitle": "任務建立器",
+      "draftValue": "草稿",
       "dueDate": "截止日期",
       "dueDatePlaceholder": "截止日期",
       "editNote": "編輯筆記",
@@ -3635,6 +3636,7 @@
       "estimateReallocationTooltip": "從父任務鏈中扣除此預估增量，以保持總預估不變。",
       "estimateReallocationUnavailable": "此對話方塊開啟期間父任務預估發生了變化。請重試。",
       "estimateReallocationUncoveredDeltaLabel": "未覆蓋的增量",
+      "fieldConflict": "已在其他位置變更。請選擇要保留的值。",
       "fieldMenuAddField": "新增欄位",
       "fieldMenuEmpty": "沒有隱藏的欄位",
       "fieldMenuTitle": "欄位",
@@ -3711,6 +3713,7 @@
       "parentTaskClearFirst": "選擇另一個父任務前，請先清除當前父任務。",
       "parentTaskHighlight": "父任務",
       "parentTaskPlaceholder": "按 operonId 或任務文字搜尋",
+      "partialSave": "其他變更已儲存。請解決下方的衝突。",
       "pathLabel": "路徑：",
       "pickFileTaskTemplate": "選擇模板",
       "pickFileTaskTemplateShort": "模板",
@@ -3897,6 +3900,7 @@
       "searchSubtasks": "搜尋子任務",
       "searchTags": "#標籤",
       "sessionAddFiveMinutes": "+ 5分鐘",
+      "sessionDraft": "尚未儲存的變更僅在本次工作階段保留。",
       "sessionEnd": "結束",
       "sessionOriginalDuration": "時長：{{duration}}",
       "sessionOriginalRange": "原始：{{range}}",
@@ -3907,6 +3911,7 @@
       "showMoreSubtasksMany": "顯示另外 {{count}} 個子任務",
       "showMoreSubtasksOne": "顯示另外 {{count}} 個子任務",
       "showPropertyEditor": "顯示屬性編輯器",
+      "sourceValue": "來源",
       "startDatePlaceholder": "開始日期",
       "startTracker": "啟動追蹤器",
       "started": "已開始",
@@ -3959,6 +3964,8 @@
       "unassignedTrackerReadOnly": "未指派的計時器正在執行。請先指派任務再編輯。",
       "untitledTask": "（無標題）",
       "untitledTaskFile": "無標題任務",
+      "useDraft": "使用草稿",
+      "useSource": "使用來源值",
       "webLinkRequired": "請使用 http 或 https 連結。",
       "workflow": "工作流"
     },
@@ -4012,5 +4019,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "3dad5a2e3eef298fb60be2b9c653d79174add12cb76470cb1cf51761c2cd9298"
+  "sourceVersion": "0b19136f9cb19d23600a98a89d8a90673efb2a1a83bbb4a94119d4f30f1d3e0e"
 }

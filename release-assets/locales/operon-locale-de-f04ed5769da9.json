@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3967,
-  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
+  "keyCount": 3974,
+  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -3608,6 +3608,7 @@
       "dockSelectTask": "Aufgabe auswählen oder neu erstellen",
       "dockSelectTaskOnly": "Neue Aufgabe auswählen",
       "dockTaskCreatorTitle": "Aufgabenersteller",
+      "draftValue": "Entwurf",
       "dueDate": "Fälligkeitsdatum",
       "dueDatePlaceholder": "Fälligkeitsdatum",
       "editNote": "Notiz bearbeiten",
@@ -3635,6 +3636,7 @@
       "estimateReallocationTooltip": "Diese Schätzungsdifferenz von der übergeordneten Aufgabenkette abziehen, um die Gesamtschätzung beizubehalten.",
       "estimateReallocationUnavailable": "Die Schätzung der übergeordneten Aufgabe hat sich geändert, während dieser Dialog geöffnet war. Versuche es erneut.",
       "estimateReallocationUncoveredDeltaLabel": "Nicht gedeckte Differenz",
+      "fieldConflict": "Andernorts geändert. Wählen Sie den gewünschten Wert.",
       "fieldMenuAddField": "Feld hinzufügen",
       "fieldMenuEmpty": "Keine ausgeblendeten Felder",
       "fieldMenuTitle": "Felder",
@@ -3711,6 +3713,7 @@
       "parentTaskClearFirst": "Entferne die aktuelle übergeordnete Aufgabe, bevor du eine andere wählst.",
       "parentTaskHighlight": "Übergeordnete Aufgabe",
       "parentTaskPlaceholder": "Nach operonId oder Aufgabentext suchen",
+      "partialSave": "Andere Änderungen gespeichert. Lösen Sie die Konflikte unten.",
       "pathLabel": "Pfad:",
       "pickFileTaskTemplate": "Vorlage auswählen",
       "pickFileTaskTemplateShort": "Vorlage",
@@ -3897,6 +3900,7 @@
       "searchSubtasks": "Unteraufgaben suchen",
       "searchTags": "#tag",
       "sessionAddFiveMinutes": "+ 5 Min.",
+      "sessionDraft": "Ungespeicherte Änderungen bleiben nur für diese Sitzung erhalten.",
       "sessionEnd": "Ende",
       "sessionOriginalDuration": "Dauer: {{duration}}",
       "sessionOriginalRange": "Original: {{range}}",
@@ -3907,6 +3911,7 @@
       "showMoreSubtasksMany": "{{count}} weitere Unteraufgaben anzeigen",
       "showMoreSubtasksOne": "{{count}} weitere Unteraufgabe anzeigen",
       "showPropertyEditor": "Eigenschafteneditor anzeigen",
+      "sourceValue": "Quelle",
       "startDatePlaceholder": "Startdatum",
       "startTracker": "Erfassung starten",
       "started": "Begonnen",
@@ -3959,6 +3964,8 @@
       "unassignedTrackerReadOnly": "Aktiver nicht zugewiesener Timer. Weise ihn vor dem Bearbeiten einer Aufgabe zu.",
       "untitledTask": "(unbenannt)",
       "untitledTaskFile": "Unbenannte Aufgabe",
+      "useDraft": "Entwurf verwenden",
+      "useSource": "Quelle verwenden",
       "webLinkRequired": "Verwende einen http- oder https-Link.",
       "workflow": "Arbeitsablauf"
     },
@@ -4012,5 +4019,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "793aab846996c9d84ce6d60336d2b9f693e8e567224b31830e6284015c774434"
+  "sourceVersion": "495a697236b77d43bbd4d66a6f9407a7863dc6f7205713b78aa724f150a28598"
 }

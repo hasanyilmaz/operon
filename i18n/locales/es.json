@@ -2944,6 +2944,13 @@
 		"invalidReminder": "Recordatorio no válido"
 	},
 	"taskEditor": {
+		"fieldConflict": "Cambió en otro lugar. Elige el valor que quieres conservar.",
+		"partialSave": "Se guardaron los demás cambios. Resuelve los conflictos pendientes.",
+		"sessionDraft": "Los cambios sin guardar se conservan solo durante esta sesión.",
+		"sourceValue": "Origen",
+		"draftValue": "Borrador",
+		"useSource": "Usar origen",
+		"useDraft": "Usar borrador",
 		"propertyEditorAdd": "Añadir propiedad",
 		"propertyEditorConflict": "La nota de origen cambió durante la edición. Se conservó el borrador.",
 		"propertyEditorSaveFailed": "No se pudieron guardar las propiedades. Se conservó el borrador.",

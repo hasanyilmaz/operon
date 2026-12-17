@@ -1,3 +1,4 @@
+import { TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
 import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
 import { findInlinePropertyTask, mergeInlineEditorSource } from '../src/core/inline-property-source';
 import { TaskWriter } from '../src/core/task-writer';
@@ -6,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
-import { mergeTaskEditorSource, taskEditorChangedKeys, type TaskEditorSourceState } from '../src/ui/task-editor-source-sync';
+import { editorFieldValue, planTaskEditorSave, mergeTaskEditorSource, taskEditorChangedKeys, type TaskEditorSourceState } from '../src/ui/task-editor-source-sync';
 import { MarkdownSourceBusy } from '../src/core/task-markdown-source';
 import { createTaskEditorMarkdownSource, PropertyEditorSourceConflict } from '../src/ui/task-editor-markdown-source';
 import { TFile, type App, type EditorPosition, type MarkdownView } from 'obsidian';
@@ -262,7 +263,7 @@ function contentFixture() {
 test('live content refresh follows identity location, retains local draft and does not mark dirty', async () => {
  const { editor } = contentFixture(); editor.fieldValues.priority = 'local'; editor.editVersion = 7; editor.hasBeenEdited = true;
  await editor.refreshTaskSource(); assert.equal(editor.description, 'remote'); assert.equal(editor.fieldValues.priority, 'local');
- assert.equal(editor.persistedFieldValues.priority, 'B'); assert.equal(editor.fieldValues.note, 'new note');
+ assert.equal(editor.persistedFieldValues.priority, 'A'); assert.equal(editor.fieldValues.note, 'new note');
  assert.equal(editor.existingTask.filePath, 'new.md'); assert.equal(editor.existingTask.lineNumber, 17); assert.equal(editor.editVersion, 7);
 });
 for (const guard of ['disposed', 'persistInFlight', 'sourceComposing', 'workflowActionPickerClose', 'closeFilePropertyPicker', 'mobilePickerOpenDepth']) test(`${guard} protects active editor interaction`, async () => {
@@ -296,7 +297,7 @@ const Main = methods('main.ts', ['applyTaskEditorMutationWithFeedback', 'getTask
  'replaceInlineTaskById', 'replaceInlineTaskLineInContent', 'applyEditedTaskDirectFromView', 'setParsedTaskField', 'applyTaskEditorTimerPayloadToParsedTask', 'buildFieldPayload', 'applyTaskEditorSaveIntentToPayload',
  'getParentLinkExpectedFields', 'parentLinkReplacementPayload', 'inheritFieldsOnParentLink', 'persistTaskMutationWithFollowingOverride'], {
  TFile, findInlinePropertyTask, mergeInlineEditorSource, scanFileWithMappings, isPluginUiMutationCommitted, readTaskEditorMarkdown, readTaskEditorSnapshot, readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches, editorMappedProperties, getNativePropertyIndex: () => ({getTypes: () => ({})}),
- isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, MarkdownSourceBusy, PropertyEditorSourceConflict, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
+ isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, MarkdownSourceBusy, PropertyEditorSourceConflict, editorFieldValue, planTaskEditorSave, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
  localNow: () => '2026-01-01T10:00:00', localToday: () => '2026-01-01',
  buildTaskEditorOperonField: (key: string, value: string) => ({ key, value, rawValue: value, sourceKey: key, type: 'text', isCanonical: true, containerRange: { from: 0, to: 0 }, valueRange: { from: 0, to: 0 } }),
 });
@@ -330,19 +331,22 @@ function fileEditorFixture(content: string, names: Record<string, string> = {}) 
   maybeApplyScheduledAutomationToParsedTask: noop, preserveAuthoritativeRepeatOccurrenceDate: noop,
   validateDependencyPayloadChanges: () => true, guardTaskStatusChangeOrShow: () => true,
   maybeApplyPeriodicNoteParentRealignmentToPayload: noop, resolveEditorRepeatTemporalScope: () => ({ action: 'proceed' }),
-  isPendingRepeatIdentityCommitted: () => true, sanitizeTaskFileName: (name: string) => name,
+  getRepeatSeriesInlineCompletionMode: () => 'keep-completed', isPendingRepeatIdentityCommitted: () => true, sanitizeTaskFileName: (name: string) => name,
   syncDependencyPayloadChanges: noop, syncRepeatSeriesEntryIfNeeded: noop, applyInlineRepeatCompletionModeIfRequested: noop,
   maybeCreateRecurringOccurrence: noop, resolveAfterTaskForRecurrenceMaterialization: noop,
   refreshAggregateTotalsAfterTaskMutation: (_before: unknown, _after: unknown, options: { modifiedTimestamp: string }) => timestamps.push(options.modifiedTimestamp),
   scheduleProjectSerialIndexReconcile: noop, refreshViews: noop,
  });
+ let confirmed = content;
  async function save(fields: string, changedKeys: string[], fileProperties?: FileTaskPropertyChange[], timerPayload: Record<string, string> = {}) {
-  const baseline = (await m.readTaskEditorSource('task001', { file: f.file, read: async () => content })).state;
-  return m.saveSynchronizedTaskEditor({
+  const baseline = (await m.readTaskEditorSource('task001', { file: f.file, read: async () => confirmed })).state;
+  const receipt = await m.saveSynchronizedTaskEditor({
    taskLine: '- [ ] task {{operonId:: task001}} ' + fields, isNew: false, fileProperties,
    sourceSync: { operonId: 'task001', baseline, changedKeys },
   }, (request: unknown, current: unknown) => m.applyTaskEditorMutationWithFeedback(current, request,
    () => m.applyEditedTaskDirectFromView(current, request, timerPayload)));
+  if (receipt && !receipt.pending) confirmed = f.disk();
+  return receipt;
  }
  return { ...f, save, timestamps };
 }
@@ -382,7 +386,8 @@ test('Additional alone preserves both dates and refuses a stale expected value',
  for (const value of ['stale', 'old']) {
   const f = fileEditorFixture(content);
   const result = await f.save('', [], [{ propertyName: 'Author', expected: { present: true, value }, value: 'new', nativeType: 'text' }]);
-  assert.equal(!!result, value === 'old');
+  assert.ok(result);
+  assert.equal(result.pending?.[0].property.name, value === 'old' ? undefined : 'Author');
   assert.equal(f.disk(), value === 'old' ? modified(content).replace('Author: old', 'Author: new') : content);
   assert.equal(f.timestamps.length, Number(value === 'old'));
  }
@@ -778,9 +783,10 @@ for (const kind of ['additional', 'later body', 'new intent'] as const) test('re
  if (kind === 'later body') f.native.edit(draft + 'Second\n');
  const result = await submit(kind === 'new intent' ? 'C' : 'B');
  assert.ok(result);
- assert.equal(attempts, kind === 'new intent' ? 2 : 1);
+ assert.equal(attempts, 1);
+ if (kind === 'new intent') assert.deepEqual(result.pending[0].keys, ['priority']);
  const committed = kind === 'additional' ? modified(draft).replace('Author: old','Author: new')
-  : modified(draft).replace('priority: A', kind === 'new intent' ? 'priority: C' : 'priority: B');
+  : modified(draft).replace('priority: A', 'priority: B');
  assert.equal(f.disk(), committed);
  assert.equal(f.native.view.editor.getValue(), committed + (kind === 'later body' ? 'Second\n' : ''));
  assert.deepEqual(f.notices, ['outcome-unknown']);
@@ -877,20 +883,31 @@ test('two editor sessions merge against the current source rather than their sha
  await save(inline.replace('original', 'second editor'), ['_description']);
  assert.match(f.disk(), /second editor/); assert.match(f.disk(), /priority:: B/);
 });
-test('same-field conflict keeps the local editor intent at the actual save boundary', async () => {
+test('same-field conflict waits without writing either value', async () => {
  const f = mainFixture(inline), baseline = (await f.main.readTaskEditorSource('task001')).state;
  f.native.edit(inline.replace('original', 'remote'));
- await f.main.saveSynchronizedTaskEditor({ taskLine: inline.replace('original', 'local'), isNew: false, sourceSync: { operonId: 'task001', baseline, changedKeys: ['_description'] } }, async (request: { taskLine: string }) => {
-  assert.match(request.taskLine, /local/); assert.doesNotMatch(request.taskLine, /remote/); return false;
- });
- assert.match(f.native.view.editor.getValue(), /remote/); assert.equal(f.counts().saves, 0);
+ let calls = 0;
+ const receipt = await f.main.saveSynchronizedTaskEditor({ taskLine: inline.replace('original', 'local'), isNew: false, sourceSync: { operonId: 'task001', baseline, changedKeys: ['_description'] } }, async () => { calls++; return false; });
+ assert.equal(calls, 0);
+ assert.deepEqual(receipt.pending[0].keys, ['_description']);
+ assert.match(f.native.view.editor.getValue(), /remote/); assert.equal(f.disk(), inline);
+});
+test('Priority commits while Scheduled waits and Due follows the source', async () => {
+ const content = yamlTask('scheduled: 2026-12-05\ndateDue: 2026-12-15'), f = fileEditorFixture(content);
+ const remote = content.replace('12-05','12-10').replace('12-15','12-20');
+ f.native.edit(remote);
+ const receipt = await f.save('{{dateScheduled:: 2026-12-08}} {{priority:: B}}', ['priority','dateScheduled']);
+ assert.equal(f.disk(), modified(remote).replace('priority: A','priority: B'));
+ assert.equal(receipt.canonicalState.fieldValues.dateDue, '2026-12-20');
+ assert.deepEqual(receipt.pending[0].keys, ['dateScheduled']);
+ assert.equal(f.timestamps.length, 1);
 });
 test('untouched mapped source fields use the new baseline while Additional expectations remain unchanged', async () => {
  const f = mainFixture(inline + ' {{custom:: old}}'), snapshot = await f.main.readTaskEditorSource('task001');
  f.native.edit(inline + ' {{custom:: new}}');
  const changes = [{ sourceName: 'Other', expected: { present: false }, mutation: { kind: 'set', value: 'typed' }, type: 'text' }];
  await f.main.saveSynchronizedTaskEditor({ taskLine: inline + ' {{custom:: old}}', isNew: false, inlineSourceFields: snapshot.parsed.fields, inlineProperties: changes, sourceSync: { operonId: 'task001', baseline: snapshot.state, changedKeys: ['priority'] } }, async (request: { inlineProperties: unknown; inlineSourceFields: { key: string; value: string }[] }) => {
-  assert.equal(request.inlineProperties, changes);
+  assert.deepEqual(request.inlineProperties, changes);
   assert.equal(request.inlineSourceFields.find(field => field.key === 'custom')?.value, 'new'); return false;
  });
 });
@@ -1083,4 +1100,171 @@ test('a pending empty-field removal survives source refresh and retains conflict
  assert.equal(editor.fieldValues.contexts, '');
  assert.equal(editor.removedMappedProperties.has('contexts'), true);
  assert.ok(editor.editorChangedKeys(editor.taskSourceState(true), editor.taskSourceState()).includes('contexts'));
+});
+
+test('a pending Inline date retains both source spellings when a different field commits', async () => {
+ const initial = inline + ' {{scheduled:: 2026-12-05}}', f = mainFixture(initial);
+ const mappings = DEFAULT_SETTINGS.keyMappings.map(m => m.canonicalKey === 'dateScheduled' ? { ...m, visiblePropertyName: 'scheduled' } : m);
+ const m = f.main;
+ m.settings.keyMappings = mappings;
+ m.parseInlineTaskLine = (line: string, n: number, path: string) => parseTaskLine(line, n, path, mappings);
+ const before = (await m.readTaskEditorSource('task001')).state;
+ f.native.edit(initial + ' {{dateScheduled:: 2026-12-10}}');
+ const result = await m.saveSynchronizedTaskEditor({
+  taskLine: initial.replace('12-05', '12-08').replace('priority:: A', 'priority:: B'), isNew: false,
+  sourceSync: { operonId: 'task001', baseline: before, changedKeys: ['dateScheduled','priority'] },
+ }, async (request: any) => {
+  const prior = await request.markdownSource.read();
+  const next = mergeInlineEditorSource(prior, request.taskLine, request.inlineSourceFields, mappings);
+  assert.ok(next); await request.markdownSource.write(prior, next); return true;
+ });
+ assert.equal(result.pending[0].keys[0], 'dateScheduled');
+ assert.match(f.disk(), /priority:: B/);
+ assert.match(f.disk(), /scheduled:: 2026-12-05/);
+ assert.match(f.disk(), /dateScheduled:: 2026-12-10/);
+});
+
+test('a second save retains the pending schedule, derived time range and automatic workflow even after source reversion', async () => {
+ const original = inline + ' {{status:: Open}}', f = mainFixture(original);
+ const base = (await f.main.readTaskEditorSource('task001')).state;
+ const line = inline.replace('priority:: A','priority:: B') + ' {{dateScheduled:: 2026-12-08}} {{datetimeStart:: 2026-12-08T10:00}} {{datetimeEnd:: 2026-12-08T11:00}} {{status:: Planned}}';
+ const keys = ['dateScheduled','datetimeStart','datetimeEnd','status'];
+ const remote = original + ' {{dateScheduled:: 2026-12-10}}';
+ f.native.edit(remote);
+ const sourceSync = { operonId:'task001',baseline:base,changedKeys:[...keys, 'priority'],scheduledWorkflow:true };
+ let writes = 0;
+ const save = async (request:any) => {
+  writes++;
+  assert.match(request.taskLine,/status:: Open/);
+  assert.doesNotMatch(request.taskLine,/12-08/);
+  await request.markdownSource.write(await request.markdownSource.read(), request.taskLine); return true;
+ };
+ const receipt = await f.main.saveSynchronizedTaskEditor({ taskLine:line, isNew:false, sourceSync }, save);
+ assert.deepEqual(new Set(receipt.pending[0].keys), new Set(keys));
+ for (const text of [f.disk(), original.replace('priority:: A','priority:: B')]) {
+  f.native.edit(text);
+  const retry = await f.main.saveSynchronizedTaskEditor({taskLine:line,isNew:false,sourceSync:{...sourceSync,scheduledWorkflow:false,changedKeys:keys,awaiting:receipt.pending}}, save);
+  assert.deepEqual(new Set(retry.pending[0].keys), new Set(keys));
+ }
+ assert.equal(writes, 1);
+});
+
+test('a stale choice cannot overwrite a third date but a fresh choice can', async () => {
+ const content = yamlTask('scheduled: 2026-12-05'), f = fileEditorFixture(content);
+ f.native.edit(content.replace('12-05','12-10'));
+ const first = await f.save('{{dateScheduled:: 2026-12-08}}', ['dateScheduled']);
+ assert.equal(f.counts().writes,0);
+ f.native.edit(content.replace('12-05','12-11'));
+ const choose = (baseline: TaskEditorSourceState) => f.main.saveSynchronizedTaskEditor({
+  taskLine:'- [ ] task {{operonId:: task001}} {{dateScheduled:: 2026-12-08}}', isNew:false,
+  sourceSync:{operonId:'task001',changedKeys:['dateScheduled'],baseline},
+ }, (request: unknown,current:unknown) => f.main.applyEditedTaskDirectFromView(current,request,{}));
+ const second = await choose(first.canonicalState);
+ assert.equal(second.pending[0].keys[0],'dateScheduled');
+ assert.equal(f.counts().writes,0);
+ const accepted = await choose(second.canonicalState);
+ assert.equal(accepted.pending, undefined);
+ assert.match(f.disk(),/scheduled: 2026-12-08/);
+ assert.equal(f.counts().writes,1);
+});
+
+test('an unrelated edit cannot trigger parent realignment while the parent is contested', async () => {
+ const text = yamlTask('parentTask: parent01'), f = fileEditorFixture(text);
+ f.native.edit(text.replace('parent01','parent02'));
+ let moved = 0;
+ f.main.maybeApplyPeriodicNoteParentRealignmentToPayload = () => { moved++; };
+ const result = await f.save('{{parentTask:: parent03}} {{priority:: B}}', ['parentTask', 'priority']);
+ assert.deepEqual(result.pending[0].keys, ['parentTask']);
+ assert.equal(moved, 0); assert.match(f.disk(),/parentTask: parent02/);
+ assert.equal(f.timestamps.length,1);
+});
+
+test('already converged user changes do not touch ancestors or repeat writes', async () => {
+ const content = yamlTask('scheduled: 2026-12-05'), f = fileEditorFixture(content);
+ const latest = content.replace('12-05','12-08');
+ f.changeDisk(latest);
+ const result = await f.save('{{dateScheduled:: 2026-12-08}}', ['dateScheduled']);
+ assert.equal(result.pending,undefined);
+ assert.equal(f.counts().writes,0);
+ assert.deepEqual(f.timestamps,[]);
+});
+
+test('a clear remains a pending intent alongside the committed notes', async () => {
+ const content = yamlTask('scheduled: 2026-12-05\nnote: before'), f = fileEditorFixture(content);
+ f.native.edit(content.replace('12-05','12-11'));
+ const result = await f.save('{{note:: after}}', ['dateScheduled','note']);
+ assert.deepEqual(result.pending[0].keys,['dateScheduled']);
+ assert.match(f.disk(),/scheduled: 2026-12-11/);
+ assert.match(f.disk(),/note: after/);
+});
+
+test('additional field conflict with a changed numeric type does not block Priority', async () => {
+ const content = yamlTask('Count: 2'), f = fileEditorFixture(content);
+ f.native.edit(content.replace('Count: 2','Count: "2"'));
+ const result = await f.save('{{priority:: B}}', ['priority'], [{ propertyName:'Count',expected:{ present:true,value:2 },value:4,nativeType:'number',preserveSource:true }]);
+ assert.equal(result.pending[0].property.expected.value,'2');
+ assert.match(f.disk(),/Count: "2"/); assert.match(f.disk(),/priority: B/);
+});
+
+test('an explicit empty property removal never clears a newer value', async () => {
+ const content = yamlTask('scheduled:'), f = fileEditorFixture(content);
+ f.native.edit(content.replace('scheduled:', 'scheduled: 2026-12-15'));
+ const receipt = await f.save('{{priority:: B}}',['priority','dateScheduled'],[{ propertyName:'scheduled',mappedKey:'dateScheduled',expected:{present:true,value:null},value:null,remove:true }]);
+ assert.deepEqual(receipt.pending[0].keys,['dateScheduled']);
+ assert.match(f.disk(),/scheduled: 2026-12-15/); assert.match(f.disk(),/priority: B/);
+});
+
+test('an external repeat edit withholds the derived occurrence but not Priority', async () => {
+ const text = yamlTask('repeat: every day\nrepeatSeriesId: seriesA\nrepeatOccurrenceDate: 2026-12-01'), f = fileEditorFixture(text);
+ f.native.edit(text.replace('every day','every month'));
+ const result = await f.save('{{repeat:: every week}} {{repeatOccurrenceDate:: 2026-12-08}} {{priority:: B}}',['repeat','repeatOccurrenceDate','priority']);
+ assert.deepEqual(result.pending[0].keys,['repeat','repeatOccurrenceDate']);
+ assert.match(f.disk(),/repeat: every month/); assert.match(f.disk(),/priority: B/);
+ assert.match(f.disk(),/repeatOccurrenceDate: 2026-12-01/);
+});
+
+test('equivalent inline Additional returns the verified raw value without another write', async () => {
+ const text = inline + ' {{Author:: new}}', f = mainFixture(text);
+ const snapshot = await f.main.readTaskEditorSource('task001');
+ const result = await f.main.saveSynchronizedTaskEditor({
+  isNew:false,taskLine:text,sourceSync:{operonId:'task001',changedKeys:[],baseline:snapshot.state},
+  inlineProperties:[{sourceName:'Author',type:'text',expected:{present:true,rawValue:'old'},mutation:{kind:'set',value:'new'}}],
+ },async()=>{ throw Error('unexpected write'); });
+ assert.equal(result.inlineProperties[0].rawValue,'new');
+ assert.equal(f.counts().writes,0);
+});
+
+test('replacement file cannot inherit a previously opened editor intent', async () => {
+ const f = mainFixture(inline);
+ const snapshot = await f.main.readTaskEditorSource('task001');
+ let calls = 0;
+ const result = await f.main.saveSynchronizedTaskEditor({
+  taskLine:inline.replace('priority:: A','priority:: C'), isNew:false,
+  sourceSync:{file:{...f.file},operonId:'task001',baseline:snapshot.state,changedKeys:['priority']},
+ },async()=>{calls++;return true;});
+ assert.equal(result,false); assert.equal(calls,0);
+});
+
+test('two sessions of the same task never steal each other’s draft or accept an old acknowledgement', () => {
+ const file = nativeFixture().file, sessions = new TaskEditorDrafts();
+ const a = { draft:state({priority:'C'}) } as EditorDraft;
+ const b = { draft:state({priority:'D'}) } as EditorDraft;
+ sessions.park(file,'first',a); sessions.park(file,'first',b);
+ assert.equal(new TaskEditorDrafts().take(file,'first'), undefined);
+ assert.equal(sessions.take(nativeFixture().file,'first'), undefined);
+ assert.equal(sessions.take(file,'other'), undefined);
+ file.path = 'moved.md';
+ assert.equal(sessions.take(file,'first'),a);
+ assert.equal(sessions.release(file,'first',a),false);
+ assert.equal(sessions.take(file,'first'),b);
+ assert.equal(sessions.take(file,'first'),undefined);
+});
+
+test('a late change from scalar to list invalidates the displayed date choice', async () => {
+ const content = yamlTask('scheduled: 2026-12-05'), f = fileEditorFixture(content);
+ const latest = content.replace('2026-12-05','[2026-12-05]');
+ f.native.edit(latest);
+ const result = await f.save('{{dateScheduled:: 2026-12-08}} {{priority:: B}}',['dateScheduled','priority']);
+ assert.deepEqual(result.pending[0].keys,['dateScheduled']);
+ assert.equal(f.disk(),modified(latest).replace('priority: A','priority: B'));
 });

@@ -38,7 +38,8 @@ import { beginLightboxOpeningTrace, installLightboxOpeningProbe, LIGHTBOX_PERF_E
 import { deriveTaskFilename, sanitizeTaskFilename, filenameSuggestionAfterTitleEdit, type FileTaskRenameSuggestion } from './src/core/filename-rule';
 import { newFileTaskTitleFields } from './src/core/task-display-title';
 import { capturePropertyEditorMarkdown, createTaskEditorMarkdownSource, PropertyEditorSourceConflict, readTaskEditorMarkdown, readTaskEditorSnapshot } from './src/ui/task-editor-markdown-source';
-import { mergeTaskEditorSource, taskEditorChangedKeys, type TaskEditorSourceSnapshot } from './src/ui/task-editor-source-sync';
+import { TaskEditorDrafts } from './src/ui/task-editor-recovery';
+import { editorFieldValue, planTaskEditorSave, mergeTaskEditorSource, type TaskEditorSourceSnapshot } from './src/ui/task-editor-source-sync';
 import { MarkdownSourceBusy, type TaskMarkdownSource } from './src/core/task-markdown-source';
 import { SettingsWritesSuspendedError, isUnrecognizableCanonicalDataPackage } from './src/storage/operon-data-package-store';
 import { bindLightboxSizePreference } from './src/core/lightbox-size';
@@ -23065,7 +23066,7 @@ export default class OperonPlugin extends Plugin {
 		return replacement;
 	}
 
-	private async inheritFieldsOnParentLink(task: IndexedTask, payload: Record<string, string>, parsed?: ParsedTask): Promise<Record<string, string>> {
+	private async inheritFieldsOnParentLink(task: IndexedTask, payload: Record<string, string>, parsed?: ParsedTask, held?: Set<string>): Promise<Record<string, string>> {
 		const parentId = payload.parentTask?.trim();
 		if (!this.settings.inheritPropertiesOnParentLink || !parentId || parentId === task.operonId
 			|| parentId === (task.fieldValues.parentTask ?? '').trim()) return payload;
@@ -23087,6 +23088,7 @@ export default class OperonPlugin extends Plugin {
 				getAllRepeatSeriesIds: () => this.storage.repeatSeries.getAllSeriesIds(),
 				getRepeatSkipDates: id => this.storage.repeatSeries.getSkipDates(id),
 			});
+			if (held && Object.keys(prepared).some(field => held.has(field))) continue;
 			// Inherit only compatible values: derived scheduling rules must not replace
 			// another filled child field (for example its existing scheduled day).
 			if (Object.entries(prepared).some(([derivedKey, derivedValue]) => derivedKey !== key
@@ -25618,7 +25620,7 @@ export default class OperonPlugin extends Plugin {
 			const indexed = this.indexer.getTask(intent.operonId);
 			const path = indexed?.primary.filePath;
 			const file = path && this.app.vault.getAbstractFileByPath(path);
-			if (!indexed || !(file instanceof TFile)) throw new PropertyEditorSourceConflict('Task source missing');
+			if (!indexed || !(file instanceof TFile) || intent.file && file !== intent.file) throw new PropertyEditorSourceConflict('Task source missing');
 			const format = indexed.primary.format;
 			const mappings = JSON.stringify(this.settings.keyMappings);
 			const source = createTaskEditorMarkdownSource(this.app, file, () => this.getMarkdownViewsForPath(file.path), () => {
@@ -25629,7 +25631,7 @@ export default class OperonPlugin extends Plugin {
 				// Exclude regenerated timestamps and unrelated source edits from the request identity.
 				const parsed = this.parseInlineTaskLine(request.taskLine, 0, file.path);
 				const payload = parsed ? this.buildFieldPayload(parsed) : {};
-				return JSON.stringify([intent.operonId, mappings, intent.changedKeys.map(key => [key, payload[key]]),
+				return JSON.stringify([intent.operonId, mappings, intent.changedKeys.map(key => [key, payload[key], editorFieldValue(intent.baseline, key)]), intent.awaiting,
 					request.fileProperties, request.inlineProperties, request.fileTaskDisplayTitleChange,
 					request.parentTaskIntent, request.dateScheduledIntent, request.inlineCompletionMode]);
 			});
@@ -25637,13 +25639,7 @@ export default class OperonPlugin extends Plugin {
 			await source.waitForNativeSave();
 			return await this.writer.withQueuedMarkdownSource(source, async () => {
 				const recovered = await source.reconcile();
-				if (recovered !== undefined) {
-					const receipt = await this.readTaskEditorSource(intent.operonId, { file, read: async () => recovered });
-					this.indexer.scheduleReindex(file.path);
-					if (source.outcome === 'committed-repair-scheduled') this.showTaskEditorMutationOutcome(active, source.outcome);
-					return { canonicalState: receipt.state };
-				}
-				const current = await this.readTaskEditorSource(intent.operonId, source);
+				const current = await this.readTaskEditorSource(intent.operonId, recovered === undefined ? source : { file, read: async () => recovered });
 				const stored = source.stored;
 				if (stored !== undefined && stored !== current.sourceText) {
 					// A draft may have moved the task within the note, but cannot introduce or replace its identity.
@@ -25652,13 +25648,30 @@ export default class OperonPlugin extends Plugin {
 				const submitted = this.parseInlineTaskLine(request.taskLine, current.lineNumber, current.filePath);
 				if (!submitted || submitted.operonId !== intent.operonId) throw new Error('Task identity changed');
 				const fields = Object.fromEntries(submitted.fields.map(field => [field.key, field.value]));
-				const merged = mergeTaskEditorSource(current.state, { description: submitted.description, checkbox: submitted.checkbox, tags: submitted.tags, fieldValues: fields }, intent.changedKeys);
-				if ((current.format === 'yaml' || intent.changedKeys.length && !merged.fieldValues.repeat)
-					&& !request.inlineProperties?.length && !request.fileProperties?.length
-					&& !request.fileBody?.dirty && request.fileTaskDisplayTitleChange === undefined
-					&& request.parentTaskIntent !== 'explicitly-cleared' && request.dateScheduledIntent !== 'explicitly-cleared'
-					&& !taskEditorChangedKeys(current.state, merged).length) {
-					if (intent.changedKeys.length && current.sourceText !== stored) {
+				const draft = { description: submitted.description, checkbox: submitted.checkbox, tags: submitted.tags, fieldValues: fields };
+				const plan = planTaskEditorSave(active, intent, current, draft, this.settings.keyMappings, this.settings.inlinePropertyDefinitions);
+				const { pending, changedKeys } = plan;
+				const held = {
+					...(pending.length ? { pending } : {}),
+					...(plan.matchedInline.length ? { inlineProperties: plan.matchedInline } : {}),
+				};
+				if (recovered !== undefined) {
+					this.indexer.scheduleReindex(file.path);
+					if (source.outcome === 'committed-repair-scheduled') this.showTaskEditorMutationOutcome(active, source.outcome);
+					return { canonicalState: current.state, ...held };
+				}
+				active = plan.request;
+				const repeatHeld = pending.some(group => group.keys.includes('repeat') || group.keys.includes('repeatSeriesId'));
+				if ((repeatHeld || intent.modeChanged === false && !changedKeys.includes('repeat')) && current.state.fieldValues.repeatSeriesId)
+					active.inlineCompletionMode = this.getRepeatSeriesInlineCompletionMode(current.state.fieldValues.repeatSeriesId);
+				const merged = mergeTaskEditorSource(current.state, draft, changedKeys);
+				const modeEdit = current.format === 'inline' && merged.fieldValues.repeat && !repeatHeld
+					&& (intent.modeChanged ?? !intent.changedKeys.length);
+				if (!modeEdit && !changedKeys.length && !active.inlineProperties?.length && !active.fileProperties?.length && !active.fileBody?.dirty) {
+					const matched = intent.changedKeys.some(key => !pending.some(group => group.keys.includes(key)))
+						|| request.fileProperties?.some(item => !item.mappedKey && !pending.some(group => group.property?.name === item.propertyName))
+						|| request.inlineProperties?.some(item => !item.mappedKey && !pending.some(group => group.property?.name === item.sourceName));
+					if (matched && current.sourceText !== stored) {
 						const result = await this.writer.applyExactMarkdownSourceMutation(file.path, current.sourceText, current.sourceText,
 							undefined, undefined, 'plugin', source);
 						if (result.outcome !== 'committed') {
@@ -25668,7 +25681,7 @@ export default class OperonPlugin extends Plugin {
 						if (source.outcome === 'committed-repair-scheduled') this.showTaskEditorMutationOutcome(active, source.outcome);
 					}
 					else if (await this.app.vault.read(file) !== stored || await source.read() !== current.sourceText) throw new PropertyEditorSourceConflict();
-					return { canonicalState: current.state };
+					return { canonicalState: current.state, ...held };
 				}
 				// A series created in the source while this draft was open owns its
 				// identity; an editor-generated first ID must not detach that series.
@@ -25676,14 +25689,18 @@ export default class OperonPlugin extends Plugin {
 					merged.fieldValues.repeatSeriesId = current.state.fieldValues.repeatSeriesId;
 				}
 				merged.fieldValues.datetimeModified = fields.datetimeModified ?? localNow();
-				const parsed: ParsedTask = { ...current.parsed, ...merged, fields: Object.entries(merged.fieldValues).map(([key, value]) => buildTaskEditorOperonField(key, value, this.settings.keyMappings, current.parsed.fields.find(field => field.key === key))) };
+				const parsed: ParsedTask = { ...current.parsed, ...merged, fields: Object.entries(merged.fieldValues).flatMap(([key, value]) => {
+					const originals = current.parsed.fields.filter(field => field.key === key);
+					if (current.format === 'inline' && originals.length > 1 && !changedKeys.includes(key)) return originals;
+					return [buildTaskEditorOperonField(key, value, this.settings.keyMappings, originals[0])];
+				}) };
 				const rebased: TaskEditorSaveRequest = {
 					...active, taskLine: serializeTask(parsed, this.settings.keyMappings),
 					// Untouched custom fields use their fresh baseline; explicit Additional
 					// mutations retain their own typed expected values and conflict checks.
 					inlineSourceFields: [
-						...current.parsed.fields.filter(field => !intent.changedKeys.includes(field.key)),
-						...(request.inlineSourceFields ?? []).filter(field => intent.changedKeys.includes(field.key)),
+						...current.parsed.fields.filter(field => !changedKeys.includes(field.key)),
+						...(request.inlineSourceFields ?? []).filter(field => changedKeys.includes(field.key)),
 					],
 					fileBody: request.fileBody ? { ...request.fileBody, filePath: current.filePath, targetLine: current.lineNumber, dirty: false } : null,
 				};
@@ -25698,11 +25715,13 @@ export default class OperonPlugin extends Plugin {
 				if (source.outcome === 'committed-repair-scheduled') this.showTaskEditorMutationOutcome(active, source.outcome);
 				try {
 					const committed = await this.readTaskEditorSource(intent.operonId, { file, read: async () => verified });
-					return { ...(typeof result === 'object' ? result : {}), canonicalState: committed.state };
+					const submittedInline = typeof result === 'object' && result?.inlineProperties;
+					return { ...(typeof result === 'object' ? result : {}), canonicalState: committed.state, ...held, partial: !!pending.length,
+						...(submittedInline ? { inlineProperties: [...submittedInline, ...plan.matchedInline] } : {}) };
 				} catch {
 					// Recurrence may intentionally replace the completed identity. A committed
 					// mutation remains committed; a later edit still has to resolve its identity.
-					return typeof result === 'object' ? result : { canonicalState: merged };
+					return { ...(typeof result === 'object' ? result : { canonicalState: merged }), ...held, partial: !!pending.length };
 				}
 			});
 		} catch (error) {
@@ -25713,6 +25732,7 @@ export default class OperonPlugin extends Plugin {
 		}
 	}
 
+ private readonly taskEditorDrafts = new TaskEditorDrafts();
  private readonly taskEditorOpeningRequests = new WeakMap<Document, object>();
 
  private async openTaskEditorFor(
@@ -25851,8 +25871,10 @@ export default class OperonPlugin extends Plugin {
 					if (resolvedOptions.fileBody && freshTask.primary.format === 'yaml') {
 						resolvedOptions.fileBody.filePath = freshTask.primary.filePath;
 					}
-					await this.syncRepeatSeriesEntryIfNeeded(freshTask);
-					await this.applyInlineRepeatCompletionModeIfRequested(freshTask, request.inlineCompletionMode);
+					if (!request.sourceSync) {
+						await this.syncRepeatSeriesEntryIfNeeded(freshTask);
+						await this.applyInlineRepeatCompletionModeIfRequested(freshTask, request.inlineCompletionMode);
+					}
 					const movedFile = this.settings.keepInlineTasksWithParent && freshTask.primary.format === 'inline'
 						? this.app.vault.getAbstractFileByPath(freshTask.primary.filePath) : null;
 					const fileBody = movedFile instanceof TFile ? this.buildInlineTaskEditorFileBodyContext(
@@ -25884,7 +25906,7 @@ export default class OperonPlugin extends Plugin {
 				? Object.fromEntries(parsed.fields.map(field => [field.key, field.value]))
 				: {};
 			const seriesId = fieldValues['repeatSeriesId']?.trim();
-				if (!seriesId) return saved;
+				if (!seriesId || request.sourceSync) return saved;
 			await this.storage.repeatSeries.ensureSeries({
 				seriesId,
 				sourceTaskId: operonId,
@@ -25946,6 +25968,7 @@ export default class OperonPlugin extends Plugin {
 		resolvedOptions = await this.resolveTaskEditorFileBodyOption(task, baseOptions);
 		const sourceFile = task ? this.app.vault.getAbstractFileByPath(indexedBeforeSave?.primary.filePath ?? task.filePath) : null;
 		if (task && !resolveCanonicalTask && sourceFile instanceof TFile && !this.isExcalidrawTaskSource(sourceFile)) {
+			resolvedOptions.recovery = { file: sourceFile, drafts: this.taskEditorDrafts };
 			resolvedOptions.readSource = readOpeningSource ?? (id => this.readTaskEditorSource(id, undefined, openingTrace));
 		}
 		resolvedOptions.openingTrace = openingTrace;
@@ -26918,6 +26941,7 @@ export default class OperonPlugin extends Plugin {
 		if (
 			!requested
 			|| requested.checkbox === 'open'
+			|| request.sourceSync && !request.sourceSync.changedKeys.some(key => ['_checkbox', 'status', 'dateCompleted', 'dateCancelled'].includes(key))
 			|| !this.timeTracker.isTimerRunning(task.operonId)
 		) {
 			return await persist({});
@@ -35006,11 +35030,12 @@ export default class OperonPlugin extends Plugin {
 			const freshTask = request.sourceSync ? task : this.indexer.getTask(task.operonId) ?? task;
 			// Snapshot the submitted projection before automation, timers and parent rules add their changes.
 			const submitted = request.sourceSync && freshTask.primary.format === 'yaml' ? this.buildFieldPayload(parsed) : null;
-			this.maybeApplyScheduledAutomationToParsedTask(parsed, freshTask.fieldValues);
+			const held = new Set(request.sourceSync?.awaiting?.flatMap(group => group.keys));
+			if (!held.has('status') && !held.has('_checkbox')) this.maybeApplyScheduledAutomationToParsedTask(parsed, freshTask.fieldValues);
 			this.applyTaskEditorTimerPayloadToParsedTask(parsed, timerPayload);
 			const payload = this.buildFieldPayload(parsed);
 			this.applyTaskEditorSaveIntentToPayload(payload, request);
-		await this.inheritFieldsOnParentLink(freshTask, payload, parsed);
+		await this.inheritFieldsOnParentLink(freshTask, payload, parsed, held);
 		const parentLinkExpected = this.getParentLinkExpectedFields(freshTask, this.parentLinkReplacementPayload(freshTask, payload));
 			this.preserveAuthoritativeRepeatOccurrenceDate(freshTask, parsed, payload);
 			if (!this.validateDependencyPayloadChanges(freshTask, payload, 'replace')) return null;
@@ -35040,7 +35065,7 @@ export default class OperonPlugin extends Plugin {
 			payload['repeatOccurrenceDate'] = pendingRepeatSnapshot.occurrenceDate;
 			this.setParsedTaskField(parsed, 'repeatOccurrenceDate', pendingRepeatSnapshot.occurrenceDate, 'date');
 		}
-		const periodicParentResult = await this.maybeApplyPeriodicNoteParentRealignmentToPayload(freshTask, payload, {
+		const periodicParentResult = held.has('parentTask') ? null : await this.maybeApplyPeriodicNoteParentRealignmentToPayload(freshTask, payload, {
 			mode: 'replace',
 			parentIntent: request.parentTaskIntent,
 		});
@@ -35065,7 +35090,7 @@ export default class OperonPlugin extends Plugin {
 			const recurrence: { result: InlineTerminalRecurrenceCommitResult } = { result: { outcome: 'not-applicable' } };
 			const directEdit: DirectTaskEditContext = { targetId: freshTask.operonId, placementAttempted: false,
 				onPlacementNotice: () => this.taskEditorMutationNoticeRequests.add(request) };
-			if (this.needsDirectInlineParentPlacement(freshTask, payload.parentTask?.trim() ?? '')) {
+			if (!held.has('parentTask') && this.needsDirectInlineParentPlacement(freshTask, payload.parentTask?.trim() ?? '')) {
 				const render = (content: string): string | null => {
 					if (!this.parentLinkSourceMatches(freshTask, parentLinkExpected ?? {}, content)) return null;
 					if (request.fileBody?.dirty && request.fileBody.format === 'inline') {
@@ -35242,7 +35267,7 @@ export default class OperonPlugin extends Plugin {
 
 		let indexedPath = file.path;
 		const sanitized = this.sanitizeTaskFileName(parsed.description);
-		if (sanitized && sanitized !== file.basename) {
+		if ((!request.sourceSync || request.sourceSync.changedKeys.includes('_description')) && sanitized && sanitized !== file.basename) {
 			const folder = file.parent?.path ?? '';
 			const newPath = folder ? `${folder}/${sanitized}.md` : `${sanitized}.md`;
 			if (!this.app.vault.getAbstractFileByPath(newPath)) {

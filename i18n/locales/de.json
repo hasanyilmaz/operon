@@ -2944,6 +2944,13 @@
 		"invalidReminder": "Ungültige Erinnerung"
 	},
 	"taskEditor": {
+		"fieldConflict": "Andernorts geändert. Wählen Sie den gewünschten Wert.",
+		"partialSave": "Andere Änderungen gespeichert. Lösen Sie die Konflikte unten.",
+		"sessionDraft": "Ungespeicherte Änderungen bleiben nur für diese Sitzung erhalten.",
+		"sourceValue": "Quelle",
+		"draftValue": "Entwurf",
+		"useSource": "Quelle verwenden",
+		"useDraft": "Entwurf verwenden",
 		"propertyEditorAdd": "Eigenschaft hinzufügen",
 		"propertyEditorConflict": "Die Quellnotiz wurde während der Bearbeitung geändert. Ihr Entwurf wurde beibehalten.",
 		"propertyEditorSaveFailed": "Die Eigenschaften konnten nicht gespeichert werden. Ihr Entwurf wurde beibehalten.",
