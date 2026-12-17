@@ -34973,7 +34973,9 @@ export default class OperonPlugin extends Plugin {
 
 		const merged = inlineSourceFields ? mergeInlineEditorSource(lines[targetLine], taskLine, inlineSourceFields, this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions(), inlineProperties) : taskLine;
         if (merged === null) return null;
-        lines[targetLine] = merged;
+        // Splitting on LF leaves the CR on the original line. Serialization drops it.
+        const crlf = targetLine < lines.length - 1 && lines[targetLine].endsWith('\r');
+        lines[targetLine] = crlf && !merged.endsWith('\r') ? merged + '\r' : merged;
 		return lines.join('\n');
 	}
 

@@ -1,4 +1,5 @@
 import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
+import { findInlinePropertyTask, mergeInlineEditorSource } from '../src/core/inline-property-source';
 import { TaskWriter } from '../src/core/task-writer';
 import { editorMappedProperties, type FileTaskPropertyChange } from '../src/core/file-task-property-draft';
 import assert from 'node:assert/strict';
@@ -292,9 +293,9 @@ test('missing source keeps the complete draft and baseline', async () => {
 // Rebase integration runs the real source scanner, parser and serializer against an unsaved native buffer.
 
 const Main = methods('main.ts', ['applyTaskEditorMutationWithFeedback', 'getTaskMutationFieldValue', 'readTaskEditorSource', 'saveSynchronizedTaskEditor', 'parsedTaskFromIndexed',
- 'applyEditedTaskDirectFromView', 'setParsedTaskField', 'applyTaskEditorTimerPayloadToParsedTask', 'buildFieldPayload', 'applyTaskEditorSaveIntentToPayload',
+ 'replaceInlineTaskById', 'replaceInlineTaskLineInContent', 'applyEditedTaskDirectFromView', 'setParsedTaskField', 'applyTaskEditorTimerPayloadToParsedTask', 'buildFieldPayload', 'applyTaskEditorSaveIntentToPayload',
  'getParentLinkExpectedFields', 'parentLinkReplacementPayload', 'inheritFieldsOnParentLink', 'persistTaskMutationWithFollowingOverride'], {
- TFile, scanFileWithMappings, isPluginUiMutationCommitted, readTaskEditorMarkdown, readTaskEditorSnapshot, readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches, editorMappedProperties, getNativePropertyIndex: () => ({getTypes: () => ({})}),
+ TFile, findInlinePropertyTask, mergeInlineEditorSource, scanFileWithMappings, isPluginUiMutationCommitted, readTaskEditorMarkdown, readTaskEditorSnapshot, readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches, editorMappedProperties, getNativePropertyIndex: () => ({getTypes: () => ({})}),
  isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, MarkdownSourceBusy, PropertyEditorSourceConflict, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
  localNow: () => '2026-01-01T10:00:00', localToday: () => '2026-01-01',
  buildTaskEditorOperonField: (key: string, value: string) => ({ key, value, rawValue: value, sourceKey: key, type: 'text', isCanonical: true, containerRange: { from: 0, to: 0 }, valueRange: { from: 0, to: 0 } }),
@@ -809,6 +810,31 @@ test('a guarded editor recurrence source can include one currently verified nati
  assert.equal(result.outcome, 'committed');
  assert.equal(source.verifiedText, after); assert.equal(f.disk(), after); assert.equal(f.native.view.editor.getValue(), after);
  assert.equal(f.counts().writes, 1);
+});
+
+for (const newline of ['\n', '\r\n']) for (const first of ['inline', 'yaml']) test(
+ 'one note keeps both edits and original line endings — ' + first + ' first, ' + (newline === '\n' ? 'LF' : 'CRLF'), async () => {
+ const line = '- [ ] Walk {{operonId:: task002}} {{priority:: A}}';
+ const content = (yamlTask(dates.join('\n')) + line + '\nEnd\n').replace(/\n/g, newline);
+ const f = fileEditorFixture(content), main = f.main;
+ const original = main.indexer.getTask('task001');
+ const inlineTask = { ...original, operonId: 'task002', description: 'Walk', fieldValues: {operonId:'task002', priority:'A'},
+  primary: {filePath:f.file.path, lineNumber:content.split(newline).indexOf(line), format:'inline'} };
+ main.indexer.getTask = (id: string) => id === 'task001' ? original : id === 'task002' ? inlineTask : null;
+ Object.assign(main, { needsDirectInlineParentPlacement: () => false, storage: { getCommittedInlinePropertyDefinitions: () => ({}) }, markInternalTaskWrite() {} });
+ f.native.edit(content.replace(/\r\n/g, '\n') + 'Hotel\n');
+ const saveYaml = () => f.save('{{priority:: B}}', ['priority']);
+ const saveInline = () => main.saveSynchronizedTaskEditor({
+  taskLine: line.replace('priority:: A', 'priority:: C'), isNew: false,
+  sourceSync: { operonId: 'task002', baseline: { fieldValues: inlineTask.fieldValues }, changedKeys: ['priority'] },
+ }, (request: unknown, task: unknown) => main.applyTaskEditorMutationWithFeedback(task, request,
+  () => main.applyEditedTaskDirectFromView(task, request, {})));
+ const results = await Promise.all(first === 'yaml' ? [saveYaml(), saveInline()] : [saveInline(), saveYaml()]);
+ assert.ok(results.every(Boolean));
+ const nextLine = line.replace('priority:: A','priority:: C') + ' {{datetimeModified:: 2026-01-01T10:00:00}}';
+ assert.equal(f.disk(), modified(content).replace('priority: A','priority: B').replace(line, nextLine) + 'Hotel' + newline);
+ assert.equal(f.native.view.editor.getValue(), f.disk().replace(/\r\n/g, '\n'));
+ assert.equal(f.counts().writes, 2);
 });
 
 const inline = '- [ ] original {{operonId:: task001}} {{priority:: A}}';
