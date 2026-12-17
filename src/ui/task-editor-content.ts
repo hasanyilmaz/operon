@@ -5301,42 +5301,36 @@ export class TaskEditorContent extends EditorPropertyFields {
 
 			this.syncTrackingFieldsFromIndex();
 
+			const { existingTask, fieldValues, settings } = this;
 			const now = localNow();
-			this.fieldValues['datetimeModified'] = now;
+			fieldValues['datetimeModified'] = now;
 
 			// Duplicate source names retain the first field for serialization and edit intent.
 			const originals = new Map<string, OperonField>();
-			for (const field of this.existingTask?.fields ?? []) {
+			for (const field of existingTask?.fields ?? []) {
 				const { key } = field;
 				if (!originals.has(key)) originals.set(key, field);
-				if (!Object.prototype.hasOwnProperty.call(this.fieldValues, key) && this.hasSourceProperty(key, true)
+				if (!Object.prototype.hasOwnProperty.call(fieldValues, key) && this.hasSourceProperty(key, true)
 					&& (this.mappedPropertyBaselines[key] || this.fileBodyContext?.format === 'inline'
-						&& editorMappedProperties({ [field.sourceKey]: null }, this.settings.keyMappings, {}, this.settings.inlinePropertyDefinitions)[key])) {
-					this.fieldValues[key] = '';
+						&& editorMappedProperties({ [field.sourceKey]: null }, settings.keyMappings, {}, settings.inlinePropertyDefinitions)[key])) {
+					fieldValues[key] = '';
 				}
 			}
-			const fields = Object.entries(this.fieldValues)
-				.filter(([key, value]) => key !== 'pinned' && (!!value || originals.has(key) || !isManagedTaskFieldCanonicalKey(key, this.settings.keyMappings)))
-				.map(([key, value]) => buildTaskEditorOperonField(key, value, this.settings.keyMappings, originals.get(key)));
+			const fields = Object.entries(fieldValues)
+				.filter(([key, value]) => key !== 'pinned' && (!!value || originals.has(key) || !isManagedTaskFieldCanonicalKey(key, settings.keyMappings)))
+				.map(([key, value]) => buildTaskEditorOperonField(key, value, settings.keyMappings, originals.get(key)));
 
-			const task: ParsedTask = {
-				lineNumber: this.existingTask?.lineNumber ?? 0,
-				filePath: this.existingTask?.filePath ?? '',
+			const task = {
 				checkbox: this.checkbox,
-				checkboxRange: this.existingTask?.checkboxRange ?? { from: 0, to: 0 },
-				timePrefix: this.existingTask?.timePrefix ?? null,
-				timePrefixRange: this.existingTask?.timePrefixRange ?? null,
+				checkboxRange: existingTask?.checkboxRange ?? { from: 0, to: 0 },
+				timePrefix: existingTask?.timePrefix ?? null,
 				description: this.description,
-				descriptionRange: this.existingTask?.descriptionRange ?? { from: 0, to: 0 },
 				fields,
 				tags: this.tags,
-				tagTokens: this.existingTask?.tagTokens ?? [],
-				metadataTailRange: this.existingTask?.metadataTailRange ?? null,
-				operonId: this.fieldValues['operonId'],
-				rawLine: this.existingTask?.rawLine ?? '',
+				rawLine: existingTask?.rawLine ?? '',
 			};
 
-			const taskLine = serializeTask(task, this.settings.keyMappings);
+			const taskLine = serializeTask(task, settings.keyMappings);
 			const existingParentTaskId = (originals.get('parentTask')?.value ?? '').trim();
 			const nextParentTaskId = (this.fieldValues['parentTask'] ?? '').trim();
 			const existingScheduledDate = (originals.get('dateScheduled')?.value ?? '').trim();
