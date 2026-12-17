@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Improved
+
+- The **Task Editor** can save your changes alongside unsaved edits in an open Markdown note. If changes conflict, you can resolve them in the editor while unrelated fields still save. Unresolved edits stay available when you reopen the task during the same session.
+- The **Task Editor** skips a vault-wide property scan when you remove only mapped properties.
+
+### Fixed
+
+- Fixed **Scheduled** appearing read-only in the **Task Editor** when a mapped text property held a valid date. If two properties map to Scheduled, the editor asks which one to keep.
+- Fixed clicks on **Due** and **Scheduled** sometimes failing to open the date picker when the task refreshed.
+- Fixed rapid edits in the **Task Editor** triggering false conflict warnings or overwriting newer property values.
+- Fixed **File Task** edits and parent task updates that could change unrelated properties, comments, or line endings.
+- Fixed **Tables** overwriting newer start or end times when moving a scheduled date. Editing a property also preserves multiline values in other fields.
+
 ### Validation
+
+- Passed **5,350/5,350** local regression tests and **185/185** Task Editor tests.
 
 ## [4.11.0] - 2026-12-16
 
