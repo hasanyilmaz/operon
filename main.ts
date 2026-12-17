@@ -38,7 +38,7 @@ import { beginLightboxOpeningTrace, installLightboxOpeningProbe, LIGHTBOX_PERF_E
 import { deriveTaskFilename, sanitizeTaskFilename, filenameSuggestionAfterTitleEdit, type FileTaskRenameSuggestion } from './src/core/filename-rule';
 import { newFileTaskTitleFields } from './src/core/task-display-title';
 import { capturePropertyEditorMarkdown, createTaskEditorMarkdownSource, PropertyEditorSourceConflict, readTaskEditorMarkdown } from './src/ui/task-editor-markdown-source';
-import { mergeTaskEditorSource, type TaskEditorSourceSnapshot } from './src/ui/task-editor-source-sync';
+import { mergeTaskEditorSource, taskEditorChangedKeys, type TaskEditorSourceSnapshot } from './src/ui/task-editor-source-sync';
 import type { TaskMarkdownSource } from './src/core/task-markdown-source';
 import { SettingsWritesSuspendedError, isUnrecognizableCanonicalDataPackage } from './src/storage/operon-data-package-store';
 import { bindLightboxSizePreference } from './src/core/lightbox-size';
@@ -25621,6 +25621,12 @@ export default class OperonPlugin extends Plugin {
 				if (!submitted || submitted.operonId !== intent.operonId) throw new Error('Task identity changed');
 				const fields = Object.fromEntries(submitted.fields.map(field => [field.key, field.value]));
 				const merged = mergeTaskEditorSource(current.state, { description: submitted.description, checkbox: submitted.checkbox, tags: submitted.tags, fieldValues: fields }, intent.changedKeys);
+				if (current.format === 'yaml' && !request.fileProperties?.length
+					&& !request.fileBody?.dirty && request.fileTaskDisplayTitleChange === undefined
+					&& request.parentTaskIntent !== 'explicitly-cleared' && request.dateScheduledIntent !== 'explicitly-cleared'
+					&& !taskEditorChangedKeys(current.state, merged).length) {
+					return { canonicalState: current.state };
+				}
 				// A series created in the source while this draft was open owns its
 				// identity; an editor-generated first ID must not detach that series.
 				if (!intent.baseline.fieldValues.repeatSeriesId && current.state.fieldValues.repeatSeriesId && merged.fieldValues.repeat) {
@@ -34931,6 +34937,8 @@ export default class OperonPlugin extends Plugin {
 		// Synchronized saves already resolved identity and location from the current
 		// source; other callers keep their existing index refresh.
 			const freshTask = request.sourceSync ? task : this.indexer.getTask(task.operonId) ?? task;
+			// Snapshot the submitted projection before automation, timers and parent rules add their changes.
+			const submitted = request.sourceSync && freshTask.primary.format === 'yaml' ? this.buildFieldPayload(parsed) : null;
 			this.maybeApplyScheduledAutomationToParsedTask(parsed, freshTask.fieldValues);
 			this.applyTaskEditorTimerPayloadToParsedTask(parsed, timerPayload);
 			const payload = this.buildFieldPayload(parsed);
@@ -35132,22 +35140,35 @@ export default class OperonPlugin extends Plugin {
 		const file = this.app.vault.getAbstractFileByPath(freshTask.primary.filePath);
 		if (!(file instanceof TFile)) return false;
 
-		// YAML saves are full-state replacements for Operon-managed fields:
-		// omitted keys should be removed, while unknown user frontmatter is preserved.
-			const wroteYamlTask = await this.persistTaskMutationWithFollowingOverride(
-				pendingRepeatSeriesId,
-				pendingRepeatOverride,
-				pendingRepeatOverrideNow,
-				() => this.writer.writeTaskFields(
-					freshTask.operonId,
-					parentLinkExpected ? this.parentLinkReplacementPayload(freshTask, payload) : payload,
-					{ mode: 'replace', reindex: 'none', touchAncestors: false, expectedFieldValues: parentLinkExpected,
-      ...(request.fileProperties?.length ? { filePropertyDraft: { changes: request.fileProperties,
-       ...(request.fileBody?.dirty ? { body: { expectedContent: request.fileBody.expectedContent ?? '', content: request.fileBody.content } } : {}),
-      } } : {}),
-     },
-				),
-			);
+		// The serialized line is a lossy projection of YAML. Only explicit edits (including
+		// clears) and changes introduced by the rules above may replace source properties.
+		let yamlFields = parentLinkExpected ? this.parentLinkReplacementPayload(freshTask, payload) : payload;
+		if (submitted && request.sourceSync) {
+			const keys = new Set(request.sourceSync.changedKeys);
+			for (const key of new Set([...Object.keys(submitted), ...Object.keys(payload)])) {
+				if (submitted[key] !== payload[key]) keys.add(key);
+			}
+			keys.add('datetimeModified');
+			yamlFields = Object.fromEntries(Array.from(keys, key => [key, payload[key] ?? '']));
+		}
+		const wroteYamlTask = await this.persistTaskMutationWithFollowingOverride(
+			pendingRepeatSeriesId,
+			pendingRepeatOverride,
+			pendingRepeatOverrideNow,
+			() => this.writer.writeTaskFields(
+				freshTask.operonId,
+				yamlFields,
+				{
+					mode: submitted ? 'merge' : 'replace', reindex: 'none', touchAncestors: false, expectedFieldValues: parentLinkExpected,
+					...(submitted || request.fileProperties?.length ? {
+						filePropertyDraft: { changes: request.fileProperties ?? [], patchManagedFields: !!submitted,
+							...(request.fileProperties?.length && request.fileBody?.dirty
+								? { body: { expectedContent: request.fileBody.expectedContent ?? '', content: request.fileBody.content } } : {}),
+						},
+					} : {}),
+				},
+			),
+		);
 		if (!wroteYamlTask) return false;
 
 		let indexedPath = file.path;

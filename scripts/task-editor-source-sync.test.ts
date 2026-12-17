@@ -1,4 +1,5 @@
-import { editorMappedProperties } from '../src/core/file-task-property-draft';
+import { TaskWriter } from '../src/core/task-writer';
+import { editorMappedProperties, type FileTaskPropertyChange } from '../src/core/file-task-property-draft';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -284,9 +285,11 @@ test('missing source keeps the complete draft and baseline', async () => {
 
 // Rebase integration runs the real source scanner, parser and serializer against an unsaved native buffer.
 
-const Main = methods('main.ts', ['readTaskEditorSource', 'saveSynchronizedTaskEditor', 'parsedTaskFromIndexed'], {
+const Main = methods('main.ts', ['readTaskEditorSource', 'saveSynchronizedTaskEditor', 'parsedTaskFromIndexed',
+ 'applyEditedTaskDirectFromView', 'setParsedTaskField', 'applyTaskEditorTimerPayloadToParsedTask', 'buildFieldPayload', 'applyTaskEditorSaveIntentToPayload',
+ 'getParentLinkExpectedFields', 'parentLinkReplacementPayload', 'inheritFieldsOnParentLink', 'persistTaskMutationWithFollowingOverride'], {
  TFile, scanFileWithMappings, readTaskEditorMarkdown, readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches, editorMappedProperties, getNativePropertyIndex: () => ({getTypes: () => ({})}),
- isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, mergeTaskEditorSource, serializeTask,
+ isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
  localNow: () => '2026-01-01T10:00:00',
  buildTaskEditorOperonField: (key: string, value: string) => ({ key, value, rawValue: value, sourceKey: key, type: 'text', isCanonical: true, containerRange: { from: 0, to: 0 }, valueRange: { from: 0, to: 0 } }),
 });
@@ -300,6 +303,165 @@ function mainFixture(content: string, format: 'inline' | 'yaml' = 'inline') {
  });
  return { ...f, native, main, duplicate: () => { duplicate = true; }, remove: () => { task = null; } };
 }
+
+// Exercise the real synchronized save, domain payload and TaskWriter against native YAML.
+function fileEditorFixture(content: string, names: Record<string, string> = {}) {
+ const f = mainFixture(content, 'yaml'), m = f.main;
+ f.file.stat.ctime = new Date(2026, 0, 10, 8).getTime();
+ const aliases: Record<string, string> = { dateScheduled: 'scheduled', ...names };
+ const mappings = DEFAULT_SETTINGS.keyMappings.map(mapping => aliases[mapping.canonicalKey]
+  ? { ...mapping, visiblePropertyName: aliases[mapping.canonicalKey] } : mapping);
+ m.settings.keyMappings = mappings;
+ m.parseInlineTaskLine = (line: string, n: number, path: string) => parseTaskLine(line, n, path, mappings);
+ m.writer = new TaskWriter(f.app, m.indexer, mappings);
+ const timestamps: string[] = [];
+ const noop = () => undefined;
+ m.indexer.forceReindexFilePathAfterMutation = noop;
+ Object.assign(m, {
+  maybeApplyScheduledAutomationToParsedTask: noop, preserveAuthoritativeRepeatOccurrenceDate: noop,
+  validateDependencyPayloadChanges: () => true, guardTaskStatusChangeOrShow: () => true,
+  maybeApplyPeriodicNoteParentRealignmentToPayload: noop, resolveEditorRepeatTemporalScope: () => ({ action: 'proceed' }),
+  isPendingRepeatIdentityCommitted: () => true, sanitizeTaskFileName: (name: string) => name,
+  syncDependencyPayloadChanges: noop, syncRepeatSeriesEntryIfNeeded: noop, applyInlineRepeatCompletionModeIfRequested: noop,
+  maybeCreateRecurringOccurrence: noop, resolveAfterTaskForRecurrenceMaterialization: noop,
+  refreshAggregateTotalsAfterTaskMutation: (_before: unknown, _after: unknown, options: { modifiedTimestamp: string }) => timestamps.push(options.modifiedTimestamp),
+  scheduleProjectSerialIndexReconcile: noop, refreshViews: noop,
+ });
+ async function save(fields: string, changedKeys: string[], fileProperties?: FileTaskPropertyChange[], timerPayload: Record<string, string> = {}) {
+  const baseline = (await m.readTaskEditorSource('task001')).state;
+  return m.saveSynchronizedTaskEditor({
+   taskLine: '- [ ] task {{operonId:: task001}} ' + fields, isNew: false, fileProperties,
+   sourceSync: { operonId: 'task001', baseline, changedKeys },
+  }, (request: unknown, current: unknown) => m.applyEditedTaskDirectFromView(current, request, timerPayload));
+ }
+ return { ...f, save, timestamps };
+}
+
+const dates = ['scheduled: 2026-12-05', 'dateScheduled: 2026-12-12'];
+const yamlTask = (extra: string) => [
+ '---', 'operonId: task001', 'priority: A # keep', 'datetimeCreated: 2026-01-01', 'datetimeModified: 2026-01-01T08:00:00',
+ extra, '---', 'Markdown body', '',
+].join('\n');
+const modified = (text: string) => text.replace('2026-01-01T08:00:00', '2026-01-01T10:00:00');
+
+for (const [label, source] of [
+ ['mapped then canonical', dates.join('\n')], ['canonical then mapped', [...dates].reverse().join('\n')],
+ ['equal dates', dates[0] + '\ndateScheduled: 2026-12-05'], ['empty alias', dates[0] + '\ndateScheduled:'],
+ ['null and empty string', 'scheduled: null\ndateScheduled: ""'], ['only canonical', dates[1]], ['only mapped', dates[0]],
+ ['typed fields', 'scheduled: 2026-12-05T13:00\n# private metadata\nFlag: false\nMixed: [0, "0", true]\nNested:\n  keep: "yes"\ntags: [foo, bar]'],
+]) test('File Task priority preserves exact unrelated YAML and body — ' + label, async () => {
+ const sourceText = yamlTask(source), f = fileEditorFixture(sourceText);
+ assert.ok(await f.save('{{priority:: B}}', ['priority']));
+ assert.equal(f.disk(), modified(sourceText).replace('priority: A', 'priority: B'));
+ assert.equal(f.counts().saves, 1);
+ assert.deepEqual(f.timestamps, ['2026-01-01T10:00:00']);
+});
+
+test('File Task Notes and Additional commit together without rewriting date aliases or CRLF', async () => {
+ const content = yamlTask([...dates, 'note: before', 'Count: 0 # quantity'].join('\n')).replace(/\n/g, '\r\n');
+ const f = fileEditorFixture(content);
+ assert.ok(await f.save('{{note:: after}}', ['note'], [
+  { propertyName: 'Count', expected: { present: true, value: 0 }, value: 3, nativeType: 'number', preserveSource: true },
+ ]));
+ assert.equal(f.disk(), modified(content).replace('note: before', 'note: after').replace('Count: 0', 'Count: 3'));
+ assert.equal(f.counts().saves, 1);
+});
+
+test('Additional alone preserves both dates and refuses a stale expected value', async () => {
+ const content = yamlTask([...dates, 'Author: old'].join('\n'));
+ for (const value of ['stale', 'old']) {
+  const f = fileEditorFixture(content);
+  const result = await f.save('', [], [{ propertyName: 'Author', expected: { present: true, value }, value: 'new', nativeType: 'text' }]);
+  assert.equal(!!result, value === 'old');
+  assert.equal(f.disk(), value === 'old' ? modified(content).replace('Author: old', 'Author: new') : content);
+  assert.equal(f.timestamps.length, Number(value === 'old'));
+ }
+});
+
+test('File Task no-op does not backfill timestamps or trigger a parent refresh', async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content);
+ assert.ok(await f.save('', []));
+ assert.equal(f.disk(), content);
+ assert.deepEqual(f.counts(), { transactions: 0, writes: 0, saves: 0 });
+ assert.deepEqual(f.timestamps, []);
+});
+
+test('File Task never merges two targeted date aliases or rewrites an anchored value', async () => {
+ for (const source of [dates.join('\n'), 'scheduled: &day 2026-12-05\nMirror: *day']) {
+  const content = yamlTask(source), f = fileEditorFixture(content);
+  assert.equal(await f.save('{{scheduled:: 2026-12-20}}', ['dateScheduled']), false);
+  assert.equal(f.disk(), content);
+  assert.equal(f.counts().saves, 0);
+ }
+});
+
+test('File Task updates the sole existing alias in place, including an explicit clear', async () => {
+ for (const day of ['2026-12-20', '']) {
+  const content = yamlTask(dates[1]), f = fileEditorFixture(content);
+  assert.ok(await f.save(day ? '{{scheduled:: ' + day + '}}' : '', ['dateScheduled']));
+  const doc = readFileTaskPropertyDocument(f.disk())!;
+  assert.equal(doc.frontmatter.dateScheduled, day || null);
+  assert.ok(doc.order.includes('dateScheduled'));
+  assert.ok(!doc.order.includes('scheduled'));
+ }
+});
+
+test('Explicit empty property removal only touches the requested name and Modified', async () => {
+ const content = yamlTask([...dates, 'Empty:', 'Keep: null'].join('\n')), f = fileEditorFixture(content);
+ assert.ok(await f.save('', [], [{ propertyName: 'Empty', expected: { present: true, value: null }, value: null, remove: true, preserveSource: true }]));
+ assert.equal(f.disk(), modified(content).replace('Empty:\n', ''));
+});
+
+test('Priority preserves explicit creation values and only backfills a missing creation key', async () => {
+ for (const created of ['datetimeCreated:', 'dateCreated: null', 'datetimeCreated: ["2026-01-02", "2026-01-03"]', 'DateCreated: ""', '']) {
+  const content = yamlTask(dates[0]).replace('datetimeCreated: 2026-01-01\n', created ? created + '\n' : '');
+  const f = fileEditorFixture(content);
+  assert.ok(await f.save('{{priority:: B}}', ['priority']));
+  const expected = modified(content).replace('priority: A', 'priority: B');
+  assert.equal(f.disk(), created ? expected : expected.replace('\n---\nMarkdown', '\ndatetimeCreated: 2026-01-10T08:00:00\n---\nMarkdown'));
+ }
+});
+
+test('Priority does not replace a non-timestamp Modified property with a scalar', async () => {
+ for (const modified of ['["first", "second"]', 'private text', 'false']) {
+  const content = yamlTask(dates[0]).replace('2026-01-01T08:00:00', modified);
+  const f = fileEditorFixture(content);
+  assert.ok(await f.save('{{priority:: B}}', ['priority']));
+  assert.equal(f.disk(), content.replace('priority: A', 'priority: B'));
+ }
+});
+
+test('A mapping cannot transfer ownership of a reserved property to a managed edit', async () => {
+ const content = yamlTask('tags: [trip, travel]').replace('datetimeModified: 2026-01-01T08:00:00\n', '');
+ const f = fileEditorFixture(content, { datetimeModified: 'tags' });
+ assert.equal(await f.save('{{priority:: B}}', ['priority']), false);
+ assert.equal(f.disk(), content);
+ assert.equal(f.counts().saves, 0);
+});
+
+test('A Priority already applied in the source is a no-op even if the draft was dirty', async () => {
+ const content = yamlTask(dates[0]), f = fileEditorFixture(content);
+ assert.ok(await f.save('{{priority:: A}}', ['priority']));
+ assert.equal(f.disk(), content);
+ assert.deepEqual(f.counts(), { transactions: 0, writes: 0, saves: 0 });
+});
+
+test('File Task saves still include changes issued by task rules and the active timer', async () => {
+ const content = yamlTask([...dates, 'duration: 1', 'status: Open'].join('\n')), f = fileEditorFixture(content);
+ f.main.maybeApplyScheduledAutomationToParsedTask = (task: { fields: { key: string; value: string }[] }) => {
+  task.fields.find(field => field.key === 'status')!.value = 'Planned';
+ };
+ assert.ok(await f.save('{{priority:: B}}', ['priority'], [], { duration: '5' }));
+ assert.equal(f.disk(), modified(content).replace('priority: A', 'priority: B').replace('status: Open', 'status: Planned').replace('duration: 1', 'duration: 5'));
+});
+
+test('Malformed frontmatter never falls back to a full Task Editor rewrite', async () => {
+ const content = yamlTask('scheduled: 2026-12-05\nscheduled: 2026-12-12'), f = fileEditorFixture(content);
+ await assert.rejects(f.save('{{priority:: B}}', ['priority']));
+ assert.equal(f.disk(), content);
+ assert.equal(f.counts().saves, 0);
+});
+
 const inline = '- [ ] original {{operonId:: task001}} {{priority:: A}}';
 for (const remoteFirst of [true, false]) test(`native description plus editor priority survive either refresh order (${remoteFirst})`, async () => {
  const f = mainFixture(inline), baseline = (await f.main.readTaskEditorSource('task001')).state;

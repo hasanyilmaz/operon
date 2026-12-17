@@ -56,7 +56,12 @@ export interface TaskWriteOptions {
     sourceTask?: IndexedTask;
     sourcePathBeforeRename?: string;
     inlinePropertyDraft?: readonly InlinePropertyChange[];
-    filePropertyDraft?: { changes: readonly FileTaskPropertyChange[]; body?: { expectedContent: string; content: string } };
+    filePropertyDraft?: {
+        changes: readonly FileTaskPropertyChange[];
+        /** The synchronized Task Editor supplies only the managed properties it intends to change. */
+        patchManagedFields?: boolean;
+        body?: { expectedContent: string; content: string };
+    };
     mode?: 'merge' | 'replace';
     reindex?: 'scheduled' | 'none';
     touchAncestors?: boolean;
@@ -1552,19 +1557,26 @@ export class TaskWriter {
     private renderFilePropertyDraft(content: string, operonId: string, fieldValues: Record<string, string>, draft: NonNullable<TaskWriteOptions['filePropertyDraft']>, mode: 'merge' | 'replace' = 'merge', createdAt?: number): string | null {
         const document = readFileTaskPropertyDocument(content);
         if (!document || !fileTaskPropertyIdentityMatches(document.frontmatter, operonId, this.keyMappings)
-            || !canApplyFileTaskPropertyChanges(document.frontmatter, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.())
+            || ((!draft.patchManagedFields || draft.changes.length > 0)
+                && !canApplyFileTaskPropertyChanges(document.frontmatter, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.()))
             || draft.body && document.body !== draft.body.expectedContent) return null;
         const nextFields = { ...fieldValues };
-        const createdPresent = getManagedYamlAliases('datetimeCreated', this.keyMappings).some(key => {
-            const raw = this.stringifyFrontmatterScalar(document.frontmatter[key]); return raw !== null && raw.trim() !== '';
-        });
+        const createdAliases = getManagedYamlAliases('datetimeCreated', this.keyMappings);
+        // Explicit null, blank or structured creation metadata is not a missing field.
+        const createdPresent = draft.patchManagedFields
+            ? document.order.some(name => createdAliases.some(alias => alias.toLowerCase() === name.toLowerCase()))
+            : createdAliases.some(key => {
+                const raw = this.stringifyFrontmatterScalar(document.frontmatter[key]);
+                return raw !== null && raw.trim() !== '';
+            });
         if (createdAt !== undefined && !Object.prototype.hasOwnProperty.call(nextFields, 'datetimeCreated') && !createdPresent) {
             const created = resolveYamlTaskCreatedBackfillValue(createdAt ?? 0);
             if (created) nextFields.datetimeCreated = created;
         }
         const nativeMappings = this.keyMappings.filter(mapping => draft.changes.some(change => change.nativeType && [mapping.canonicalKey, mapping.visiblePropertyName].some(alias => alias.toLowerCase() === change.propertyName.toLowerCase())));
         for (const mapping of nativeMappings) delete nextFields[mapping.canonicalKey];
-        const plan = applyYamlTaskFieldValues(document.frontmatter, nextFields, mode, this.keyMappings.filter(mapping => !nativeMappings.includes(mapping)));
+        const plan = applyYamlTaskFieldValues(document.frontmatter, nextFields, draft.patchManagedFields ? 'patch' : mode,
+            this.keyMappings.filter(mapping => !nativeMappings.includes(mapping)));
         for (const change of draft.changes) {
             if (change.mappedKey) for (const alias of getManagedYamlAliases(change.mappedKey, this.keyMappings)) {
                 if (alias !== change.propertyName) { delete document.frontmatter[alias]; plan.blankYamlKeys.delete(alias); }
@@ -1573,7 +1585,7 @@ export class TaskWriter {
             if (change.remove) delete document.frontmatter[change.propertyName];
             else document.frontmatter[change.propertyName] = change.value;
         }
-        if (draft.changes.some(change => change.preserveSource || change.mappedKey)) {
+        if (draft.patchManagedFields || draft.changes.some(change => change.preserveSource || change.mappedKey)) {
             const original = readFileTaskPropertyDocument(content)!;
             const changes: PropertyEditorChange[] = [];
             for (const name of new Set([...original.order, ...Object.keys(document.frontmatter)])) {
@@ -1581,7 +1593,8 @@ export class TaskWriter {
                 const next = readRawYamlPropertyExpectation(document.frontmatter, name);
                 if (JSON.stringify(original.frontmatter[name]) === JSON.stringify(document.frontmatter[name]) && !!expected?.present === !!next?.present) continue;
                 if (!expected || !next) return null;
-                changes.push({ name, expected, value: next.value ?? null, ...(!next.present ? { remove: true } : {}) });
+                const value = draft.patchManagedFields && plan.blankYamlKeys.has(name) ? null : next.value ?? null;
+                changes.push({ name, expected, value, ...(!next.present ? { remove: true } : {}) });
             }
             const patched = planFileTaskPropertyWrite(content, this.keyMappings, changes);
             if (patched.status !== 'ready') return null;
@@ -1614,12 +1627,10 @@ export class TaskWriter {
             try {
                 await this.processMarkdown(file, content => {
                     const currentTask = this.indexer.getTask(task.operonId);
-                    const document = readFileTaskPropertyDocument(content);
+                    // renderFilePropertyDraft verifies raw identity, typed changes and body against this same source.
                     if (options.canCommit?.() === false || !currentTask || currentTask.primary.format !== 'yaml'
-                        || !this.matchesCompoundSourceLocation(currentTask, file, options) || this.blockDuplicateConflict(task.operonId)
-                        || !document || !fileTaskPropertyIdentityMatches(document.frontmatter, task.operonId, this.keyMappings)
-                        || !canApplyFileTaskPropertyChanges(document.frontmatter, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.())
-                        || (draft.body && document.body !== draft.body.expectedContent)) throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
+                        || !this.matchesCompoundSourceLocation(currentTask, file, options) || this.blockDuplicateConflict(task.operonId))
+                        throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
                     if (options.expectedFieldValues) {
                         const indexedFile = options.expectedFieldValues['_checkbox'] === undefined ? undefined : file;
                         const expected = this.prepareIndexedYamlExpectedFields(content, options.expectedFieldValues, task, indexedFile);
