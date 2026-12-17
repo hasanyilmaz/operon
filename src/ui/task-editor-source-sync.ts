@@ -3,7 +3,7 @@ import type { TFile } from 'obsidian';
 import type { KeyMapping } from '../types/settings';
 import type { InlinePropertyDefinitions } from '../core/inline-property-definitions';
 import { readParsedInlinePropertyProjection, type InlinePropertySnapshot } from '../core/inline-property-source';
-import { rawYamlPropertyExpectationsEqual, readRawYamlPropertyExpectation, type RawYamlPropertyExpectation } from '../core/raw-yaml-property';
+import { rawYamlPropertyExpectationsEqual, rawYamlPropertyValuesEqual, readRawYamlPropertyExpectation, type RawYamlPropertyExpectation } from '../core/raw-yaml-property';
 import type { TaskEditorSaveRequest } from './task-editor-content';
 import { readFileTaskPropertyDocument, type EditorMappedProperty } from '../core/file-task-property-draft';
 import type { OperonField, ParsedTask } from '../types/fields';
@@ -189,7 +189,7 @@ export function planTaskEditorSave(
 		const key = change.mappedKey;
 		const [inline] = readParsedInlinePropertyProjection(current.parsed, { [name]: change.type }, mappings, definitions).properties;
 		if (change.mutation.kind === 'remove' ? !inline.present : inline.state === 'valid'
-			&& rawYamlPropertyExpectationsEqual({ present: true, value: inline.value }, { present: true, value: change.mutation.value })) {
+			&& rawYamlPropertyValuesEqual(inline.value, change.mutation.value)) {
 			matchedInline.push(inline);
 			if (key) changed.delete(key);
 			return false;

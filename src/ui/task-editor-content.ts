@@ -33,7 +33,7 @@ export { scheduleTaskEditorReminderFocus } from './editor-property-format';
 
 import { App, getIcon, Notice, Platform, setIcon, Setting, TFile } from 'obsidian';
 import { type FileTaskPropertyChange } from '../core/file-task-property-draft';
-import { isEmptyFilePropertyValue, isSupportedRawYamlPropertyValue, rawYamlPropertyExpectationsEqual, type RawYamlPropertyExpectation, type RawYamlPropertyValue } from '../core/raw-yaml-property';
+import { isEmptyFilePropertyValue, isSupportedRawYamlPropertyValue, rawYamlPropertyExpectationsEqual, rawYamlPropertyValuesEqual, type RawYamlPropertyExpectation, type RawYamlPropertyValue } from '../core/raw-yaml-property';
 import { OperonIndexer } from '../indexer/indexer';
 import { PinnedCache } from '../storage/pinned-cache';
 import { showSearchableFieldPicker } from './field-pickers/searchable-field-picker';
@@ -3163,7 +3163,7 @@ export class TaskEditorContent extends EditorPropertyFields {
      && entry.readonly === previous.readonly && entry.readOnlyReason === previous.readOnlyReason && JSON.stringify(entry.inline) === JSON.stringify(previous.inline)
      && (entry.baseline === previous.baseline || (!!entry.baseline && !!previous.baseline && rawYamlPropertyExpectationsEqual(entry.baseline, previous.baseline)))
      && (Object.is(entry.value, previous.value) || (isSupportedRawYamlPropertyValue(entry.value) && isSupportedRawYamlPropertyValue(previous.value)
-      && rawYamlPropertyExpectationsEqual({ present: true, value: entry.value }, { present: true, value: previous.value })));
+      && rawYamlPropertyValuesEqual(entry.value, previous.value)));
    });
    this.fileProperties = next;
    this.filePropertyUnavailable = false;
@@ -3262,7 +3262,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 
  protected setFilePropertyValue(name: string, value: RawYamlPropertyValue): void {
   const entry = this.fileProperties.get(name);
-  if (!entry || !this.canEditFileProperty(entry) || !isSupportedRawYamlPropertyValue(entry.value) || !entry.pending && !entry.remove && rawYamlPropertyExpectationsEqual({ present: true, value: entry.value }, { present: true, value })) return;
+  if (!entry || !this.canEditFileProperty(entry) || !isSupportedRawYamlPropertyValue(entry.value) || !entry.pending && !entry.remove && rawYamlPropertyValuesEqual(entry.value, value)) return;
   entry.pending = false;
   entry.remove = false;
   entry.value = Array.isArray(value) ? [...value] : value;
@@ -5473,7 +5473,7 @@ export class TaskEditorContent extends EditorPropertyFields {
     const snapshot = isTaskEditorSaveCommit(saveResult) ? saveResult.filePropertySnapshots?.find(item => item.propertyName === change.propertyName)?.expectation : undefined;
     const committed = snapshot ?? { present: !change.remove, value: result ? result.value : change.value };
     if (entry) {
-     if (!!entry.remove === !!change.remove && rawYamlPropertyExpectationsEqual({ present: true, value: entry.value as RawYamlPropertyValue }, { present: true, value: change.value })) {
+     if (!!entry.remove === !!change.remove && rawYamlPropertyValuesEqual(entry.value, change.value)) {
       if (!committed.present) this.fileProperties.delete(change.propertyName);
       else entry.value = Array.isArray(committed.value) ? [...committed.value] : committed.value;
      }
@@ -5487,7 +5487,7 @@ export class TaskEditorContent extends EditorPropertyFields {
     const committed = isTaskEditorSaveCommit(saveResult) ? saveResult.inlineProperties?.find(item => item.sourceName.toLowerCase() === change.sourceName.toLowerCase()) : undefined;
     if (!entry || !committed) continue;
     const acknowledged = committed.state === 'valid' ? committed.value : committed.rawValue ?? null;
-    if (change.mutation.kind === 'remove' && entry.remove || change.mutation.kind === 'set' && !entry.remove && rawYamlPropertyExpectationsEqual({ present: true, value: entry.value as RawYamlPropertyValue }, { present: true, value: change.mutation.value })) {
+    if (change.mutation.kind === 'remove' && entry.remove || change.mutation.kind === 'set' && !entry.remove && rawYamlPropertyValuesEqual(entry.value, change.mutation.value)) {
      if (!committed.present) this.fileProperties.delete(change.sourceName);
      else entry.value = Array.isArray(acknowledged) ? [...acknowledged] : acknowledged;
     }

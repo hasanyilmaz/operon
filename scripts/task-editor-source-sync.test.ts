@@ -1261,6 +1261,35 @@ test('replacement file cannot inherit a previously opened editor intent', async 
  assert.equal(result,false); assert.equal(calls,0);
 });
 
+for (const inline of [false, true]) for (const list of [false, true]) {
+ test(`late save retains a newer signed zero (inline=${inline}, list=${list})`, () => {
+  const { file } = nativeFixture(), sessions = new TaskEditorDrafts();
+  const value = list ? [0] : 0, later = list ? [-0] : -0;
+  const type = list ? 'list' : 'number';
+  const committed = state();
+  const record = {
+   baseline: committed, draft: committed, keys: [], removed: new Map(), removedInline: new Map(),
+   mapped: {}, properties: new Map(), conflicts: [], scheduledWorkflow: false,
+   mode: 'keep-completed', originalMode: 'keep-completed',
+  } satisfies EditorDraft;
+  for (const next of [later, value]) {
+   record.properties.set('Amount', { value: next, baseline: { present: true, value: 1 } });
+   sessions.park(file, 'task1', record);
+   sessions.settle(file, 'task1', record, committed, {
+    canonicalState: committed, inlineProperties: inline ? [{ sourceName: 'Amount', type, present: true, value, state: 'valid' }] : [],
+   }, inline ? [] : [{ propertyName: 'Amount', expected: { present: true, value: 1 }, value }],
+   inline ? [{ sourceName: 'Amount', type, expected: { present: true }, mutation: { kind: 'set', value } }] : [],
+   record.mode, () => false);
+   const draft = sessions.take(file, 'task1');
+   if (Object.is(next, value)) assert.equal(draft, undefined);
+   else {
+    assert.deepEqual(draft?.properties.get('Amount')?.value, later);
+    assert.deepEqual(draft?.properties.get('Amount')?.baseline?.value, value);
+   }
+  }
+ });
+}
+
 test('two sessions of the same task never steal each other’s draft or accept an old acknowledgement', () => {
  const file = nativeFixture().file, sessions = new TaskEditorDrafts();
  const a = { draft:state({priority:'C'}) } as EditorDraft;

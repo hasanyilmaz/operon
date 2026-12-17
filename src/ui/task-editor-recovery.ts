@@ -1,4 +1,5 @@
 import { remainingScheduledEdit, type ScheduledEdit } from '../core/editor-scheduled';
+import { rawYamlPropertyValuesEqual } from '../core/raw-yaml-property';
 import type { TFile } from 'obsidian';
 import type { EditorMappedProperty, FileTaskPropertyChange } from '../core/file-task-property-draft';
 import type { InlinePropertyChange } from '../core/inline-property-source';
@@ -83,7 +84,7 @@ export class TaskEditorDrafts {
 			if (!yaml && !inline) continue;
 			const removed = yaml?.remove || inline?.mutation.kind === 'remove';
 			const value = inline?.mutation.kind === 'set' ? inline.mutation.value : yaml?.value;
-			if (!!removed === !!entry.remove && (removed || JSON.stringify(entry.value) === JSON.stringify(value))) {
+			if (!!removed === !!entry.remove && (removed || rawYamlPropertyValuesEqual(entry.value, value))) {
 				record.properties.delete(name);
 			} else if (yaml) {
 				entry.baseline = saveResult.filePropertySnapshots?.find(item => item.propertyName === name)?.expectation
