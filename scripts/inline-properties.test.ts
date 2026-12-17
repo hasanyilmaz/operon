@@ -124,6 +124,28 @@ test('editor rebases current raw tokens, duplicates and empty mapped values, wit
  assert.ok(result.includes('{{priority:: A}}'));
  assert.equal(mergeInlineEditorSource(before.replace('Values:: ','Values:: 9'),submitted.replace('Values:: ','Values:: 4'),parseTaskLine(before,0,'',mappings)!.fields,mappings),null);
 });
+test('parent linking only infers missing text properties and respects explicit native edits',()=>{
+ const mappings:KeyMapping[]=[{canonicalKey:'area',visiblePropertyName:'Area',type:'text',enabled:true,isSystem:false,sync:'auto'}];
+ const definitions=retainInlinePropertyDefinition(undefined,{sourceName:'Area',type:'text',encoding:'vault-v1'});
+ const source='- [ ] Child {{operonId:: ABC1234}}';
+ const linked=source+' {{parentTask:: DEF5678}}';
+ const baseline=parseTaskLine(source,0,'',mappings)!.fields;
+ const submitted=linked+' {{Area:: [[Research]]}}';
+ const merged=mergeInlineEditorSource(source,submitted,baseline,mappings,definitions);
+ assert.ok(merged);
+ assert.equal(readInlinePropertyProjection(merged,'',{Area:'text'},mappings,definitions)?.properties[0].value,'[[Research]]');
+ const existing=source+' {{Area:: Own}}';
+ assert.equal(mergeInlineEditorSource(existing,submitted,parseTaskLine(existing,0,'',mappings)!.fields,mappings,definitions),null);
+ assert.equal(mergeInlineEditorSource(source,source+' {{Area:: New}}',baseline,mappings,definitions),null);
+ assert.equal(mergeInlineEditorSource(source,submitted+' {{Area:: Duplicate}}',baseline,mappings,definitions),null);
+ const explicit=mergeInlineEditorSource(source,submitted,baseline,mappings,definitions,[
+  {sourceName:'Area',type:'text',expected:{present:false},mutation:{kind:'set',value:'Explicit'}},
+ ]);
+ assert.ok(explicit);
+ assert.equal(readInlinePropertyProjection(explicit,'',{Area:'text'},mappings,definitions)?.properties[0].value,'Explicit');
+ const lists=retainInlinePropertyDefinition(undefined,{sourceName:'Area',type:'list',encoding:'vault-v1'});
+ assert.equal(mergeInlineEditorSource(source,linked+' {{Area:: 1; 2}}',baseline,[{...mappings[0],type:'list'}],lists),null);
+});
 test('mapped native preparation and real guarded writer keep public string list members as strings',()=>{
  const mapping:KeyMapping={canonicalKey:'Values',visiblePropertyName:'Values',type:'list',enabled:true,isSystem:false,sync:'auto'};
  const definitions=retainInlinePropertyDefinition(undefined,{sourceName:'Values',type:'list',encoding:'vault-v1'});

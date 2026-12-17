@@ -3,6 +3,9 @@ import test from 'node:test';
 import { DEFAULT_SETTINGS } from '../src/types/settings';
 import type { IndexedTask } from '../src/types/fields';
 import { parseTaskLine } from '../src/core/parser';
+import { retainInlinePropertyDefinition } from '../src/core/inline-property-definitions';
+import { mergeInlineEditorSource, readInlinePropertyProjection } from '../src/core/inline-property-source';
+import { resolveParentLinkInheritance } from '../src/core/subtask-inheritance';
 import { collectPlainCheckboxLines } from '../src/core/plain-checkbox-lines';
 import { planInlineTaskParentPlacement, type InlineParentPlacementInput, type InlineParentPlacementPlan } from '../src/core/inline-task-parent-placement';
 
@@ -35,6 +38,28 @@ function requireMove(result: InlineParentPlacementPlan) {
 function ownCheckboxes(content: string, id: string) {
 	return collectPlainCheckboxLines(content, '', mappings, { kind: 'inline', operonId: id }, 'contiguous').map(item => item.rawLine);
 }
+
+test('linking a file parent moves the child with its inherited vault-v1 text property', () => {
+	const keyMappings = [...mappings, {
+		canonicalKey: 'area', visiblePropertyName: 'Area', type: 'text', enabled: true, isSystem: false, sync: 'auto',
+	} as const];
+	const definitions = retainInlinePropertyDefinition(undefined, { sourceName: 'Area', type: 'text', encoding: 'vault-v1' });
+	const source = moving('');
+	const args = input(source, fileBody('# Backlog'), { fileParent: true, keyMappings });
+	const settings = { ...DEFAULT_SETTINGS, keyMappings, inheritPropertiesOnParentLink: true, childTaskInheritanceFields: ['area'] };
+	const inherited = resolveParentLinkInheritance({ ...args.task, tags: [] }, { parentTask: 'parent1' }, settings,
+		() => ({ fieldValues: { area: 'Research' }, tags: [] }));
+	assert.equal(inherited.area, 'Research');
+	const baseline = parseTaskLine(source, 0, 'Source.md', keyMappings)!.fields;
+	const submitted = moving() + ' {{Area:: ' + inherited.area + '}}';
+	const merged = mergeInlineEditorSource(source, submitted, baseline, keyMappings, definitions);
+	assert.ok(merged);
+	const plan = requireMove(planInlineTaskParentPlacement({ ...args, updatedSourceContent: merged }));
+	assert.equal(plan.writes[1].nextContent, '');
+	const line = plan.writes[0].nextContent.split('\n').find(row => row.includes('moving1'))!;
+	assert.equal(readInlinePropertyProjection(line, 'Target.md', { Area: 'text' }, keyMappings, definitions)?.properties[0].value, 'Research');
+	assert.equal(mergeInlineEditorSource(source + ' {{Area:: Concurrent}}', submitted, baseline, keyMappings, definitions), null);
+});
 
 test('disabled and non-inline sources are no-ops, even without parseable content', () => {
 	const args = input('', '');
