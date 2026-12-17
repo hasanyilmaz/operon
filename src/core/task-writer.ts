@@ -1686,7 +1686,7 @@ export class TaskWriter {
             for (const name of new Set([...document.order, ...Object.keys(document.frontmatter)])) {
                 const expected = readRawYamlPropertyExpectation(original, name);
                 const next = readRawYamlPropertyExpectation(document.frontmatter, name);
-                if (original[name] === document.frontmatter[name] || expected && next && rawYamlPropertyExpectationsEqual(expected, next)) continue;
+                if (Object.is(original[name], document.frontmatter[name]) || expected && next && rawYamlPropertyExpectationsEqual(expected, next)) continue;
                 if (!expected || !next) return null;
                 const value = draft.patchManagedFields && plan.blankYamlKeys.has(name) ? null : next.value ?? null;
                 const insertEmpty = !expected.present && draft.changes.some(change => change.propertyName === name && !change.remove);

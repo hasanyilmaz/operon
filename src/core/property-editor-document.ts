@@ -96,8 +96,9 @@ function splitPropertyValue(source: string, indent: string): { comment: string; 
  const block = /^[ \t]*[|>]([1-9+-]*)/u.exec(first);
  // Anchors, aliases and explicit tags can change the interpretation of other fields.
  if (/^[ \t]*[&*!]/u.test(first)) return null;
+ // Allow wrapped quoted text only when no comment can be lost.
  const { comment, continued } = scanPropertyLine(first);
- if (continued) return null;
+ if (continued && (!/^[ \t]*["']/u.test(first) || source.includes('#'))) return null;
  let end = lines.length;
  if (block) {
   const explicit = /[1-9]/u.exec(block[1]);
@@ -114,7 +115,11 @@ function splitPropertyValue(source: string, indent: string): { comment: string; 
  }
  while (end > 1 && (lines[end - 1].trim() === '' || lines[end - 1].startsWith(indent + '#')
   || !block && /^[ \t]*#/u.test(lines[end - 1]))) end--;
- if (!block && lines.slice(1, end).some(line => {
+ // Blank lines following |+ or >+ are value content, even at the end of a list.
+ if (/^\s*(?:-\s+)?[|>][1-9]?\+/u.test(lines[end - 1] ?? '')) {
+  while (end < lines.length && !lines[end].trim()) end++;
+ }
+ if (!block && !continued && lines.slice(1, end).some(line => {
   const scan = scanPropertyLine(line.replace(/^[ \t]*-[ \t]+/u, ''));
   return /^[ \t]*-[ \t]+[&*!]/u.test(line) || scan.comment >= 0 || scan.continued;
  })) return null;
