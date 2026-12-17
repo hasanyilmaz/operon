@@ -23,6 +23,17 @@ export interface EditorDraft {
 	source?: TaskEditorSourceState;
 }
 
+// Held edits retain the value (or absence) seen before the save or refresh.
+export function mergeEditorMappings(current: EditorDraft['mapped'], previous: EditorDraft['mapped'], held: readonly string[]) {
+	const next = { ...current };
+	for (const field of held) {
+		const key = field === '_tags' ? 'tags' : field;
+		if (previous[key]) next[key] = previous[key];
+		else delete next[key];
+	}
+	return next;
+}
+
 // Receipts can omit held properties or include values already saved elsewhere.
 // Preserve the first match, just as a lookup by name would.
 function propertyLookup<T>(items: readonly T[] | undefined, changes: number, name: (item: T) => string) {
@@ -136,18 +147,15 @@ export class TaskEditorDrafts {
 	settle(file: TFile, id: string, record: EditorDraft, submitted: TaskEditorSourceState,
 		saveResult: TaskEditorSaveCommit, savedFileProperties: FileTaskPropertyChange[], savedInlineProperties: InlinePropertyChange[],
 		savedInlineCompletionMode: EditorDraft['mode'], held: string[],
-		submittedScheduledEdit?: EditorDraft['scheduledEdit']): void {
+		submittedScheduledEdit?: EditorDraft['scheduledEdit'], later = taskEditorChangedKeys(submitted, record.draft)): void {
 		if (!this.files.get(file)?.get(id)?.has(record)) return;
 		const pending = saveResult.pending ?? [];
-		const later = taskEditorChangedKeys(submitted, record.draft);
 		if (record.scheduledEdit && record.scheduledEdit !== submittedScheduledEdit) later.push('dateScheduled');
 		record.keys = [...new Set([...held, ...later])];
 		record.baseline = mergeTaskEditorSource(saveResult.canonicalState, record.baseline, held);
 		record.source = saveResult.canonicalState;
 		if (record.source.mappedProperties) {
-			const mapped = { ...record.source.mappedProperties };
-			for (const key of held) if (record.mapped[key]) mapped[key] = record.mapped[key];
-			record.mapped = mapped;
+			record.mapped = mergeEditorMappings(record.source.mappedProperties, record.mapped, held);
 		}
 		record.conflicts = pending;
 		if (!held.includes('dateScheduled')) record.scheduledEdit = remainingScheduledEdit(record.scheduledEdit, submittedScheduledEdit);

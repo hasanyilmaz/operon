@@ -1,6 +1,6 @@
 import { readRawYamlPropertyExpectation } from '../src/core/raw-yaml-property';
 import { inspectEditorDate, remainingScheduledEdit, dateNeedsConsent, type ScheduledEdit } from '../src/core/editor-scheduled';
-import { acknowledgeEditorProperties, TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
+import { acknowledgeEditorProperties, mergeEditorMappings, TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
 import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
 import { findInlinePropertyTask, mergeInlineEditorSource } from '../src/core/inline-property-source';
 import { resolvePeriodicParentRealignment } from '../src/core/periodic-note-parent-realignment';
@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
-import { editorFieldValue, planTaskEditorSave, mergeTaskEditorSource, taskEditorChangedKeys, type TaskEditorSourceState } from '../src/ui/task-editor-source-sync';
+import { editorFieldValue, editorPropertyReceipts, planTaskEditorSave, mergeTaskEditorSource, taskEditorChangedKeys, type TaskEditorSourceState } from '../src/ui/task-editor-source-sync';
 import { MarkdownSourceBusy } from '../src/core/task-markdown-source';
 import { createTaskEditorMarkdownSource, PropertyEditorSourceConflict } from '../src/ui/task-editor-markdown-source';
 import { TFile, type App, type EditorPosition, type MarkdownView } from 'obsidian';
@@ -314,7 +314,7 @@ const Main = methods('main.ts', ['applyTaskEditorMutationWithFeedback', 'getTask
  applyFieldRules, normalizeRepeatIdentityPayload, parseRepeatRule, normalizeTableTaskFieldKey, isEditableTableTaskFieldKey, writeTableNativeProperty,
  getTaskRepeatOccurrenceDate, buildFollowingOverride, buildRepeatTemporalSnapshotFromFieldValues, hasRepeatTemporalChange, reanchorRepeatTemporalSnapshotToScheduledDate, buildDueDateMovePayload, t,
  TFile, findInlinePropertyTask, mergeInlineEditorSource, scanFileWithMappings, isPluginUiMutationCommitted, readTaskEditorMarkdown, readTaskEditorSnapshot, readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches, editorMappedProperties, getNativePropertyIndex: () => ({getTypes: () => ({})}),
- isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, MarkdownSourceBusy, PropertyEditorSourceConflict, editorFieldValue, planTaskEditorSave, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
+ isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, MarkdownSourceBusy, PropertyEditorSourceConflict, editorFieldValue, editorPropertyReceipts, planTaskEditorSave, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
  localNow: () => '2026-01-01T10:00:00', localToday: () => '2026-01-01',
  buildTaskEditorOperonField: (key: string, value: string) => ({ key, value, rawValue: value, sourceKey: key, type: 'text', isCanonical: true, containerRange: { from: 0, to: 0 }, valueRange: { from: 0, to: 0 } }),
 });
@@ -1017,7 +1017,7 @@ const SavedTitleEditor = methods('src/ui/task-editor-content.ts', ['persistEdito
  localNow: () => '2026-10-25T02:00:00', parseRepeatRule: () => null,
  isManagedTaskFieldCanonicalKey: () => true,
  buildTaskEditorOperonField: (key: string, value: string) => ({ key, value, rawValue: value, sourceKey: key, type: 'text', isCanonical: true }),
- serializeTask, acknowledgeEditorProperties, isTaskEditorSaveCommit: (value: object) => !!value && typeof value === 'object' && 'canonicalState' in value,
+ serializeTask, taskEditorChangedKeys, acknowledgeEditorProperties, mergeEditorMappings, isTaskEditorSaveCommit: (value: object) => !!value && typeof value === 'object' && 'canonicalState' in value,
 });
 function savedTitleEditor(preset: 'same' | 'kebab' | 'snake' = 'same') {
  const editor = new SavedTitleEditor(), events: string[] = [], policyTitles: string[] = [];
@@ -1554,6 +1554,29 @@ test('a rejected recurring Due move rolls back once even when the occurrence day
  assert.deepEqual(f.timestamps,[]);
 });
 
+test('Additional edits use the verified write even if the file changes before the acknowledgement', async () => {
+ const f = fileEditorFixture(yamlTask('Author: A')), m = f.main;
+ f.views.length = 0;
+ const source = await m.readTaskEditorSource('task001');
+ const expected = { present: true, value: 'A' };
+ const result = await m.saveSynchronizedTaskEditor({
+  taskLine: '- [ ] task {{operonId:: task001}}', isNew: false,
+  sourceSync: { operonId: 'task001', baseline: source.state, changedKeys: [] },
+  fileProperties: [{ propertyName:'Author', expected, value:'B', nativeType:'text' }],
+ }, async (request: unknown, current: unknown) => {
+  const ok = await m.applyEditedTaskDirectFromView(current, request, {});
+  assert.ok(ok);
+  f.changeDisk(f.disk().replace('Author: B', 'Author: D'));
+  return { canonicalState: source.state, filePropertySnapshots: [{ propertyName:'Author', expectation:{present:true,value:'D'} }] };
+ });
+ const baseline = result.filePropertySnapshots[0].expectation;
+ assert.equal(baseline.value, 'B');
+ const second = await f.save('', [], [{propertyName:'Author',expected:baseline,value:'C',nativeType:'text'}]);
+ assert.equal(second.pending[0].property.name, 'Author');
+ assert.match(f.disk(), /Author: D/);
+ assert.equal(f.counts().writes, 1);
+});
+
 test('Moving Scheduled checks the source times before shifting them', async () => {
  const original = yamlTask('scheduled: 2026-12-05\ndatetimeStart: 2026-12-05T09:00:00\ndatetimeEnd: 2026-12-05T10:00:00');
  for (const later of [original, original.replace('T09:', 'T11:').replace('T10:', 'T12:'), original.replace('T10:', 'T11:')]) {
@@ -1598,5 +1621,19 @@ test('Only schedule-dependent updates require the original estimate', async () =
  assert.equal(f.counts().writes, 0);
  assert.ok(await f.main.commitTableTaskFieldsAndRefresh('task001', {dateDue:'2026-12-08'}));
  assert.match(f.disk(), /estimate: 7200/);
+ assert.equal(f.counts().writes, 1);
+});
+
+test('An unsupported Additional property cannot invalidate a verified partial save', async () => {
+ const initial = yamlTask('Author: A');
+ const f = fileEditorFixture(initial);
+ f.changeDisk(initial.replace('Author: A', 'Author: {name: D}'));
+ const result = await f.save('{{priority:: B}}', ['priority'], [{
+  propertyName:'Author', expected:{present:true,value:'A'}, value:'C', nativeType:'text',
+ }]);
+ assert.equal(result.pending[0].property.name, 'Author');
+ assert.equal(result.canonicalState.fieldValues.priority, 'B');
+ assert.ok(!result.filePropertySnapshots?.length);
+ assert.match(f.disk(), /Author: \{name: D\}/);
  assert.equal(f.counts().writes, 1);
 });

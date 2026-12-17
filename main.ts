@@ -39,7 +39,7 @@ import { deriveTaskFilename, sanitizeTaskFilename, filenameSuggestionAfterTitleE
 import { newFileTaskTitleFields } from './src/core/task-display-title';
 import { capturePropertyEditorMarkdown, createTaskEditorMarkdownSource, PropertyEditorSourceConflict, readTaskEditorMarkdown, readTaskEditorSnapshot } from './src/ui/task-editor-markdown-source';
 import { TaskEditorDrafts } from './src/ui/task-editor-recovery';
-import { editorFieldValue, planTaskEditorSave, mergeTaskEditorSource, type TaskEditorSourceSnapshot } from './src/ui/task-editor-source-sync';
+import { editorFieldValue, editorPropertyReceipts, planTaskEditorSave, mergeTaskEditorSource, type TaskEditorSourceSnapshot } from './src/ui/task-editor-source-sync';
 import { MarkdownSourceBusy, type TaskMarkdownSource } from './src/core/task-markdown-source';
 import { SettingsWritesSuspendedError, isUnrecognizableCanonicalDataPackage } from './src/storage/operon-data-package-store';
 import { bindLightboxSizePreference } from './src/core/lightbox-size';
@@ -77,7 +77,7 @@ import { projectIndexedNativeProperties, writeTableNativeProperty } from './src/
 import type { TableFilePropertyUpdateRequest } from './src/ui/table/table-file-property-editor';
 import { nativeEditorPropertyTypes, nativePropertyValueReadOnlyReason, resolveEditorNativeProperty } from './src/core/task-editor-native-properties';
 import { decodeVaultPropertyValue, encodeVaultPropertyValue, type VaultPropertyValue } from './src/core/vault-property-codec';
-import { hasFileTaskDisplayTitleMapping, readRawYamlPropertyExpectation } from './src/core/raw-yaml-property';
+import { hasFileTaskDisplayTitleMapping } from './src/core/raw-yaml-property';
 import { readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches } from './src/core/file-task-property-draft';
 import { planPropertyEditorWrite, propertyEditorPreservesBody, readPropertyEditorDocument, type PropertyEditorChange, type PropertyEditorDocument } from './src/core/property-editor-document';
 import { inferVaultPropertyEditorTypes, resolvePropertyEditorField } from './src/core/property-editor-fields';
@@ -25580,7 +25580,7 @@ export default class OperonPlugin extends Plugin {
 		}, {}, () => this.indexer.getTaskInstance(instanceKey) ?? null);
 	}
 
-	private async readTaskEditorSource(operonId: string, source?: Pick<TaskMarkdownSource, 'file' | 'read'>, openingTrace?: LightboxOpeningTrace): Promise<TaskEditorSourceSnapshot & { task: IndexedTask; parsed: ParsedTask; file: TFile; sourceText: string; sourceIndex: IndexedTask; sourceMappings: string }> {
+	private async readTaskEditorSource(operonId: string, source?: Pick<TaskMarkdownSource, 'file' | 'read'>, openingTrace?: LightboxOpeningTrace): Promise<TaskEditorSourceSnapshot & { task: IndexedTask; parsed: ParsedTask; file: TFile; sourceText: string; sourceIndex: IndexedTask; sourceMappings: string; frontmatter?: Record<string, unknown> }> {
 		const endValidation = openingTrace?.span('source-validation');
 		try {
 		const indexed = this.indexer.getTask(operonId);
@@ -25600,14 +25600,14 @@ export default class OperonPlugin extends Plugin {
 		const yaml = scanned.yamlTask?.operonId === operonId ? scanned.yamlTask : null;
 		if (matches.length + Number(!!yaml) !== 1 || (indexed.primary.format === 'yaml') !== !!yaml) throw new Error('Task identity changed');
 		let parsed: ParsedTask;
+		const frontmatter = yaml ? readFileTaskPropertyDocument(content)?.frontmatter : undefined;
 		if (yaml) {
-			const document = readFileTaskPropertyDocument(content);
-			if (!document || !fileTaskPropertyIdentityMatches(document.frontmatter, operonId, this.settings.keyMappings)) throw new Error('Task identity is ambiguous');
+			if (!frontmatter || !fileTaskPropertyIdentityMatches(frontmatter, operonId, this.settings.keyMappings)) throw new Error('Task identity is ambiguous');
 			const checkbox = resolveWorkflowStatus(this.settings.pipelines, yaml.fieldValues.status)?.checkbox
 				?? (yaml.fieldValues.dateCancelled ? 'cancelled' : yaml.fieldValues.dateCompleted ? 'done' : 'open');
 			parsed = this.parsedTaskFromIndexed({ ...indexed, ...yaml, checkbox });
 		} else parsed = matches[0];
-		const mappedProperties = yaml ? editorMappedProperties(readFileTaskPropertyDocument(content)!.frontmatter, this.settings.keyMappings, getNativePropertyIndex(this.app).getTypes(), this.settings.inlinePropertyDefinitions) : undefined;
+		const mappedProperties = frontmatter ? editorMappedProperties(frontmatter, this.settings.keyMappings, getNativePropertyIndex(this.app).getTypes(), this.settings.inlinePropertyDefinitions) : undefined;
   const state = {
    mappedProperties,
 			description: parsed.description, checkbox: parsed.checkbox, tags: [...parsed.tags],
@@ -25615,7 +25615,7 @@ export default class OperonPlugin extends Plugin {
 			sourceFields: parsed.fields,
 		};
 		const task: IndexedTask = { ...indexed, ...state, primary: { ...indexed.primary, filePath: file.path, lineNumber: parsed.lineNumber } };
-		return { state, unsaved, task, parsed, file, filePath: file.path, lineNumber: parsed.lineNumber, format: indexed.primary.format, sourceText: content, sourceIndex: indexed, sourceMappings };
+		return { state, unsaved, task, parsed, frontmatter, file, filePath: file.path, lineNumber: parsed.lineNumber, format: indexed.primary.format, sourceText: content, sourceIndex: indexed, sourceMappings };
 		} finally { endValidation?.(); }
 	}
 
@@ -25700,8 +25700,8 @@ export default class OperonPlugin extends Plugin {
 				}
 				merged.fieldValues.datetimeModified = fields.datetimeModified ?? localNow();
 				const parsed: ParsedTask = { ...current.parsed, ...merged, fields: Object.entries(merged.fieldValues).flatMap(([key, value]) => {
-					const originals = current.parsed.fields.filter(field => field.key === key);
-					if (current.format === 'inline' && originals.length > 1 && !changedKeys.includes(key)) return originals;
+					const originals = plan.originals.get(key) ?? [];
+					if (current.format === 'inline' && originals.length > 1 && !plan.changed.has(key)) return originals;
 					return [buildTaskEditorOperonField(key, value, this.settings.keyMappings, originals[0])];
 				}) };
 				const rebased: TaskEditorSaveRequest = {
@@ -25709,8 +25709,8 @@ export default class OperonPlugin extends Plugin {
 					// Untouched custom fields use their fresh baseline; explicit Additional
 					// mutations retain their own typed expected values and conflict checks.
 					inlineSourceFields: [
-						...current.parsed.fields.filter(field => !changedKeys.includes(field.key)),
-						...(request.inlineSourceFields ?? []).filter(field => changedKeys.includes(field.key)),
+						...current.parsed.fields.filter(field => !plan.changed.has(field.key)),
+						...(request.inlineSourceFields ?? []).filter(field => plan.changed.has(field.key)),
 					],
 					fileBody: request.fileBody ? { ...request.fileBody, filePath: current.filePath, targetLine: current.lineNumber, dirty: false } : null,
 				};
@@ -25725,9 +25725,10 @@ export default class OperonPlugin extends Plugin {
 				if (source.outcome === 'committed-repair-scheduled') this.showTaskEditorMutationOutcome(active, source.outcome);
 				try {
 					const committed = await this.readTaskEditorSource(intent.operonId, { file, read: async () => verified });
-					const submittedInline = typeof result === 'object' && result?.inlineProperties;
-					return { ...(typeof result === 'object' ? result : {}), canonicalState: committed.state, ...held, partial: !!pending.length,
-						...(submittedInline ? { inlineProperties: [...submittedInline, ...plan.matchedInline] } : {}) };
+					// Only the verified revision may advance a pending draft's expected values.
+					const receipts = editorPropertyReceipts(committed.frontmatter ? rebased : request, committed.frontmatter, committed.parsed,
+						this.settings.keyMappings, this.settings.inlinePropertyDefinitions);
+					return { ...(typeof result === 'object' ? result : {}), canonicalState: committed.state, ...held, ...receipts, partial: !!pending.length };
 				} catch {
 					// Recurrence may intentionally replace the completed identity. A committed
 					// mutation remains committed; a later edit still has to resolve its identity.
@@ -25889,24 +25890,18 @@ export default class OperonPlugin extends Plugin {
 						? this.app.vault.getAbstractFileByPath(freshTask.primary.filePath) : null;
 					const fileBody = movedFile instanceof TFile ? this.buildInlineTaskEditorFileBodyContext(
 						movedFile.path, await this.app.vault.read(movedFile), freshTask.primary.lineNumber) : undefined;
-					const inline = freshTask.primary.format === 'inline' ? await this.loadEditableParsedTask(freshTask) : undefined;
+					// Synchronized saves already own a verified source. Never sample a later revision here.
+					const inline = !request.sourceSync && freshTask.primary.format === 'inline' ? await this.loadEditableParsedTask(freshTask) : undefined;
+					let frontmatter: Record<string, unknown> | undefined;
+					if (!request.sourceSync && request.fileProperties?.length) {
+						const source = this.app.vault.getAbstractFileByPath(freshTask.primary.filePath);
+						frontmatter = source instanceof TFile ? readFileTaskPropertyDocument(await this.app.vault.read(source))?.frontmatter : undefined;
+						if (!frontmatter || !fileTaskPropertyIdentityMatches(frontmatter, freshTask.operonId, this.settings.keyMappings)) throw new Error('Invalid property acknowledgement');
+					}
 					return {
 						...(fileBody ? { fileBody } : {}),
-      ...(request.fileProperties?.length ? { filePropertySnapshots: await (async () => {
-       const source = this.app.vault.getAbstractFileByPath(freshTask.primary.filePath);
-       const document = source instanceof TFile ? readFileTaskPropertyDocument(await this.app.vault.read(source)) : null;
-       if (!document || !fileTaskPropertyIdentityMatches(document.frontmatter, freshTask.operonId, this.settings.keyMappings)) throw new Error('Invalid property acknowledgement');
-       return request.fileProperties!.map(change => {
-        const expectation = readRawYamlPropertyExpectation(document.frontmatter, change.propertyName);
-        if (!expectation) throw new Error('Unsupported property acknowledgement');
-        return { propertyName: change.propertyName, expectation };
-       });
-      })() } : {}),
-						...(request.inlineProperties?.length && inline?.rawLine ? {
-							inlineProperties: readParsedInlinePropertyProjection(inline,
-								Object.fromEntries(request.inlineProperties.map(change => [change.sourceName, change.type])),
-								this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions()).properties,
-						} : {}),
+						...(!request.sourceSync && (frontmatter || inline && request.inlineProperties?.length)
+							? editorPropertyReceipts(request, frontmatter, inline, this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions()) : {}),
 						canonicalState: {
 							sourceFields: inline?.fields,
 							description: freshTask.description,

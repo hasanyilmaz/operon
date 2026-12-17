@@ -5,7 +5,7 @@ import type { InlinePropertyDefinitions } from '../core/inline-property-definiti
 import { readParsedInlinePropertyProjection, type InlinePropertySnapshot } from '../core/inline-property-source';
 import { rawYamlPropertyExpectationsEqual, rawYamlPropertyValuesEqual, readRawYamlPropertyExpectation, type RawYamlPropertyExpectation } from '../core/raw-yaml-property';
 import type { TaskEditorSaveRequest } from './task-editor-content';
-import { readFileTaskPropertyDocument, type EditorMappedProperty } from '../core/file-task-property-draft';
+import type { EditorMappedProperty } from '../core/file-task-property-draft';
 import type { OperonField, ParsedTask } from '../types/fields';
 
 export interface TaskEditorSourceState {
@@ -116,9 +116,34 @@ function coupledEdits(keys: readonly string[], intent: TaskEditorSourceIntent) {
 	return groups;
 }
 
+// Read all requested properties from one parsed revision, including the write receipt.
+export function editorPropertyReceipts(request: TaskEditorSaveRequest, frontmatter: Record<string, unknown> | undefined,
+	parsed: ParsedTask | undefined, mappings: KeyMapping[], definitions?: InlinePropertyDefinitions) {
+	const files = request.fileProperties, inline = request.inlineProperties;
+	return {
+		...(files?.length && frontmatter ? { filePropertySnapshots: files.map(({ propertyName }) => {
+			const expectation = readRawYamlPropertyExpectation(frontmatter, propertyName);
+			if (!expectation) throw new Error('Unsupported property acknowledgement');
+			return { propertyName, expectation };
+		}) } : {}),
+		...(inline?.length && parsed?.rawLine ? { inlineProperties: readParsedInlinePropertyProjection(parsed,
+			Object.fromEntries(inline.map(change => [change.sourceName, change.type])), mappings, definitions).properties } : {}),
+	};
+}
+
+export function groupEditorFields(fields: readonly OperonField[]): Map<string, OperonField[]> {
+	const groups = new Map<string, OperonField[]>();
+	for (const field of fields) {
+		const key = field.key, group = groups.get(key);
+		if (group) group.push(field);
+		else groups.set(key, [field]);
+	}
+	return groups;
+}
+
 /** Classify against the verified note inside the file queue, including explicit property removals. */
 export function planTaskEditorSave(
-	request: TaskEditorSaveRequest, intent: TaskEditorSourceIntent, current: TaskEditorSourceSnapshot & { parsed: ParsedTask; sourceText: string },
+	request: TaskEditorSaveRequest, intent: TaskEditorSourceIntent, current: TaskEditorSourceSnapshot & { parsed: ParsedTask; sourceText: string; frontmatter?: Record<string, unknown> },
 	draft: TaskEditorSourceState, mappings: KeyMapping[], definitions?: InlinePropertyDefinitions, recovered = false,
 ) {
 	const pending: EditorConflict[] = [];
@@ -127,6 +152,7 @@ export function planTaskEditorSave(
 	const awaitingProperty = (name: string) => intent.awaiting?.some(group => group.property?.name === name);
 	const matchedInline: InlinePropertySnapshot[] = [];
 	const conflicts = new Set<string>();
+	const originals = groupEditorFields(current.parsed.fields);
 	const latest = current.state;
 	const baseline = intent.baseline;
 	let reviewScheduled = false;
@@ -151,7 +177,7 @@ export function planTaskEditorSave(
 			}
 		}
 		const remote = editorFieldValue(latest, key);
-		if (current.format === 'inline' && current.parsed.fields.filter(field => field.key === key).length > 1) {
+		if (current.format === 'inline' && (originals.get(key)?.length ?? 0) > 1) {
 			conflicts.add(key);
 			continue;
 		}
@@ -167,7 +193,7 @@ export function planTaskEditorSave(
 		}
 	}
 
-	const frontmatter = request.fileProperties?.length ? readFileTaskPropertyDocument(current.sourceText)?.frontmatter : undefined;
+	const { frontmatter } = current;
 	const fileProperties = request.fileProperties?.filter(change => {
 		const name = change.propertyName;
 		const expected = frontmatter && readRawYamlPropertyExpectation(frontmatter, name);
@@ -184,10 +210,13 @@ export function planTaskEditorSave(
 		else pending.push({ keys: [], property: { name, expected: expected ?? undefined } });
 		return false;
 	});
+	const snapshots = editorPropertyReceipts(request, undefined, current.parsed, mappings, definitions).inlineProperties;
+	const byName = snapshots && new Map(snapshots.map(item => [item.sourceName, item]));
 	const inlineProperties = request.inlineProperties?.filter(change => {
 		const name = change.sourceName;
 		const key = change.mappedKey;
-		const [inline] = readParsedInlinePropertyProjection(current.parsed, { [name]: change.type }, mappings, definitions).properties;
+		const inline = byName?.get(name);
+		if (!inline || inline.type !== change.type) throw new Error('Invalid inline property request');
 		if (change.mutation.kind === 'remove' ? !inline.present : inline.state === 'valid'
 			&& rawYamlPropertyValuesEqual(inline.value, change.mutation.value)) {
 			matchedInline.push(inline);
@@ -210,7 +239,7 @@ export function planTaskEditorSave(
 	const allowed = (key?: string) => !key || changed.has(key === 'tags' ? '_tags' : key);
 	const changedKeys = [...changed];
 	return {
-		pending, changedKeys, matchedInline,
+		pending, changedKeys, matchedInline, originals, changed,
 		request: {
 			...request, sourceSync: { ...intent, changedKeys, awaiting: pending, scheduledEdit: changed.has('dateScheduled') ? intent.scheduledEdit : undefined },
 			fileProperties: fileProperties?.filter(item => allowed(item.mappedKey)),
