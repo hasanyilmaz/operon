@@ -188,7 +188,7 @@ export function readRawYamlPropertyExpectation(
 	frontmatter: Record<string, unknown>,
 	propertyName: string,
 ): RawYamlPropertyExpectation | null {
-	const present = Object.keys(frontmatter).includes(propertyName);
+	const present = Object.prototype.propertyIsEnumerable.call(frontmatter, propertyName) === true;
 	if (!present) return { present: false, value: undefined };
 	const value = frontmatter[propertyName];
 	return isSupportedRawYamlPropertyValue(value) ? { present: true, value } : null;

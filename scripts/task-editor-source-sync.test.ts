@@ -1,3 +1,4 @@
+import { readRawYamlPropertyExpectation } from '../src/core/raw-yaml-property';
 import { inspectEditorDate, remainingScheduledEdit, dateNeedsConsent, type ScheduledEdit } from '../src/core/editor-scheduled';
 import { TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
 import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
@@ -1011,7 +1012,7 @@ test('external title refresh changes the field without invoking title-edit polic
  assert.equal(editor.fieldValues.fileTaskDisplayTitle, 'External title'); assert.equal(suggestions, 0);
 });
 
-const SavedTitleEditor = methods('src/ui/task-editor-content.ts', ['persistEditorState', 'editsFileTaskTitle', 'editableName', 'setEditableName', 'renameFileTask'], {
+const SavedTitleEditor = methods('src/ui/task-editor-content.ts', ['persistEditorState', 'taskSourceState', 'clearSaveTimer', 'editsFileTaskTitle', 'editableName', 'setEditableName', 'renameFileTask'], {
  t,
  localNow: () => '2026-10-25T02:00:00', parseRepeatRule: () => null,
  isManagedTaskFieldCanonicalKey: () => true,
@@ -1049,6 +1050,64 @@ function savedTitleEditor(preset: 'same' | 'kebab' | 'snake' = 'same') {
  });
  return { editor, events, policyTitles, suggestion };
 }
+test('a single property lookup does not enumerate the YAML document', () => {
+ let scans = 0;
+ const source = new Proxy(Object.defineProperty({ Amount: -0 }, 'hidden', { value: 1 }), {
+  ownKeys(target) { scans++; return Reflect.ownKeys(target); },
+ });
+ assert.deepEqual(readRawYamlPropertyExpectation(source, 'Amount'), { present: true, value: -0 });
+ for (const key of ['hidden', 'constructor', 'missing']) assert.equal(readRawYamlPropertyExpectation(source, key)?.present, false);
+ assert.equal(scans, 0);
+});
+
+test('one synchronized save computes its changes once and preserves the submitted snapshot', async () => {
+ const { editor } = savedTitleEditor();
+ let comparisons = 0;
+ Object.assign(editor, {
+  recovery: { file: nativeFixture().file }, taskOperonId: 'task001', readSource: () => assert.fail('unexpected read'),
+  persistedTags: [], persistedCheckbox: 'open', renderPendingEdits() {}, refreshTaskSource() {},
+  editorChangedKeys(before: TaskEditorSourceState, after: TaskEditorSourceState) {
+   comparisons++;
+   return taskEditorChangedKeys(before, after);
+  },
+  applyCanonicalSaveCommit(canonical: TaskEditorSourceState, submitted: TaskEditorSourceState) {
+   assert.equal(submitted.fieldValues.priority, 'B');
+   assert.equal(canonical.fieldValues.priority, 'B');
+  },
+  onSave: async ({sourceSync}: {sourceSync: {changedKeys: string[]; baseline: TaskEditorSourceState}}) => {
+   assert.deepEqual(sourceSync.changedKeys, ['priority']);
+   assert.deepEqual(editor.submittedKeys, ['priority']);
+   assert.equal(sourceSync.baseline.fieldValues.priority, undefined);
+   editor.fieldValues.priority = 'C';
+   return {canonicalState: state({priority: 'B'})};
+  },
+ });
+ editor.fieldValues.priority = 'B';
+ assert.equal((await editor.persistEditorState()).ok, true);
+ assert.equal(editor.fieldValues.priority, 'C');
+ assert.equal(comparisons, 1);
+});
+
+test('save bounds source field lookups and uses the first Scheduled alias for intent', async () => {
+ const { editor } = savedTitleEditor();
+ let accesses = 0;
+ const fields = { ...editor.fieldValues, dateScheduled: '2026-12-05', ...Object.fromEntries(
+  Array.from({ length: 64 }, (_, i) => ['extra' + i, String(i)]),
+ ) };
+ editor.fieldValues = fields;
+ editor.existingTask.fields = [...Object.entries(fields), ['dateScheduled', '2026-12-12']].map(([key, value]) => ({
+  get key() { accesses++; return key; }, value,
+ }));
+ let intent: string | undefined;
+ editor.onSave = async (request: {dateScheduledIntent: string}) => {
+  intent = request.dateScheduledIntent;
+  return {canonicalState: state(fields)};
+ };
+ await editor.persistEditorState();
+ assert.equal(intent, 'unchanged');
+ assert.ok(accesses < 6 * editor.existingTask.fields.length, `source key reads: ${accesses}`);
+});
+
 test('suggestion follows a committed Operon edit, never pre-existing drift', async () => {
  const { editor, events, policyTitles, suggestion } = savedTitleEditor();
  await editor.persistEditorState();

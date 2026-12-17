@@ -1,7 +1,7 @@
 import { TaskWriter } from '../src/core/task-writer';
 import { capturePropertyEditorMarkdown } from '../src/ui/task-editor-markdown-source';
 import { getNativePropertyIndex } from '../src/indexer/native-property-index';
-import { isSupportedRawYamlPropertyValue, rawYamlPropertyExpectationsEqual } from '../src/core/raw-yaml-property';
+import { isSupportedRawYamlPropertyValue, rawYamlPropertyExpectationsEqual, rawYamlPropertyValuesEqual } from '../src/core/raw-yaml-property';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -361,7 +361,7 @@ test('reporter flow: actual editor Clear retains List key; recreate Text preserv
   // Re-add the original type so the production editor/writer see the original mapping.
   await f.add('list');
   const original=emptyNote.replace('[] # keep comment','[old]');
-  const Editor=new Function('isSupportedRawYamlPropertyValue','rawYamlPropertyExpectationsEqual',ts.transpile(`class Editor {${productionMembers('src/ui/task-editor-content.ts',['setFilePropertyValue','getFilePropertyChanges'])}};return Editor;`,{target:ts.ScriptTarget.ES2022}))(isSupportedRawYamlPropertyValue,rawYamlPropertyExpectationsEqual);
+  const Editor=new Function('isSupportedRawYamlPropertyValue','rawYamlPropertyExpectationsEqual','rawYamlPropertyValuesEqual',ts.transpile(`class Editor {${productionMembers('src/ui/task-editor-content.ts',['setFilePropertyValue','getFilePropertyChanges'])}};return Editor;`,{target:ts.ScriptTarget.ES2022}))(isSupportedRawYamlPropertyValue,rawYamlPropertyExpectationsEqual,rawYamlPropertyValuesEqual);
   const e=new Editor();Object.assign(e,{mappedPropertyBaselines:{},removedMappedProperties:new Map(),settings:f.storage.getSettings(),fileProperties:new Map([['test123',{baseline:{present:true,value:['old']},value:['old'],field:{type:'list'}}]]),canEditFileProperty:()=>true,isNativeCustomProperty:()=>true,refreshFilePropertyValue(){},markEdited(){}});
   e.setFilePropertyValue('test123',[]);
   const cleared=(w.writer as any).renderFilePropertyDraft(original,'ABC1234',{}, {changes:e.getFilePropertyChanges()},'merge',1);
