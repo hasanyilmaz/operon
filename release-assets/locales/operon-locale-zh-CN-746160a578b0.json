@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "{{count}} 个结果",
       "saveSession": "保存会话",
       "scheduled": "已计划",
+      "scheduledAliases": "两个属性映射到计划日期。请选择要保留的属性。",
+      "scheduledChanged": "日期或映射已更改。请重新打开计划日期进行检查。",
       "scheduledDatePlaceholder": "计划日期",
+      "scheduledKeep": "保留 {{keep}}，删除 {{remove}}。",
+      "scheduledMapping": "映射不明确。请在 Operon 设置中检查属性名称。",
+      "scheduledReplace": "这会替换整个值，包括时间或文本。",
+      "scheduledUnsafe": "无法安全编辑计划日期。请确认源笔记中只有一个日期或留空。",
       "scheduling": "排程",
       "searchAssignees": "搜索负责人",
       "searchBlockedByTasks": "搜索被阻止的任务",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "6d769f041230e1d5f7b2299b327fe07db5ad1df80f6b785955814e3225f72eca"
+  "sourceVersion": "4ca506ab98895fc7584496d0d89eec3dd680a79939f292820a88c40534355053"
 }

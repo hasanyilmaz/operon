@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "{{count}} 件の結果",
       "saveSession": "セッションを保存",
       "scheduled": "予定",
+      "scheduledAliases": "予定日に対応するプロパティが2つあります。残す方を選んでください。",
+      "scheduledChanged": "日付または対応が変わりました。予定日を開き直してください。",
       "scheduledDatePlaceholder": "予定日",
+      "scheduledKeep": "{{keep}} を残し、{{remove}} を削除します。",
+      "scheduledMapping": "対応が曖昧です。Operon の設定でプロパティ名を確認してください。",
+      "scheduledReplace": "時刻やテキストを含む値全体を置き換えます。",
+      "scheduledUnsafe": "予定日を安全に編集できません。元のノートで日付が1つか空欄であることを確認してください。",
       "scheduling": "予定",
       "searchAssignees": "担当者を検索",
       "searchBlockedByTasks": "ブロック元のタスクを検索",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "e22c35e4c3ccb6c47932820f9ae70383bbf37d9a189cdf6aa7ed3697c7f3d210"
+  "sourceVersion": "3f5ace06ab8f74d4cfa78a61902aa3a16fd9d521156c333a7bb8b3871d193595"
 }

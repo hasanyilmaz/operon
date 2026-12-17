@@ -1,3 +1,4 @@
+import { inspectScheduledSource, remainingScheduledEdit, scheduledNeedsConsent, type ScheduledEdit } from '../src/core/editor-scheduled';
 import { TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
 import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
 import { findInlinePropertyTask, mergeInlineEditorSource } from '../src/core/inline-property-source';
@@ -338,11 +339,11 @@ function fileEditorFixture(content: string, names: Record<string, string> = {}) 
   scheduleProjectSerialIndexReconcile: noop, refreshViews: noop,
  });
  let confirmed = content;
- async function save(fields: string, changedKeys: string[], fileProperties?: FileTaskPropertyChange[], timerPayload: Record<string, string> = {}) {
+ async function save(fields: string, changedKeys: string[], fileProperties?: FileTaskPropertyChange[], timerPayload: Record<string, string> = {}, scheduledEdit?: ScheduledEdit) {
   const baseline = (await m.readTaskEditorSource('task001', { file: f.file, read: async () => confirmed })).state;
   const receipt = await m.saveSynchronizedTaskEditor({
    taskLine: '- [ ] task {{operonId:: task001}} ' + fields, isNew: false, fileProperties,
-   sourceSync: { operonId: 'task001', baseline, changedKeys },
+   sourceSync: { operonId: 'task001', baseline, changedKeys, scheduledEdit },
   }, (request: unknown, current: unknown) => m.applyTaskEditorMutationWithFeedback(current, request,
    () => m.applyEditedTaskDirectFromView(current, request, timerPayload)));
   if (receipt && !receipt.pending) confirmed = f.disk();
@@ -404,7 +405,7 @@ test('File Task no-op does not backfill timestamps or trigger a parent refresh',
 test('File Task never merges two targeted date aliases or rewrites an anchored value', async () => {
  for (const source of [dates.join('\n'), 'scheduled: &day 2026-12-05\nMirror: *day']) {
   const content = yamlTask(source), f = fileEditorFixture(content);
-  assert.equal(await f.save('{{scheduled:: 2026-12-20}}', ['dateScheduled']), false);
+  assert.deepEqual((await f.save('{{scheduled:: 2026-12-20}}', ['dateScheduled'])).pending, [{ keys: ['dateScheduled'], reviewScheduled: true }]);
   assert.equal(f.disk(), content);
   assert.equal(f.counts().saves, 0);
  }
@@ -1267,4 +1268,87 @@ test('a late change from scalar to list invalidates the displayed date choice', 
  const result = await f.save('{{dateScheduled:: 2026-12-08}} {{priority:: B}}',['dateScheduled','priority']);
  assert.deepEqual(result.pending[0].keys,['dateScheduled']);
  assert.equal(f.disk(),modified(latest).replace('priority: A','priority: B'));
+});
+
+function scheduledChoice(f: ReturnType<typeof fileEditorFixture>, keep?: string, value?: string): ScheduledEdit {
+ const source = inspectScheduledSource('yaml', f.disk(), [], f.main.settings.keyMappings);
+ if (typeof source === 'string') throw new Error(source);
+ return { source, keep, value: value ?? source.entries.find(entry => entry.name === keep)?.value ?? '' };
+}
+function scheduledLine(value: string) { return value ? '{{scheduled:: ' + value + '}}' : ''; }
+
+for (const pair of [
+ dates, [dates[0], 'dateScheduled: 2026-12-05'], ['dateScheduled:', 'scheduled: ""'],
+ ['scheduled: "plan tomorrow"', 'dateScheduled: 2026-12-10T09:30:00'], ['scheduled:', dates[1]], ['scheduled: "  later  "', 'dateScheduled: "2026-12-05 13:15"'],
+]) for (const keep of ['scheduled','dateScheduled']) {
+ test('Confirmed Scheduled choice preserves ' + keep + ' in ' + pair.join(', '), async () => {
+  const content = yamlTask(pair.join(' # preserve\n') + ' # preserve'), f = fileEditorFixture(content);
+  const choice = scheduledChoice(f, keep);
+  const result = await f.save(scheduledLine(choice.value), ['dateScheduled'], undefined, {}, choice);
+  assert.ok(result && !result.pending);
+  assert.equal(f.disk(), modified(content).replace(pair.find(line => !line.startsWith(keep + ':')) + ' # preserve', '# preserve'));
+  assert.equal(f.counts().writes, 1);
+  assert.equal(f.timestamps.length, 1);
+ });
+}
+for (const raw of ['2026-12-05T13:00', 'later', '2026-02-29', '" 2026-12-05 "']) {
+ test('Scheduled replaces ' + raw + ' only with explicit consent', async () => {
+  for (const value of ['2026-12-07', '']) {
+   const content = yamlTask('scheduled: ' + raw), f = fileEditorFixture(content);
+   const edit = scheduledChoice(f, undefined, value);
+   assert.equal(scheduledNeedsConsent(edit.source), true);
+   const held = await f.save(scheduledLine(value), ['dateScheduled']);
+   assert.equal(held.pending[0].reviewScheduled, true);
+   assert.equal(f.disk(), content);
+   assert.ok(await f.save(scheduledLine(value), ['dateScheduled'], undefined, {}, edit));
+   assert.equal(readFileTaskPropertyDocument(f.disk())?.frontmatter.scheduled, value || null);
+  }
+ });
+}
+test('An obsolete alias choice waits while Priority saves against the current Markdown', async () => {
+ for (const remote of [dates[0], dates.join('\n').replace('12-12','12-21'), dates.join('\n').replace('12-05','12-21'), 'scheduled: [2026-12-05]', 'scheduled: {day: later}']) {
+  const f = fileEditorFixture(yamlTask(dates.join('\n'))), edit = scheduledChoice(f, 'scheduled');
+  f.native.edit(yamlTask(remote));
+  const result = await f.save(scheduledLine(edit.value)+' {{priority:: B}}', ['dateScheduled','priority'], undefined, {}, edit);
+  assert.deepEqual(result.pending, [{ keys:['dateScheduled'], reviewScheduled:true }]);
+  assert.equal(f.disk(), modified(yamlTask(remote)).replace('priority: A','priority: B'));
+ }
+});
+test('A mapping change invalidates a date choice even with the same visible value', async () => {
+ const content = yamlTask('dateScheduled: 2026-12-05'), f = fileEditorFixture(content);
+ const edit = scheduledChoice(f, undefined, '2026-12-10');
+ f.main.settings.keyMappings.find((item: { canonicalKey: string }) => item.canonicalKey === 'dateScheduled').visiblePropertyName = 'Plan';
+ assert.ok((await f.save(scheduledLine(edit.value), ['dateScheduled'], undefined, {}, edit)).pending);
+ assert.equal(f.disk(), content);
+});
+test('Scheduled rejects colliding mappings and ignores unrelated YAML on inline tasks', () => {
+ const f = fileEditorFixture(yamlTask(dates[0]), {dateDue:'scheduled'});
+ assert.equal(inspectScheduledSource('yaml', f.disk(), [], f.main.settings.keyMappings), 'mapping');
+ const inlineSource = inspectScheduledSource('inline', yamlTask('scheduled: [A, B]'), [], DEFAULT_SETTINGS.keyMappings);
+ assert.equal(typeof inlineSource, 'object');
+});
+test('A second day follows its own previous save but a later alias selection stays pending', () => {
+ const f = fileEditorFixture(yamlTask(dates[0])), first = scheduledChoice(f, undefined, '2026-12-06');
+ const second = scheduledChoice(f, undefined, '2026-12-07');
+ assert.equal(remainingScheduledEdit(second, first), undefined);
+ const pair = fileEditorFixture(yamlTask(dates.join('\n')));
+ const choice = scheduledChoice(pair, 'dateScheduled');
+ assert.equal(remainingScheduledEdit(choice, scheduledChoice(pair, 'scheduled')), choice);
+});
+
+test('A verified receipt settles the exact Scheduled decision without repeating the mutation', async () => {
+ for (const keep of ['scheduled', undefined]) {
+  const f = fileEditorFixture(yamlTask(keep ? dates.join('\n') : dates[0]));
+  const edit = scheduledChoice(f, keep, keep ? undefined : '2026-12-10');
+  const vault = f.app.vault, process = vault.process.bind(vault), read = vault.read.bind(vault);
+  let offline = false;
+  vault.read = async file => { if (offline) throw new Error('unreadable'); return read(file); };
+  vault.process = async (file, change) => { const result = await process(file, change); offline = true; return result; };
+  const submit = () => f.save(scheduledLine(edit.value), ['dateScheduled'], undefined, {}, edit);
+  assert.equal(await submit(), false);
+  offline = false;
+  const receipt = await submit();
+  assert.ok(receipt && !receipt.pending);
+  assert.equal(f.counts().writes, 1);
+ }
 });

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "결과 {{count}}개",
       "saveSession": "세션 저장",
       "scheduled": "예정",
+      "scheduledAliases": "예정일에 속성 두 개가 연결되어 있습니다. 유지할 속성을 선택하세요.",
+      "scheduledChanged": "날짜 또는 매핑이 변경되었습니다. 예정일을 다시 열어 확인하세요.",
       "scheduledDatePlaceholder": "예정일",
+      "scheduledKeep": "{{keep}} 유지, {{remove}} 삭제",
+      "scheduledMapping": "매핑이 모호합니다. Operon 설정에서 속성 이름을 확인하세요.",
+      "scheduledReplace": "시간이나 텍스트를 포함한 전체 값을 바꿉니다.",
+      "scheduledUnsafe": "예정일을 안전하게 편집할 수 없습니다. 원본 노트에서 날짜가 하나이거나 비어 있는지 확인하세요.",
       "scheduling": "일정 설정",
       "searchAssignees": "담당자 검색",
       "searchBlockedByTasks": "선행 작업 검색",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "2d51ce3bb6891f8846824d384f68ad528d2910e135b943c563a3d28c3aa933c0"
+  "sourceVersion": "b43c3f487ca7a71d0e84ab41fa825292322c895fd4f03c889c3b9650206a6869"
 }

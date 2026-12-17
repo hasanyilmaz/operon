@@ -1,3 +1,4 @@
+import { inspectScheduledSource, matchesScheduledEdit, matchesScheduledResult, scheduledNeedsConsent, type ScheduledEdit } from '../core/editor-scheduled';
 import type { TFile } from 'obsidian';
 import type { KeyMapping } from '../types/settings';
 import type { InlinePropertyDefinitions } from '../core/inline-property-definitions';
@@ -18,6 +19,7 @@ export interface TaskEditorSourceState {
 
 export interface TaskEditorSourceSnapshot {
 	file?: TFile;
+	sourceText?: string;
 	state: TaskEditorSourceState;
 	/** The displayed state includes native edits that have not reached disk yet. */
 	unsaved?: boolean;
@@ -33,6 +35,7 @@ export interface TaskEditorSourceIntent {
 	changedKeys: readonly string[];
 	file?: TFile;
 	scheduledWorkflow?: boolean;
+	scheduledEdit?: ScheduledEdit;
 	modeChanged?: boolean;
 	awaiting?: readonly EditorConflict[];
 }
@@ -77,6 +80,7 @@ export const TASK_EDITOR_AUTOSAVE_DELAY_MS = 2_000;
 export interface EditorConflict {
 	/** Values in this operation must be accepted or dropped together. */
 	keys: string[];
+	reviewScheduled?: boolean;
 	property?: { name: string; expected?: RawYamlPropertyExpectation; inline?: InlinePropertySnapshot };
 }
 
@@ -115,7 +119,7 @@ function coupledEdits(keys: readonly string[], intent: TaskEditorSourceIntent) {
 /** Classify against the verified note inside the file queue, including explicit property removals. */
 export function planTaskEditorSave(
 	request: TaskEditorSaveRequest, intent: TaskEditorSourceIntent, current: TaskEditorSourceSnapshot & { parsed: ParsedTask; sourceText: string },
-	draft: TaskEditorSourceState, mappings: KeyMapping[], definitions?: InlinePropertyDefinitions,
+	draft: TaskEditorSourceState, mappings: KeyMapping[], definitions?: InlinePropertyDefinitions, recovered = false,
 ) {
 	const pending: EditorConflict[] = [];
 	const changed = new Set(intent.changedKeys.map(key => key === 'tags' ? '_tags' : key));
@@ -125,7 +129,27 @@ export function planTaskEditorSave(
 	const conflicts = new Set<string>();
 	const latest = current.state;
 	const baseline = intent.baseline;
+	let reviewScheduled = false;
 	for (const key of changed) {
+		if (key === 'dateScheduled') {
+			const source = inspectScheduledSource(current.format, current.sourceText, current.parsed.fields, mappings);
+			const edit = intent.scheduledEdit;
+			if (edit && typeof source !== 'string' && (recovered || !scheduledNeedsConsent(edit.source)
+				&& edit.value === editorFieldValue(draft, key)) && matchesScheduledResult(source, edit)) {
+				changed.delete(key);
+				continue;
+			}
+			if (edit || typeof source === 'string' || scheduledNeedsConsent(source)) {
+				// A projected equal date cannot acknowledge a decision about two raw names.
+				if (!edit || awaiting.has(key) || !matchesScheduledEdit(source, edit, editorFieldValue(draft, key))) {
+					reviewScheduled = true;
+					conflicts.add(key);
+				} else if (typeof source !== 'string' && !edit.keep && source.entries.length && source.entries[0].value === edit.value) {
+					changed.delete(key);
+				}
+				continue;
+			}
+		}
 		const remote = editorFieldValue(latest, key);
 		if (current.format === 'inline' && current.parsed.fields.filter(field => field.key === key).length > 1) {
 			conflicts.add(key);
@@ -148,6 +172,7 @@ export function planTaskEditorSave(
 		const name = change.propertyName;
 		const expected = frontmatter && readRawYamlPropertyExpectation(frontmatter, name);
 		const key = change.mappedKey === 'tags' ? '_tags' : change.mappedKey;
+		if (key === 'dateScheduled' && (intent.scheduledEdit || reviewScheduled)) return false;
 		if (key && !change.remove && !changed.has(key)) return false;
 		if (expected && (change.remove ? !expected.present : rawYamlPropertyExpectationsEqual(expected, { present: true, value: change.value }))) {
 			if (key) changed.delete(key);
@@ -179,7 +204,7 @@ export function planTaskEditorSave(
 
 	for (const keys of coupledEdits([...changed], intent)) {
 		if (!keys.some(key => conflicts.has(key))) continue;
-		pending.push({ keys });
+		pending.push({ keys, ...(reviewScheduled && keys.includes('dateScheduled') ? { reviewScheduled: true } : {}) });
 		for (const key of keys) changed.delete(key);
 	}
 	const allowed = (key?: string) => !key || changed.has(key === 'tags' ? '_tags' : key);
@@ -187,7 +212,7 @@ export function planTaskEditorSave(
 	return {
 		pending, changedKeys, matchedInline,
 		request: {
-			...request, sourceSync: { ...intent, changedKeys, awaiting: pending },
+			...request, sourceSync: { ...intent, changedKeys, awaiting: pending, scheduledEdit: changed.has('dateScheduled') ? intent.scheduledEdit : undefined },
 			fileProperties: fileProperties?.filter(item => allowed(item.mappedKey)),
 			inlineProperties: inlineProperties?.filter(item => allowed(item.mappedKey)),
 			parentTaskIntent: changed.has('parentTask') ? request.parentTaskIntent : 'unchanged',

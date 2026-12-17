@@ -20,6 +20,7 @@ import { areStringArraysEqual, formatTaskEditorDatetime, normalizeListValues } f
 import { renderFileTaskRenameControls } from './file-task-rename-callout';
 import type { LightboxOpeningTrace } from './lightbox-opening-perf';
 import { createCompactEditorWorkflow, createEditorPropertyGroup, createEditorSectionHosts, createEditorTextSection, createEditorTitle, editorSectionLabel } from './editor-sections-layout';
+import { inspectScheduledSource, remainingScheduledEdit, scheduledNeedsConsent, type ScheduledEdit } from '../core/editor-scheduled';
 import type { EditorDraft, TaskEditorDrafts } from './task-editor-recovery';
 import { editorFieldValue, mergeTaskEditorSource, TASK_EDITOR_AUTOSAVE_DELAY_MS, taskEditorChangedKeys, type EditorConflict, type TaskEditorSourceIntent, type TaskEditorSourceSnapshot, type TaskEditorSourceState } from './task-editor-source-sync';
 import { buildTaskWikilinkOverlayLink } from './task-wikilink-overlay-insertion';
@@ -1434,8 +1435,123 @@ export class TaskEditorContent extends EditorPropertyFields {
 		refresh();
 	}
 
+	protected async openScheduledEditor(button: HTMLButtonElement, clear: boolean): Promise<void> {
+		const id = this.taskOperonId, read = this.readSource;
+		if (!id || !read || this.disposed) return;
+		this.closeActiveWorkflowActionPicker();
+		const displayed = this.fieldValues.dateScheduled ?? '';
+		const epoch = ++this.propertyInteractionEpoch;
+		const active = () => !this.disposed && id === this.taskOperonId && epoch === this.propertyInteractionEpoch;
+		const inspect = async () => {
+			try {
+				const snapshot = await read(id);
+				if (snapshot.sourceText === undefined || this.recovery && this.recovery.file !== snapshot.file) return 'unsafe' as const;
+				return inspectScheduledSource(snapshot.format, snapshot.sourceText, snapshot.state.sourceFields ?? [], this.settings.keyMappings);
+			} catch { return 'unsafe' as const; }
+		};
+		const title = this.getWorkflowPickerLabel('dateScheduled');
+		const source = await inspect();
+		if (!active()) return;
+		if (typeof source === 'string') {
+			await this.promptConfirmAction({ title, message: t('taskEditor', source === 'mapping' ? 'scheduledMapping' : 'scheduledUnsafe'),
+				readOnly: true, dismissText: t('buttons', 'close') });
+			return;
+		}
+
+		const [first, second] = source.entries;
+		if (clear && !first && !this.scheduledEdit && displayed) {
+			void this.refreshTaskSource();
+			return;
+		}
+		const changedBeforeClear = clear && (first?.value ?? '') !== displayed
+			&& JSON.stringify(source) !== JSON.stringify(this.scheduledEdit?.source);
+		const needsConsent = scheduledNeedsConsent(source) || changedBeforeClear;
+		const confirm = { title, confirmText: t('buttons', 'apply'), cancelText: t('buttons', 'cancel'), initialFocus: 'cancel' as const, danger: true };
+		const text = (value: string | null) => value === null ? 'null' : JSON.stringify(value);
+		const submit = async (edit: ScheduledEdit) => {
+			if (!active()) return;
+			if (!needsConsent && !this.scheduledEdit && (first?.value ?? '') === edit.value
+				&& !this.conflicts.some(group => group.keys.includes('dateScheduled')) && displayed === edit.value) return;
+			if (needsConsent) {
+				const latest = await inspect();
+				if (!active()) return;
+				if (JSON.stringify(source) !== JSON.stringify(latest)) {
+					await this.promptConfirmAction({ title, message: t('taskEditor', 'scheduledChanged'), readOnly: true, dismissText: t('buttons', 'close') });
+					void this.refreshTaskSource();
+					return;
+				}
+			}
+			this.removedMappedProperties.delete('dateScheduled');
+			this.removedInlineProperties.delete('dateScheduled');
+			this.conflicts = this.conflicts.filter(group => !group.keys.includes('dateScheduled'));
+			this.scheduledEdit = edit;
+			if (edit.keep) {
+				// Choosing a name only removes its sibling. Do not shift start/end or clear a time.
+				this.fieldValues.dateScheduled = edit.value;
+				this.refreshSchedulingDraftControls();
+				this.refreshMobileCoreButtons();
+			} else {
+				if (!edit.value) this.focusClearedProperty('dateScheduled');
+				this.applyDateDraftChange('dateScheduled', edit.value);
+			}
+			this.markEdited();
+		};
+		if (second) {
+			let selected = first;
+			const ok = await this.promptConfirmAction({
+				...confirm, message: '', renderDetails: root => {
+					root.createEl('p', { text: t('taskEditor', 'scheduledAliases') });
+					const choices = root.createDiv();
+					const preview = root.createEl('p', { cls: 'operon-confirm-action-table-value', attr: { 'aria-live': 'polite' } });
+					for (const entry of source.entries) {
+						const label = choices.createDiv('operon-confirm-action-table-value').createEl('label');
+						const radio = label.createEl('input', { attr: { type: 'radio', name: 'operon-scheduled-name' } });
+						label.createSpan({ text: entry.name + ' · ' + text(entry.value) });
+						const choose = () => {
+							selected = entry;
+							preview.setText(t('taskEditor', 'scheduledKeep', {
+								keep: entry.name, remove: entry === first ? second.name : first.name,
+							}));
+						};
+						radio.addEventListener('change', choose);
+						if (entry === first) { radio.checked = true; choose(); }
+					}
+				},
+			});
+			if (ok) await submit({ source, keep: selected.name, value: selected.value ?? '' });
+			return;
+		}
+
+		const select = async (value: string) => {
+			if (!active()) return;
+			if (needsConsent && !await this.promptConfirmAction({
+				...confirm, message: t('taskEditor', changedBeforeClear ? 'fieldConflict' : 'scheduledReplace'),
+				detailsTable: [{ label: first?.name ?? source.mapped, before: text(first?.value ?? null), after: value || t('buttons', 'clear') }],
+			})) return;
+			await submit({ source, value });
+		};
+		if (clear) return select('');
+		if (!button.isConnected) return;
+		button.addClass('is-picker-open');
+		const value = this.scheduledEdit && JSON.stringify(source) === JSON.stringify(this.scheduledEdit.source) ? displayed : first?.value ?? '';
+		const close = showDatePicker(button, {
+			app: this.app, fieldKey: 'dateScheduled', value, canRemove: !!value,
+			dateDisplayFormat: this.settings.dateDisplayFormat, manualDatePicker: this.getManualDatePickerOptions('dateScheduled'),
+			onSelect: day => { void select(day); }, onRemove: () => { void select(''); },
+			onClose: () => {
+				button.removeClass('is-picker-open');
+				if (this.workflowActionPickerClose === close) {
+					this.workflowActionPickerClose = null;
+					void this.refreshTaskSource();
+				}
+			},
+		});
+		this.workflowActionPickerClose = close;
+	}
+
 	private renderMobileDateButton(container: HTMLElement, key: string, label: string, placeholderText = label): void {
 		const button = this.createMobileCoreButton(container, label, key, () => {
+			if (this.handleScheduledAction(key, button)) return;
 			button.addClass('is-picker-open');
 			showDatePicker(button, {
 				app: this.app,
@@ -1980,6 +2096,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 	private submittedKeys: string[] = [];
 	private restoredKeys: string[] = [];
 	private scheduledWorkflow = false;
+	private scheduledEdit?: ScheduledEdit;
 
 	get canRetainDraft(): boolean {
 		return !!(this.recovery && this.taskOperonId && this.hasBeenEdited && !this.deleteInProgress);
@@ -1993,7 +2110,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		const keys = [...new Set([...this.editorChangedKeys(baseline, draft), ...this.submittedKeys])];
 		if (!keys.length && !names.size && this.inlineCompletionMode === this.persistedInlineCompletionMode) return;
 		this.parked = {
-			baseline, draft, keys, scheduledWorkflow: this.scheduledWorkflow, mode: this.inlineCompletionMode, originalMode: this.persistedInlineCompletionMode,
+			baseline, draft, keys, scheduledEdit: this.scheduledEdit, scheduledWorkflow: this.scheduledWorkflow, mode: this.inlineCompletionMode, originalMode: this.persistedInlineCompletionMode,
 			removed: new Map(this.removedMappedProperties), removedInline: new Map(this.removedInlineProperties),
 			mapped: { ...this.mappedPropertyBaselines },
 			properties: new Map([...this.fileProperties].filter(([name]) => names.has(name))),
@@ -2010,6 +2127,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		this.overlayEditorFields(record.baseline, record.draft, record.keys);
 		this.restoredKeys = record.keys;
 		this.scheduledWorkflow = record.scheduledWorkflow;
+		this.scheduledEdit = record.scheduledEdit;
 		this.inlineCompletionMode = record.mode;
 		this.persistedInlineCompletionMode = record.originalMode;
 		this.mappedPropertyBaselines = record.mapped;
@@ -2089,7 +2207,10 @@ export class TaskEditorContent extends EditorPropertyFields {
 			const actions = row.createDiv('operon-editor-conflict-actions');
 			button(actions, t('taskEditor', 'useSource'), () => this.resolvePending(group, false));
 			const ambiguous = group.keys.some(key => (source?.sourceFields?.filter(field => field.key === key).length ?? 0) > 1);
-			if (!ambiguous && (!group.property || group.property.expected)) button(actions, t('taskEditor', 'useDraft'), () => this.resolvePending(group, true));
+			if (group.reviewScheduled) {
+				const review = actions.createEl('button', { text: t('taskEditor', 'scheduled'), attr: { type: 'button' } });
+				review.addEventListener('click', () => { void this.openScheduledEditor(review, false); });
+			} else if (!ambiguous && (!group.property || group.property.expected)) button(actions, t('taskEditor', 'useDraft'), () => this.resolvePending(group, true));
 		}
 	}
 
@@ -2112,6 +2233,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		this.fileProperties.clear();
 		this.conflicts = [];
 		this.hasBeenEdited = this.restored = this.scheduledWorkflow = false;
+		this.scheduledEdit = undefined;
 		this.restoredKeys = [];
 		this.inlineCompletionMode = this.persistedInlineCompletionMode;
 		this.applyCanonicalSaveCommit(snapshot.state, this.taskSourceState());
@@ -2162,7 +2284,10 @@ export class TaskEditorContent extends EditorPropertyFields {
 		}
 		this.conflicts = this.conflicts.filter(item => item !== group);
 		this.restoredKeys = this.restoredKeys.filter(key => !group.keys.includes(key));
-		if (!local && group.keys.includes('dateScheduled')) this.scheduledWorkflow = false;
+		if (!local && group.keys.includes('dateScheduled')) {
+			this.scheduledWorkflow = false;
+			this.scheduledEdit = undefined;
+		}
 		this.editVersion++;
 		this.hasBeenEdited = this.hasSemanticDraftChanges() || !!this.conflicts.length;
 		if (!this.hasBeenEdited && this.saveTimer) {
@@ -2181,6 +2306,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		if (snapshot.unsaved !== false || !this.hasBeenEdited || (!this.restored && !this.conflicts.length)) return changed;
 		const matched = new Set(changed.filter(key => {
 			const mapped = key === '_tags' ? 'tags' : key;
+			if (mapped === 'dateScheduled' && (this.scheduledEdit || this.conflicts.some(group => group.reviewScheduled))) return false;
 			if (this.removedMappedProperties.has(mapped) || this.removedInlineProperties.has(mapped)) return false;
 			const fields = snapshot.state.sourceFields?.filter(field => field.key === mapped);
 			if (fields && fields.length > 1) return false;
@@ -2925,7 +3051,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 
  private notePropertyGroup: HTMLElement | null = null;
  private editorChangedKeys(before: TaskEditorSourceState, after: TaskEditorSourceState): string[] {
-  return [...new Set([...taskEditorChangedKeys(before, after), ...(this.restoredKeys ?? []), ...this.removedMappedProperties.keys(), ...this.removedInlineProperties.keys(), ...(this.conflicts ?? []).flatMap(group => group.keys)])];
+  return [...new Set([...taskEditorChangedKeys(before, after), ...(this.scheduledEdit ? ['dateScheduled'] : []), ...(this.restoredKeys ?? []), ...this.removedMappedProperties.keys(), ...this.removedInlineProperties.keys(), ...(this.conflicts ?? []).flatMap(group => group.keys)])];
  }
 
  private mappedPropertyBaselines: Record<string, EditorMappedProperty> = {};
@@ -2936,6 +3062,8 @@ export class TaskEditorContent extends EditorPropertyFields {
   return !!this.mappedPropertyBaselines[key] || !!this.existingTask?.fields.some(field => field.key === key);
  }
  private canRemoveMappedProperty(key: string): boolean {
+  // A clear and a property deletion are separate actions with separate expected values.
+  if (key === 'dateScheduled' && this.scheduledEdit) return false;
   if (this.hasWorkflowPickerValue(key) || !this.hasSourceProperty(key)) return false;
   const changed = key === 'tags' ? this.persistedTags.length > 0 : !!this.persistedFieldValues[key]?.trim();
   const property = this.mappedPropertyBaselines[key];
@@ -5010,6 +5138,9 @@ export class TaskEditorContent extends EditorPropertyFields {
 
 	markEdited(): void {
 		if (this.disposed) return;
+		// Moving Starts at can shift the draft day. A lossy conversion still needs its own approval.
+		const edit = this.scheduledEdit, day = this.fieldValues.dateScheduled ?? '';
+		if (edit && day !== edit.value && !scheduledNeedsConsent(edit.source)) this.scheduledEdit = { ...edit, value: day };
 		this.refreshQuickFinishControl?.();
 		this.hasBeenEdited = true;
 		this.restored = false;
@@ -5083,7 +5214,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 	}
 
 	private hasSemanticDraftChanges(): boolean {
-		if (this.isNewTask || this.getFilePropertyChanges().length > 0 || this.getInlinePropertyChanges().length > 0) return true;
+		if (this.scheduledEdit || this.isNewTask || this.getFilePropertyChanges().length > 0 || this.getInlinePropertyChanges().length > 0) return true;
 		const draft = this.getSemanticDraftSnapshot();
 		const persisted = this.getSemanticPersistedSnapshot();
 		if (draft.description !== persisted.description) return true;
@@ -5321,6 +5452,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 				descriptionSurface?.getCommit().shouldCommit ?? false;
 			const noteSurfaceShouldCommit =
 				noteSurface?.getCommit().shouldCommit ?? false;
+			const scheduledEdit = this.scheduledEdit;
 			let saveResult: TaskEditorSaveCallbackResult;
    if (this.recovery) this.submittedKeys = this.editorChangedKeys(this.taskSourceState(true), this.taskSourceState());
    this.submittedFileProperties = new Set([...savedFileProperties.map(change => change.propertyName), ...savedInlineProperties.map(change => change.sourceName)]);
@@ -5332,7 +5464,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 						operonId: this.taskOperonId,
 						baseline: { ...this.taskSourceState(true), mappedProperties: this.mappedPropertyBaselines },
 						file: this.recovery?.file,
-						scheduledWorkflow: this.scheduledWorkflow,
+						scheduledWorkflow: this.scheduledWorkflow, scheduledEdit,
 						awaiting: this.conflicts,
 						modeChanged: savedInlineCompletionMode !== this.persistedInlineCompletionMode,
 						changedKeys: this.editorChangedKeys(this.taskSourceState(true), this.taskSourceState()),
@@ -5368,7 +5500,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 				&& isTaskEditorSaveCommit(saveResult)) {
 				this.recovery.drafts.settle(this.recovery.file, this.taskOperonId, this.parked, {
 					description: savedDescription, checkbox: savedCheckbox, tags: savedTags, fieldValues: savedFieldValues,
-				}, saveResult, savedFileProperties, savedInlineProperties, savedInlineCompletionMode, waits);
+				}, saveResult, savedFileProperties, savedInlineProperties, savedInlineCompletionMode, waits, scheduledEdit);
 			}
 			if (this.readSource && this.disposed) return saveResult === false || saveResult === null
 				? { ok: false, reason: 'write-rejected' }
@@ -5437,7 +5569,10 @@ export class TaskEditorContent extends EditorPropertyFields {
 				}
 				this.pendingSource = saveResult.canonicalState;
 				this.restoredKeys = [];
-				if (!held.includes('dateScheduled')) this.scheduledWorkflow = false;
+				if (!held.includes('dateScheduled')) {
+					this.scheduledWorkflow = false;
+					if (this.scheduledEdit) this.scheduledEdit = remainingScheduledEdit(this.scheduledEdit, scheduledEdit);
+				}
 				this.conflicts = pending;
 				this.pendingSignature = '';
 				this.partial = !!saveResult.partial;

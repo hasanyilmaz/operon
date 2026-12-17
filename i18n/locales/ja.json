@@ -2944,6 +2944,12 @@
 		"invalidReminder": "無効なリマインダー"
 	},
 	"taskEditor": {
+		"scheduledAliases": "予定日に対応するプロパティが2つあります。残す方を選んでください。",
+		"scheduledKeep": "{{keep}} を残し、{{remove}} を削除します。",
+		"scheduledReplace": "時刻やテキストを含む値全体を置き換えます。",
+		"scheduledMapping": "対応が曖昧です。Operon の設定でプロパティ名を確認してください。",
+		"scheduledUnsafe": "予定日を安全に編集できません。元のノートで日付が1つか空欄であることを確認してください。",
+		"scheduledChanged": "日付または対応が変わりました。予定日を開き直してください。",
 		"fieldConflict": "別の場所で変更されました。残す値を選択してください。",
 		"partialSave": "他の変更は保存されました。競合する値を選択してください。",
 		"sessionDraft": "未保存の変更はこのセッション中のみ保持されます。",

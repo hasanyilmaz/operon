@@ -1,3 +1,4 @@
+import { inspectScheduledSource, matchesScheduledEdit, type ScheduledEdit } from './editor-scheduled';
 import { planFileTaskPropertyWrite, type PropertyEditorChange } from './property-editor-document';
 import { encodeVaultPropertyValue } from './vault-property-codec';
 import { MarkdownSourceBusy, type TaskMarkdownSource } from './task-markdown-source';
@@ -62,6 +63,7 @@ export interface TaskWriteOptions {
         editorSource?: TaskMarkdownSource;
         /** The synchronized Task Editor supplies only the managed properties it intends to change. */
         patchManagedFields?: boolean;
+        scheduledEdit?: ScheduledEdit;
         body?: { expectedContent: string; content: string };
     };
     mode?: 'merge' | 'replace';
@@ -1627,6 +1629,19 @@ export class TaskWriter {
                 && !canApplyFileTaskPropertyChanges(document.frontmatter, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.()))
             || draft.body && document.body !== draft.body.expectedContent) return null;
         const nextFields = { ...fieldValues };
+        if (draft.scheduledEdit) {
+            const edit = draft.scheduledEdit;
+            const source = inspectScheduledSource('yaml', content, [], this.keyMappings);
+            if (!draft.editorSource || !draft.patchManagedFields || typeof source === 'string'
+                || !matchesScheduledEdit(source, edit, nextFields.dateScheduled)
+                || draft.changes.some(change => change.mappedKey === 'dateScheduled'
+                    || source.entries.some(entry => entry.name === change.propertyName))) return null;
+            if (edit.keep) {
+                // Leave the selected scalar (including null, quotes and comments) byte-for-byte intact.
+                for (const entry of source.entries) if (entry.name !== edit.keep) delete document.frontmatter[entry.name];
+                delete nextFields.dateScheduled;
+            }
+        }
         const createdAliases = getManagedYamlAliases('datetimeCreated', this.keyMappings);
         // Explicit null, blank or structured creation metadata is not a missing field.
         const createdPresent = draft.patchManagedFields

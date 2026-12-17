@@ -2944,6 +2944,12 @@
 		"invalidReminder": "Geçersiz hatırlatıcı"
 	},
 	"taskEditor": {
+		"scheduledAliases": "İki özellik aynı planlama tarihine bağlı. Korunacak özelliği seçin.",
+		"scheduledKeep": "{{keep}} kalacak, {{remove}} kaldırılacak.",
+		"scheduledReplace": "Saat ve metin dahil mevcut değerin tamamı değiştirilecek.",
+		"scheduledMapping": "Planlama tarihi eşlemesi belirsiz. Operon ayarlarında özellik adlarını kontrol edin.",
+		"scheduledUnsafe": "Planlama tarihi güvenle düzenlenemiyor. Kaynak notta tek bir tarih veya boş değer olduğundan emin olun.",
+		"scheduledChanged": "Tarih veya eşleme değişti. Kontrol etmek için planlama tarihini yeniden açın.",
 		"fieldConflict": "Başka bir yerde değiştirildi. Korunacak değeri seçin.",
 		"partialSave": "Diğer değişiklikler kaydedildi. Çakışan değerleri seçin.",
 		"sessionDraft": "Kaydedilmemiş değişiklikler yalnızca bu oturumda saklanır.",

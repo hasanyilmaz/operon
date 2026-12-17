@@ -162,7 +162,7 @@ test('both hosts require confirmation for a pending native list and cancel witho
 });
 test('Content notification follows refreshed fields and ignores disposed editors',()=>{
  const order=[];const e=subject(['markEdited','notifyPropertyContentChanged']);
- Object.assign(e,{disposed:false,editVersion:0,desktopPropertyRows:new Map([['color',{}]]),refreshDesktopPropertyRows:()=>order.push('refresh'),onPropertyContentChanged:()=>order.push('notify'),scheduleSave:()=>order.push('save')});
+ Object.assign(e,{disposed:false,fieldValues:{},editVersion:0,desktopPropertyRows:new Map([['color',{}]]),refreshDesktopPropertyRows:()=>order.push('refresh'),onPropertyContentChanged:()=>order.push('notify'),scheduleSave:()=>order.push('save')});
  e.markEdited();assert.deepEqual(order,['refresh','notify','save']);
  order.length=0;e.disposed=true;e.markEdited();assert.deepEqual(order,[]);
 });

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "{{count}} resultado",
       "saveSession": "Guardar sesión",
       "scheduled": "Programada",
+      "scheduledAliases": "Dos propiedades corresponden a la fecha programada. Elige cuál conservar.",
+      "scheduledChanged": "La fecha o la asignación cambió. Vuelve a abrir la fecha programada.",
       "scheduledDatePlaceholder": "Fecha programada",
+      "scheduledKeep": "Se conservará {{keep}} y se eliminará {{remove}}.",
+      "scheduledMapping": "La asignación es ambigua. Revisa los nombres de las propiedades en los ajustes de Operon.",
+      "scheduledReplace": "Se reemplazará todo el valor, incluida la hora o el texto.",
+      "scheduledUnsafe": "No es seguro editar la fecha programada. Comprueba que la nota tenga una sola fecha o un valor vacío.",
       "scheduling": "Programación",
       "searchAssignees": "Buscar responsables",
       "searchBlockedByTasks": "Buscar tareas bloqueadas por",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "8793b36147c932e672b053be758f4439a968096ea5703c36f79ffda62f9e0c34"
+  "sourceVersion": "3f0ffab1a44254a2c8921cf15c68986cc4176f4ee9c97faa42f58bf99bc63adc"
 }

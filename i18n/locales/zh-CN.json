@@ -2944,6 +2944,12 @@
 		"invalidReminder": "无效提醒"
 	},
 	"taskEditor": {
+		"scheduledAliases": "两个属性映射到计划日期。请选择要保留的属性。",
+		"scheduledKeep": "保留 {{keep}}，删除 {{remove}}。",
+		"scheduledReplace": "这会替换整个值，包括时间或文本。",
+		"scheduledMapping": "映射不明确。请在 Operon 设置中检查属性名称。",
+		"scheduledUnsafe": "无法安全编辑计划日期。请确认源笔记中只有一个日期或留空。",
+		"scheduledChanged": "日期或映射已更改。请重新打开计划日期进行检查。",
 		"fieldConflict": "已在其他位置更改。请选择要保留的值。",
 		"partialSave": "其他更改已保存。请解决下方的冲突。",
 		"sessionDraft": "未保存的更改仅在本次会话中保留。",

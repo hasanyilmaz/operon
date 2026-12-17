@@ -2944,6 +2944,12 @@
 		"invalidReminder": "Rappel non valide"
 	},
 	"taskEditor": {
+		"scheduledAliases": "Deux propriétés correspondent à la date planifiée. Choisissez celle à conserver.",
+		"scheduledKeep": "Conserver {{keep}} et supprimer {{remove}}.",
+		"scheduledReplace": "La valeur entière sera remplacée, y compris l’heure ou le texte.",
+		"scheduledMapping": "La correspondance est ambiguë. Vérifiez les noms des propriétés dans les paramètres d’Operon.",
+		"scheduledUnsafe": "Modification risquée. Vérifiez que la note contient une seule date ou une valeur vide.",
+		"scheduledChanged": "La date ou la correspondance a changé. Rouvrez la date planifiée.",
 		"fieldConflict": "Modifié ailleurs. Choisissez la valeur à conserver.",
 		"partialSave": "Autres modifications enregistrées. Résolvez les conflits ci-dessous.",
 		"sessionDraft": "Les modifications non enregistrées sont conservées uniquement pour cette session.",

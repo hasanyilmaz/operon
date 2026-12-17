@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "{{count}} sonuç",
       "saveSession": "Oturumu kaydet",
       "scheduled": "Planlanan",
+      "scheduledAliases": "İki özellik aynı planlama tarihine bağlı. Korunacak özelliği seçin.",
+      "scheduledChanged": "Tarih veya eşleme değişti. Kontrol etmek için planlama tarihini yeniden açın.",
       "scheduledDatePlaceholder": "Planlanan Tarih",
+      "scheduledKeep": "{{keep}} kalacak, {{remove}} kaldırılacak.",
+      "scheduledMapping": "Planlama tarihi eşlemesi belirsiz. Operon ayarlarında özellik adlarını kontrol edin.",
+      "scheduledReplace": "Saat ve metin dahil mevcut değerin tamamı değiştirilecek.",
+      "scheduledUnsafe": "Planlama tarihi güvenle düzenlenemiyor. Kaynak notta tek bir tarih veya boş değer olduğundan emin olun.",
       "scheduling": "Zamanlama",
       "searchAssignees": "Atananlarda ara",
       "searchBlockedByTasks": "Engelleyen görev ara",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "119c5dd1fa6fb193b8e25470e909af89d81ffc33eaec9729a2905315a06917e7"
+  "sourceVersion": "7384d8e532c73d9a38880ff136a0e4a41df2d295c73217d520f41fa85d0c9678"
 }

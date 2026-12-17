@@ -2944,6 +2944,12 @@
 		"invalidReminder": "Lembrete inválido"
 	},
 	"taskEditor": {
+		"scheduledAliases": "Duas propriedades correspondem à data agendada. Escolha qual manter.",
+		"scheduledKeep": "Manter {{keep}} e remover {{remove}}.",
+		"scheduledReplace": "O valor inteiro será substituído, incluindo a hora ou o texto.",
+		"scheduledMapping": "O mapeamento é ambíguo. Confira os nomes das propriedades nas configurações do Operon.",
+		"scheduledUnsafe": "Não é seguro editar a data agendada. Confira se a nota contém uma única data ou um valor vazio.",
+		"scheduledChanged": "A data ou o mapeamento mudou. Abra a data agendada novamente.",
 		"fieldConflict": "Alterado em outro lugar. Escolha o valor a manter.",
 		"partialSave": "Outras alterações salvas. Resolva os conflitos abaixo.",
 		"sessionDraft": "As alterações não salvas são mantidas somente nesta sessão.",

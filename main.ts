@@ -25631,7 +25631,7 @@ export default class OperonPlugin extends Plugin {
 				// Exclude regenerated timestamps and unrelated source edits from the request identity.
 				const parsed = this.parseInlineTaskLine(request.taskLine, 0, file.path);
 				const payload = parsed ? this.buildFieldPayload(parsed) : {};
-				return JSON.stringify([intent.operonId, mappings, intent.changedKeys.map(key => [key, payload[key], editorFieldValue(intent.baseline, key)]), intent.awaiting,
+				return JSON.stringify([intent.operonId, mappings, intent.scheduledEdit, intent.changedKeys.map(key => [key, payload[key], editorFieldValue(intent.baseline, key)]), intent.awaiting,
 					request.fileProperties, request.inlineProperties, request.fileTaskDisplayTitleChange,
 					request.parentTaskIntent, request.dateScheduledIntent, request.inlineCompletionMode]);
 			});
@@ -25649,7 +25649,7 @@ export default class OperonPlugin extends Plugin {
 				if (!submitted || submitted.operonId !== intent.operonId) throw new Error('Task identity changed');
 				const fields = Object.fromEntries(submitted.fields.map(field => [field.key, field.value]));
 				const draft = { description: submitted.description, checkbox: submitted.checkbox, tags: submitted.tags, fieldValues: fields };
-				const plan = planTaskEditorSave(active, intent, current, draft, this.settings.keyMappings, this.settings.inlinePropertyDefinitions);
+				const plan = planTaskEditorSave(active, intent, current, draft, this.settings.keyMappings, this.settings.inlinePropertyDefinitions, recovered !== undefined);
 				const { pending, changedKeys } = plan;
 				const held = {
 					...(pending.length ? { pending } : {}),
@@ -35256,6 +35256,7 @@ export default class OperonPlugin extends Plugin {
 					mode: submitted ? 'merge' : 'replace', reindex: 'none', touchAncestors: false, expectedFieldValues: parentLinkExpected,
 					...(submitted || request.fileProperties?.length ? {
 						filePropertyDraft: { changes: request.fileProperties ?? [], patchManagedFields: !!submitted, editorSource: request.markdownSource,
+							scheduledEdit: request.sourceSync?.scheduledEdit,
 							...(request.fileProperties?.length && request.fileBody?.dirty
 								? { body: { expectedContent: request.fileBody.expectedContent ?? '', content: request.fileBody.content } } : {}),
 						},

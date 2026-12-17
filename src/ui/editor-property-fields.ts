@@ -731,7 +731,17 @@ export abstract class EditorPropertyFields {
 			|| key === 'related';
 	}
 
+ protected openScheduledEditor?(button: HTMLButtonElement, clear: boolean): Promise<void>;
+
+ protected handleScheduledAction(key: string, button: HTMLButtonElement, clear = false): boolean {
+  if (key !== 'dateScheduled' || !this.readSource || !this.openScheduledEditor) return false;
+  void this.openScheduledEditor(button, clear);
+  return true;
+ }
+
  protected workflowFieldReadOnlyReason(key: string): NativePropertyReadOnlyReason | undefined {
+  // Existing tasks validate the actual scalar on activation, independently of native property types.
+  if (key === 'dateScheduled' && this.readSource && this.openScheduledEditor) return;
   const name = getVisiblePropertyName(key, this.settings.keyMappings);
   const file = this.fileBodyContext?.format === 'yaml' ? this.app.vault.getAbstractFileByPath(this.fileBodyContext.filePath) : null;
   const frontmatter = file ? this.app.metadataCache.getFileCache(file as import('obsidian').TFile)?.frontmatter ?? {} : {};
@@ -1292,6 +1302,7 @@ export abstract class EditorPropertyFields {
 		refresh();
 
 		button.addEventListener('click', () => {
+			if (this.handleScheduledAction(key, button)) return;
 			button.classList.add('is-picker-open');
 			showDatePicker(button, {
 				app: this.app,
@@ -2372,6 +2383,7 @@ export abstract class EditorPropertyFields {
 	protected abstract openDependencyWorkflowAction(anchor: HTMLElement, fieldKey: 'blocking' | 'blockedBy', onClose: () => void): (() => void) | null;
 	protected abstract desktopPropertyRows: Map<string, { row: HTMLElement; value: HTMLElement; core: boolean; signature: string }>;
 	protected openWorkflowPickerFromAction(key: string, button: HTMLButtonElement): void {
+		if (this.handleScheduledAction(key, button)) return;
 		const reason = this.workflowFieldReadOnlyReason(key);
 		if (reason) { new Notice(propertyReadOnlyWarningText(this.getWorkflowPickerLabel(key), reason)); return; }
 		this.propertyInteractionEpoch += 1;
@@ -2640,6 +2652,7 @@ export abstract class EditorPropertyFields {
 		clear.addEventListener('click', event => {
 			event.preventDefault(); event.stopPropagation();
 			if (!this.hasWorkflowPickerValue(key)) return;
+			if (this.handleScheduledAction(key, clear, true)) return;
 			const patch: Record<string, string> = { [key]: '' };
 			if (key === 'repeat') {
 				Object.assign(patch, { datetimeRepeatEnd: '', repeatSeriesId: '', repeatOccurrenceDate: '' });

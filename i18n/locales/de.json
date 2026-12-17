@@ -2944,6 +2944,12 @@
 		"invalidReminder": "Ungültige Erinnerung"
 	},
 	"taskEditor": {
+		"scheduledAliases": "Zwei Eigenschaften sind dem geplanten Datum zugeordnet. Wähle eine aus.",
+		"scheduledKeep": "{{keep}} behalten und {{remove}} entfernen.",
+		"scheduledReplace": "Der gesamte Wert einschließlich Uhrzeit oder Text wird ersetzt.",
+		"scheduledMapping": "Die Zuordnung ist mehrdeutig. Prüfe die Eigenschaftsnamen in den Operon-Einstellungen.",
+		"scheduledUnsafe": "Das geplante Datum lässt sich nicht sicher bearbeiten. Prüfe, ob in der Notiz ein einzelnes Datum oder ein leerer Wert steht.",
+		"scheduledChanged": "Datum oder Zuordnung geändert. Öffne das geplante Datum erneut.",
 		"fieldConflict": "Andernorts geändert. Wählen Sie den gewünschten Wert.",
 		"partialSave": "Andere Änderungen gespeichert. Lösen Sie die Konflikte unten.",
 		"sessionDraft": "Ungespeicherte Änderungen bleiben nur für diese Sitzung erhalten.",

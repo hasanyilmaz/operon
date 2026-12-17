@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "{{count}} risultato",
       "saveSession": "Salva sessione",
       "scheduled": "Pianificata",
+      "scheduledAliases": "Due proprietà corrispondono alla data pianificata. Scegli quale mantenere.",
+      "scheduledChanged": "La data o la mappatura è cambiata. Riapri la data pianificata.",
       "scheduledDatePlaceholder": "Data pianificata",
+      "scheduledKeep": "Mantieni {{keep}} e rimuovi {{remove}}.",
+      "scheduledMapping": "La mappatura è ambigua. Controlla i nomi delle proprietà nelle impostazioni di Operon.",
+      "scheduledReplace": "Verrà sostituito tutto il valore, inclusi orario o testo.",
+      "scheduledUnsafe": "Modifica non sicura. Verifica che la nota contenga una sola data o un valore vuoto.",
       "scheduling": "Pianificazione",
       "searchAssignees": "Cerca assegnatari",
       "searchBlockedByTasks": "Cerca attività bloccate da",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "e0903769f482b45299ed7e260aa0eb6eaa3ed25398c67b0a9407d39f34f4258e"
+  "sourceVersion": "d57de892785a5e3a31189910111080859bc65e73182053fd0b62be3115853155"
 }

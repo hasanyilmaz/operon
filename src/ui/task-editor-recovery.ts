@@ -1,3 +1,4 @@
+import { remainingScheduledEdit, type ScheduledEdit } from '../core/editor-scheduled';
 import type { TFile } from 'obsidian';
 import type { EditorMappedProperty, FileTaskPropertyChange } from '../core/file-task-property-draft';
 import type { InlinePropertyChange } from '../core/inline-property-source';
@@ -15,6 +16,7 @@ export interface EditorDraft {
 	mapped: Record<string, EditorMappedProperty>;
 	mode: TaskEditorSaveRequest['inlineCompletionMode'];
 	scheduledWorkflow: boolean;
+	scheduledEdit?: ScheduledEdit;
 	originalMode: TaskEditorSaveRequest['inlineCompletionMode'];
 	conflicts: EditorConflict[];
 	source?: TaskEditorSourceState;
@@ -51,11 +53,13 @@ export class TaskEditorDrafts {
 	/** An old response can only settle its own unclaimed draft. */
 	settle(file: TFile, id: string, record: EditorDraft, submitted: TaskEditorSourceState,
 		saveResult: TaskEditorSaveCommit, savedFileProperties: FileTaskPropertyChange[], savedInlineProperties: InlinePropertyChange[],
-		savedInlineCompletionMode: EditorDraft['mode'], waits: (key?: string, name?: string) => boolean): void {
+		savedInlineCompletionMode: EditorDraft['mode'], waits: (key?: string, name?: string) => boolean,
+		submittedScheduledEdit?: EditorDraft['scheduledEdit']): void {
 		if (!this.files.get(file)?.get(id)?.has(record)) return;
 		const pending = saveResult.pending ?? [];
 		const held = pending.flatMap(group => group.keys);
 		const later = taskEditorChangedKeys(submitted, record.draft);
+		if (record.scheduledEdit && record.scheduledEdit !== submittedScheduledEdit) later.push('dateScheduled');
 		record.keys = [...new Set([...held, ...later])];
 		record.baseline = mergeTaskEditorSource(saveResult.canonicalState, record.baseline, held);
 		record.source = saveResult.canonicalState;
@@ -65,6 +69,7 @@ export class TaskEditorDrafts {
 			record.mapped = mapped;
 		}
 		record.conflicts = pending;
+		if (!held.includes('dateScheduled')) record.scheduledEdit = remainingScheduledEdit(record.scheduledEdit, submittedScheduledEdit);
 		for (const change of savedFileProperties) {
 			if (change.mappedKey && !waits(change.mappedKey) && record.removed.get(change.mappedKey) === change) record.removed.delete(change.mappedKey);
 		}

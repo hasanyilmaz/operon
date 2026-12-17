@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "{{count}} результат",
       "saveSession": "Сохранить сессию",
       "scheduled": "Запланировано",
+      "scheduledAliases": "С плановой датой связаны два свойства. Выберите, какое оставить.",
+      "scheduledChanged": "Дата или сопоставление изменились. Откройте плановую дату снова.",
       "scheduledDatePlaceholder": "Запланированная дата",
+      "scheduledKeep": "Оставить {{keep}} и удалить {{remove}}.",
+      "scheduledMapping": "Неоднозначное сопоставление. Проверьте имена свойств в настройках Operon.",
+      "scheduledReplace": "Значение будет заменено целиком, включая время или текст.",
+      "scheduledUnsafe": "Изменение небезопасно. Убедитесь, что в заметке указана одна дата или пустое значение.",
       "scheduling": "Планирование",
       "searchAssignees": "Поиск исполнителей",
       "searchBlockedByTasks": "Поиск задач, от которых зависит блокировка",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "72a2944fd03b593c5ac1df2954116ce9d7577a710f040f9478920db32cac7709"
+  "sourceVersion": "99c35cacc4337f6921ea5ebd796470db5ca0253b7713026f0e618948a63805b2"
 }

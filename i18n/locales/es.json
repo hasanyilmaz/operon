@@ -2944,6 +2944,12 @@
 		"invalidReminder": "Recordatorio no válido"
 	},
 	"taskEditor": {
+		"scheduledAliases": "Dos propiedades corresponden a la fecha programada. Elige cuál conservar.",
+		"scheduledKeep": "Se conservará {{keep}} y se eliminará {{remove}}.",
+		"scheduledReplace": "Se reemplazará todo el valor, incluida la hora o el texto.",
+		"scheduledMapping": "La asignación es ambigua. Revisa los nombres de las propiedades en los ajustes de Operon.",
+		"scheduledUnsafe": "No es seguro editar la fecha programada. Comprueba que la nota tenga una sola fecha o un valor vacío.",
+		"scheduledChanged": "La fecha o la asignación cambió. Vuelve a abrir la fecha programada.",
 		"fieldConflict": "Cambió en otro lugar. Elige el valor que quieres conservar.",
 		"partialSave": "Se guardaron los demás cambios. Resuelve los conflictos pendientes.",
 		"sessionDraft": "Los cambios sin guardar se conservan solo durante esta sesión.",

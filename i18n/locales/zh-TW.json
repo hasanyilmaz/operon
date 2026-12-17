@@ -2944,6 +2944,12 @@
 		"invalidReminder": "無效提醒"
 	},
 	"taskEditor": {
+		"scheduledAliases": "兩個屬性對應到排定日期。請選擇要保留的屬性。",
+		"scheduledKeep": "保留 {{keep}}，移除 {{remove}}。",
+		"scheduledReplace": "這會取代整個值，包括時間或文字。",
+		"scheduledMapping": "對應不明確。請在 Operon 設定中檢查屬性名稱。",
+		"scheduledUnsafe": "無法安全編輯排定日期。請確認來源筆記中只有一個日期或留空。",
+		"scheduledChanged": "日期或對應已變更。請重新開啟排定日期進行檢查。",
 		"fieldConflict": "已在其他位置變更。請選擇要保留的值。",
 		"partialSave": "其他變更已儲存。請解決下方的衝突。",
 		"sessionDraft": "尚未儲存的變更僅在本次工作階段保留。",

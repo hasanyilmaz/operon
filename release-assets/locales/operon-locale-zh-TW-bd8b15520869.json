@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "{{count}} 個結果",
       "saveSession": "儲存會話",
       "scheduled": "已計劃",
+      "scheduledAliases": "兩個屬性對應到排定日期。請選擇要保留的屬性。",
+      "scheduledChanged": "日期或對應已變更。請重新開啟排定日期進行檢查。",
       "scheduledDatePlaceholder": "計劃日期",
+      "scheduledKeep": "保留 {{keep}}，移除 {{remove}}。",
+      "scheduledMapping": "對應不明確。請在 Operon 設定中檢查屬性名稱。",
+      "scheduledReplace": "這會取代整個值，包括時間或文字。",
+      "scheduledUnsafe": "無法安全編輯排定日期。請確認來源筆記中只有一個日期或留空。",
       "scheduling": "排程",
       "searchAssignees": "搜尋負責人",
       "searchBlockedByTasks": "搜尋被阻止的任務",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "0b19136f9cb19d23600a98a89d8a90673efb2a1a83bbb4a94119d4f30f1d3e0e"
+  "sourceVersion": "ebf6227d8944325a65a7f4409c2727c978abdec386abf9626556548fbf1607c9"
 }

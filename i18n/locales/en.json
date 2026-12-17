@@ -2944,6 +2944,12 @@
 		"invalidReminder": "Invalid reminder"
 	},
 	"taskEditor": {
+		"scheduledAliases": "Two properties map to Scheduled. Select the one to keep.",
+		"scheduledKeep": "Keep {{keep}} and remove {{remove}}.",
+		"scheduledReplace": "This replaces the entire value, including any time or text.",
+		"scheduledMapping": "Scheduled has an ambiguous mapping. Check the property names in Operon settings.",
+		"scheduledUnsafe": "Scheduled cannot be edited safely. Check the source note for a single date or an empty value.",
+		"scheduledChanged": "The date or mapping changed. Open Scheduled again to review it.",
 		"fieldConflict": "Changed elsewhere. Choose the value to keep.",
 		"partialSave": "Other edits saved. Resolve the conflicting values below.",
 		"sessionDraft": "Unsaved edits kept for this session only.",

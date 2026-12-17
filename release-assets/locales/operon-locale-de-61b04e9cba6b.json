@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "{{count}} Ergebnis",
       "saveSession": "Erfassungssitzung speichern",
       "scheduled": "Geplant",
+      "scheduledAliases": "Zwei Eigenschaften sind dem geplanten Datum zugeordnet. Wähle eine aus.",
+      "scheduledChanged": "Datum oder Zuordnung geändert. Öffne das geplante Datum erneut.",
       "scheduledDatePlaceholder": "Geplantes Datum",
+      "scheduledKeep": "{{keep}} behalten und {{remove}} entfernen.",
+      "scheduledMapping": "Die Zuordnung ist mehrdeutig. Prüfe die Eigenschaftsnamen in den Operon-Einstellungen.",
+      "scheduledReplace": "Der gesamte Wert einschließlich Uhrzeit oder Text wird ersetzt.",
+      "scheduledUnsafe": "Das geplante Datum lässt sich nicht sicher bearbeiten. Prüfe, ob in der Notiz ein einzelnes Datum oder ein leerer Wert steht.",
       "scheduling": "Planung",
       "searchAssignees": "Zuständige suchen",
       "searchBlockedByTasks": "Aufgaben suchen, die blockieren",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "495a697236b77d43bbd4d66a6f9407a7863dc6f7205713b78aa724f150a28598"
+  "sourceVersion": "a43db030115faa15913ccb5040bbe2c761982d51bac6a467a634dca0d6ed62a4"
 }

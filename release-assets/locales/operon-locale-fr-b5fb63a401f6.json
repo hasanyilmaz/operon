@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3974,
-  "keyFingerprint": "56e108b97f8f8d53af040aac2ad4a73ea2f3e1d7b204ed2f438cb238e8606262",
+  "keyCount": 3980,
+  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -3885,7 +3885,13 @@
       "resultCountOne": "{{count}} résultat",
       "saveSession": "Enregistrer la session",
       "scheduled": "Planifiée",
+      "scheduledAliases": "Deux propriétés correspondent à la date planifiée. Choisissez celle à conserver.",
+      "scheduledChanged": "La date ou la correspondance a changé. Rouvrez la date planifiée.",
       "scheduledDatePlaceholder": "Date planifiée",
+      "scheduledKeep": "Conserver {{keep}} et supprimer {{remove}}.",
+      "scheduledMapping": "La correspondance est ambiguë. Vérifiez les noms des propriétés dans les paramètres d’Operon.",
+      "scheduledReplace": "La valeur entière sera remplacée, y compris l’heure ou le texte.",
+      "scheduledUnsafe": "Modification risquée. Vérifiez que la note contient une seule date ou une valeur vide.",
       "scheduling": "Planification",
       "searchAssignees": "Rechercher des personnes assignées",
       "searchBlockedByTasks": "Rechercher des tâches prédécesseures",
@@ -4019,5 +4025,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "70b905c12ef5136363e436ba8ddb51325bbd2fb400693c3c21cdb0780fdd5940"
+  "sourceVersion": "8e64da3d31dbbaf00e54fcfc37f1a5b44f37ac91ed6ba6496cafcf41fbd6ecfe"
 }

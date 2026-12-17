@@ -2944,6 +2944,12 @@
 		"invalidReminder": "Promemoria non valido"
 	},
 	"taskEditor": {
+		"scheduledAliases": "Due proprietà corrispondono alla data pianificata. Scegli quale mantenere.",
+		"scheduledKeep": "Mantieni {{keep}} e rimuovi {{remove}}.",
+		"scheduledReplace": "Verrà sostituito tutto il valore, inclusi orario o testo.",
+		"scheduledMapping": "La mappatura è ambigua. Controlla i nomi delle proprietà nelle impostazioni di Operon.",
+		"scheduledUnsafe": "Modifica non sicura. Verifica che la nota contenga una sola data o un valore vuoto.",
+		"scheduledChanged": "La data o la mappatura è cambiata. Riapri la data pianificata.",
 		"fieldConflict": "Modificato altrove. Scegli il valore da mantenere.",
 		"partialSave": "Altre modifiche salvate. Risolvi i conflitti qui sotto.",
 		"sessionDraft": "Le modifiche non salvate vengono conservate solo per questa sessione.",
