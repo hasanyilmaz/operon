@@ -2,6 +2,12 @@ import { inspectEditorDate, remainingScheduledEdit, dateNeedsConsent, type Sched
 import { TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
 import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
 import { findInlinePropertyTask, mergeInlineEditorSource } from '../src/core/inline-property-source';
+import { resolvePeriodicParentRealignment } from '../src/core/periodic-note-parent-realignment';
+import { applyFieldRules } from '../src/core/field-rules';
+import { normalizeRepeatIdentityPayload } from '../src/core/repeat-identity';
+import { parseRepeatRule } from '../src/core/repeat-rule';
+import { normalizeTableTaskFieldKey, isEditableTableTaskFieldKey } from '../src/ui/table/table-field-catalog';
+import { writeTableNativeProperty } from '../src/ui/table/table-native-property';
 import { TaskWriter } from '../src/core/task-writer';
 import { editorMappedProperties, type FileTaskPropertyChange } from '../src/core/file-task-property-draft';
 import assert from 'node:assert/strict';
@@ -296,7 +302,12 @@ test('missing source keeps the complete draft and baseline', async () => {
 
 const Main = methods('main.ts', ['applyTaskEditorMutationWithFeedback', 'getTaskMutationFieldValue', 'readTaskEditorSource', 'saveSynchronizedTaskEditor', 'parsedTaskFromIndexed',
  'replaceInlineTaskById', 'replaceInlineTaskLineInContent', 'applyEditedTaskDirectFromView', 'setParsedTaskField', 'applyTaskEditorTimerPayloadToParsedTask', 'buildFieldPayload', 'applyTaskEditorSaveIntentToPayload',
- 'getParentLinkExpectedFields', 'parentLinkReplacementPayload', 'inheritFieldsOnParentLink', 'persistTaskMutationWithFollowingOverride'], {
+ 'getParentLinkExpectedFields', 'parentLinkReplacementPayload', 'inheritFieldsOnParentLink', 'persistTaskMutationWithFollowingOverride',
+ 'maybeApplyPeriodicNoteParentRealignmentToPayload', 'applyFieldRulesToTaskPayload', 'updateDirectTaskFieldsAndRefresh', 'updateTaskFieldsAndRefresh', 'updateTaskFieldAndRefresh', 'buildNormalizedTaskFieldUpdate',
+ 'commitTableTaskFieldsAndRefresh', 'normalizeTableTaskFieldsWritebackPayload', 'commitTableFilePropertyAndRefresh', 'ensureRepeatSeriesIdPayload',
+ 'applyDerivedRepeatFieldsToPayload', 'deriveCountModeRepeatEnd', 'isPendingRepeatIdentityCommitted'], {
+ resolvePeriodicParentRealignment, TABLE_REPEAT_AUXILIARY_WRITEBACK_KEYS: new Set(['repeatSeriesId', 'repeatOccurrenceDate']),
+ applyFieldRules, normalizeRepeatIdentityPayload, parseRepeatRule, normalizeTableTaskFieldKey, isEditableTableTaskFieldKey, writeTableNativeProperty,
  TFile, findInlinePropertyTask, mergeInlineEditorSource, scanFileWithMappings, isPluginUiMutationCommitted, readTaskEditorMarkdown, readTaskEditorSnapshot, readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches, editorMappedProperties, getNativePropertyIndex: () => ({getTypes: () => ({})}),
  isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, MarkdownSourceBusy, PropertyEditorSourceConflict, editorFieldValue, planTaskEditorSave, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
  localNow: () => '2026-01-01T10:00:00', localToday: () => '2026-01-01',
@@ -332,7 +343,7 @@ function fileEditorFixture(content: string, names: Record<string, string> = {}) 
   maybeApplyScheduledAutomationToParsedTask: noop, preserveAuthoritativeRepeatOccurrenceDate: noop,
   validateDependencyPayloadChanges: () => true, guardTaskStatusChangeOrShow: () => true,
   maybeApplyPeriodicNoteParentRealignmentToPayload: noop, resolveEditorRepeatTemporalScope: () => ({ action: 'proceed' }),
-  getRepeatSeriesInlineCompletionMode: () => 'keep-completed', isPendingRepeatIdentityCommitted: () => true, sanitizeTaskFileName: (name: string) => name,
+  getRepeatSeriesInlineCompletionMode: () => 'keep-completed', sanitizeTaskFileName: (name: string) => name,
   syncDependencyPayloadChanges: noop, syncRepeatSeriesEntryIfNeeded: noop, applyInlineRepeatCompletionModeIfRequested: noop,
   maybeCreateRecurringOccurrence: noop, resolveAfterTaskForRecurrenceMaterialization: noop,
   refreshAggregateTotalsAfterTaskMutation: (_before: unknown, _after: unknown, options: { modifiedTimestamp: string }) => timestamps.push(options.modifiedTimestamp),
@@ -1351,4 +1362,64 @@ test('A verified receipt settles the exact Scheduled decision without repeating 
   assert.ok(receipt && !receipt.pending);
   assert.equal(f.counts().writes, 1);
  }
+});
+
+async function directFixture(content: string) {
+ const f = fileEditorFixture(content), m = f.main;
+ const task = (await m.readTaskEditorSource('task001')).task;
+ const noop = () => undefined, skip = () => ({ outcome: 'not-applicable' });
+ Object.assign(m.indexer, { getTask: () => task, reindexFilePath: noop, reindexCommittedMutationSources: noop });
+ Object.assign(m, {
+  redirectDuplicateOperonIdAction: () => false, commitInlineTerminalRecurrenceMutation: skip, commitFileTerminalRecurrenceMutation: skip,
+  commitDirectInlineParentPlacement: () => null, maybeApplyScheduledAutomationToFieldPayload: noop, consumeTableMutationRefresh: noop,
+  setStatusCyclePerfChangedKeys: noop, logStatusCyclePerfStage: noop, createStatusCycleIndexPerfContext: noop,
+ });
+ return f;
+}
+
+for (const route of ['priority', 'note', 'table', 'native', 'raw']) test(`${route} edits keep the original schedule, repeat identity and YAML`, async () => {
+ const content = yamlTask('Author: old # keep\nscheduled: 2026-12-05\ndateScheduled:\ndatetimeStart: 2026-12-05T09:00\nnote: before\nrepeat: unrecognized\nrepeatSeriesId: seriesA').replace(/\n/g, '\r\n');
+ const f = await directFixture(content), m = f.main;
+ const property = route === 'native' || route === 'raw';
+ if (property) {
+  m.app.vault.adapter = { read: async () => JSON.stringify({ types: { Author: 'text' } }) };
+  assert.equal(await m.commitTableFilePropertyAndRefresh('task001', { propertyName: 'Author', sourceFormat: 'yaml',
+   nativeType: route === 'native' ? 'text' : undefined, expected: { present: true, value: 'old' }, mutation: { kind: 'set', value: 'new' } }), 'updated');
+ } else {
+  assert.ok(route === 'table' ? await m.commitTableTaskFieldsAndRefresh('task001', { priority: 'B' })
+   : await m.updateTaskFieldAndRefresh('task001', route, route === 'priority' ? 'B' : 'after'));
+  assert.deepEqual(f.timestamps, ['2026-01-01T10:00:00']);
+ }
+ const changed = property ? content.replace('Author: old', 'Author: new') : route === 'note' ? content.replace('note: before', 'note: after') : content.replace('priority: A', 'priority: B');
+ assert.equal(f.disk(), modified(changed));
+ assert.equal(f.counts().writes, 1);
+});
+
+test('a priority edit keeps a count-based end when Scheduled is missing', async () => {
+ const content = yamlTask('repeat: mode=count|freq=day|interval=1|count=3\nrepeatSeriesId: seriesA\ndatetimeRepeatEnd: 2026-12-31T23:59:59');
+ const f = await directFixture(content);
+ assert.ok(await f.main.updateTaskFieldAndRefresh('task001','priority','B'));
+ assert.equal(f.disk(),modified(content).replace('priority: A','priority: B'));
+});
+
+test('direct date changes reject ambiguous or stale values without side effects', async () => {
+ const content = yamlTask(dates.join('\n') + '\ndateDue: 2026-12-15');
+ const f = await directFixture(content);
+ assert.equal(await f.main.updateTaskFieldAndRefresh('task001','dateScheduled',''), false);
+ const task = f.main.indexer.getTask('task001');
+ task.fieldValues.parentTask = 'parent01';
+ let created = 0;
+ delete f.main.maybeApplyPeriodicNoteParentRealignmentToPayload;
+ Object.assign(f.main, { resolvePeriodicParentConfigs: () => ({}), getPeriodicParentBootstrapKind: () => null,
+  classifyIndexedPeriodicFileTask: (item: unknown) => item === task ? {kind:'none'} : {kind:'periodic',periodicKind:'daily'},
+  resolveOrCreatePeriodicNoteParentTaskId: () => { created++; return {parentTaskId:'parent01'}; } });
+ f.main.indexer.getTask = (id: string) => id === 'task001' ? task : {operonId:'parent01'};
+ assert.equal(await f.main.updateTaskFieldAndRefresh('task001','dateScheduled','2026-12-18'),false);
+ assert.equal(created,0);
+ const latest = content.replace('2026-12-15','2026-12-16');
+ f.changeDisk(latest);
+ assert.equal(await f.main.commitTableTaskFieldsAndRefresh('task001',{dateDue:'2026-12-18'}), false);
+ assert.equal(f.disk(),latest);
+ assert.equal(f.counts().writes,0);
+ assert.deepEqual(f.timestamps,[]);
 });

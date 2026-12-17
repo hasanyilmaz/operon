@@ -13,6 +13,7 @@ export interface PropertyEditorChange {
  expected: RawYamlPropertyExpectation;
  value: RawYamlPropertyValue;
  remove?: boolean;
+ insertEmpty?: boolean;
 }
 
 interface PropertyEditorSource {
@@ -179,7 +180,7 @@ function planYamlPropertyWrite(content: string, mappings: KeyMapping[], changes:
    if (!rawYamlPropertyExpectationsEqual(before, change.expected)) return { status: 'conflict' };
    // A new field may have been cleared while its first save failed. The
    // verified absent baseline makes this a no-op, not an empty insertion.
-   if (!before.present && isEmptyFilePropertyValue(change.value)) continue;
+   if (!before.present && !change.insertEmpty && isEmptyFilePropertyValue(change.value)) continue;
    edits.set(change.name, change.value);
    if (!before.present) {
     expectedOrder.push(change.name);

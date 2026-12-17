@@ -22465,6 +22465,15 @@ export default class OperonPlugin extends Plugin {
 				return { parentTaskId: null };
 			}
 
+			// A rejected date change must not create a periodic note before the guarded write.
+			if (task.primary.format === 'yaml' && options.mode === 'merge') {
+				const file = this.app.vault.getAbstractFileByPath(task.primary.filePath);
+				if (!(file instanceof TFile) || !this.writer.renderGuardedTaskSourceContent(file.path, await this.app.vault.read(file), [{
+					operonId: task.operonId, format: 'yaml', fieldValues: { dateScheduled: payload.dateScheduled },
+					expectedFieldValues: { dateScheduled: task.fieldValues.dateScheduled ?? '' },
+					filePropertyDraft: { changes: [], patchManagedFields: true },
+				}]).ok) return null;
+			}
 			const resolvedParent = await this.resolveOrCreatePeriodicNoteParentTaskId(
 				decision.periodicKind,
 				decision.targetDateKey,
@@ -29384,8 +29393,9 @@ export default class OperonPlugin extends Plugin {
 		changedKeys: string[],
 	): Record<string, string> {
 		const normalizedPayload = applyFieldRules({
+			preserveUnchangedSchedule: task.primary.format === 'yaml',
 			current: task.fieldValues,
-			patch: { ...payload },
+			patch: payload,
 			changedKeys,
 		}).patch;
 		if (Object.prototype.hasOwnProperty.call(normalizedPayload, 'dateScheduled')) {
@@ -36631,7 +36641,9 @@ export default class OperonPlugin extends Plugin {
 			options.directEdit ?? { targetId: task.operonId, placementAttempted: false }, options.canCommit, undefined, options.ownedDrawingSources);
 		return placement ?? await this.writer.writeTaskFields(task.operonId, payload, {
 			mode: options.mode, expectedFieldValues: options.expectedFieldValues, canCommit: options.canCommit, reindex: 'none',
-   inlinePropertyDraft: options.inlinePropertyDraft, filePropertyDraft: options.filePropertyDraft,
+			inlinePropertyDraft: options.inlinePropertyDraft,
+			filePropertyDraft: task.primary.format === 'yaml' && options.mode !== 'replace'
+				? { changes: [], ...options.filePropertyDraft, patchManagedFields: true } : options.filePropertyDraft,
 		});
 	}
 
@@ -36658,10 +36670,21 @@ export default class OperonPlugin extends Plugin {
 			inheritedPayload,
 			[...new Set([...(options.changedKeys ?? (options.mode === 'replace' ? [] : Object.keys(payload))), ...Object.keys(inheritedPayload).filter(key => !(key in payload))])],
 			);
-			normalizeRepeatIdentityPayload(task.fieldValues, normalizedPayload, () => this.storage.repeatSeries.getAllSeriesIds());
-			this.ensureRepeatSeriesIdPayload(task, normalizedPayload);
-			await this.applyDerivedRepeatFieldsToPayload(task, normalizedPayload);
 			const mode = options.mode ?? 'merge';
+			const patchFile = task.primary.format === 'yaml' && mode === 'merge';
+			// An empty request explicitly recalculates the series after a skip-date edit.
+			if (!patchFile || 'repeat' in normalizedPayload || 'dateScheduled' in normalizedPayload || '_checkbox' in normalizedPayload
+				|| (!Object.keys(payload).length && !options.filePropertyDraft?.changes.length)) {
+				normalizeRepeatIdentityPayload(task.fieldValues, normalizedPayload, () => this.storage.repeatSeries.getAllSeriesIds());
+				this.ensureRepeatSeriesIdPayload(task, normalizedPayload);
+				await this.applyDerivedRepeatFieldsToPayload(task, normalizedPayload);
+			}
+			if (patchFile) {
+				options = { ...options, filePropertyDraft: { changes: [], ...options.filePropertyDraft, patchManagedFields: true } };
+				for (const key of ['dateScheduled', 'dateDue']) {
+					if (key in normalizedPayload) options.expectedFieldValues = { [key]: task.fieldValues[key] ?? '', ...options.expectedFieldValues };
+				}
+			}
    if (options.validateFieldPayload?.(normalizedPayload) === false) { options.onMutationCancelled?.(); return false; }
 			if (!this.validateDependencyPayloadChanges(task, normalizedPayload, mode)) {
 				options.onMutationCancelled?.();
@@ -37286,7 +37309,7 @@ export default class OperonPlugin extends Plugin {
 			if (current?.primary.format !== 'yaml' || !this.settings.fileTaskDisplayTitleEnabled) return false;
 			const wrote = await this.writer.writeTaskFields(operonId, {
 				fileTaskDisplayTitle: payload['fileTaskDisplayTitle'].trim(), datetimeModified: localNow(),
-			}, { mode: 'merge', reindex: 'none' });
+			}, { mode: 'merge', reindex: 'none', filePropertyDraft: { changes: [], patchManagedFields: true } });
 			if (!wrote) return false;
 			await this.indexer.reindexCommittedMutationSources([current.primary.filePath], { notify: false });
 			this.refreshViews({ preserveKanbanViewport: true });
