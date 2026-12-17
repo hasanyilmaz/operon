@@ -1,3 +1,4 @@
+import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
 import { TaskWriter } from '../src/core/task-writer';
 import { editorMappedProperties, type FileTaskPropertyChange } from '../src/core/file-task-property-draft';
 import assert from 'node:assert/strict';
@@ -5,7 +6,8 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { mergeTaskEditorSource, taskEditorChangedKeys, type TaskEditorSourceState } from '../src/ui/task-editor-source-sync';
-import { createTaskEditorMarkdownSource } from '../src/ui/task-editor-markdown-source';
+import { MarkdownSourceBusy } from '../src/core/task-markdown-source';
+import { createTaskEditorMarkdownSource, PropertyEditorSourceConflict } from '../src/ui/task-editor-markdown-source';
 import { TFile, type App, type EditorPosition, type MarkdownView } from 'obsidian';
 import { scanFileWithMappings } from '../src/indexer/file-scanner';
 import { parseTaskLine } from '../src/core/parser';
@@ -14,7 +16,7 @@ import { materializeInlineOccurrenceLines } from '../src/systems/recurrence-serv
 import { readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches } from '../src/core/file-task-property-draft';
 import { isManagedYamlCanonicalKey } from '../src/core/yaml-fields';
 import { resolveWorkflowStatus } from '../src/types/pipeline';
-import { readTaskEditorMarkdown } from '../src/ui/task-editor-markdown-source';
+import { readTaskEditorMarkdown, readTaskEditorSnapshot } from '../src/ui/task-editor-markdown-source';
 import { EditorState } from '@codemirror/state';
 import { editorInfoField } from 'obsidian';
 import { NativeLightboxLifecycle } from '../src/ui/native-lightbox-lifecycle';
@@ -53,12 +55,12 @@ function nativeFixture(initial = '---\nid: task1\n---\nbody') {
  const file = Object.assign(Object.create(TFile.prototype) as TFile, { path: 'task.md', name: 'task.md', basename: 'task', extension: 'md', stat: { mtime: 1, size: initial.length } });
  let disk = initial, writes = 0, transactions = 0, saves = 0;
  const views: MarkdownView[] = [];
- const app = { vault: { getAbstractFileByPath: (path: string) => path === file.path ? file : null,
+ const app = { workspace: { containerEl: { ownerDocument: { defaultView: globalThis } } }, vault: { getAbstractFileByPath: (path: string) => path === file.path ? file : null,
   read: async () => disk, process: async (_file: TFile, callback: (value: string) => string) => { disk = callback(disk); writes++; },
  } } as unknown as App;
  function addView(value = initial) {
   let text = value;
-  const view = { file, editor: { getValue: () => text, offsetToPos: (offset: number) => {
+  const view = { file, lastSavedData: initial, editor: { getValue: () => text, offsetToPos: (offset: number) => {
    const prefix = text.slice(0, offset).split('\n'); return { line: prefix.length - 1, ch: prefix.at(-1)!.length };
   },
    transaction: (spec: { changes: { from: EditorPosition; to: EditorPosition; text: string }[]; selection?: unknown }) => {
@@ -70,7 +72,7 @@ function nativeFixture(initial = '---\nid: task1\n---\nbody') {
   }, save: async () => { disk = text; saves++; } } as unknown as MarkdownView;
   views.push(view); return { view, edit: (value: string) => { text = value; } };
  }
- return { app, file, views, addView, source: () => createTaskEditorMarkdownSource(app, file, () => views), disk: () => disk, changeDisk: (value: string) => { disk = value; }, counts: () => ({ writes, transactions, saves }) };
+ return { app, file, views, addView, source: async () => { const source = createTaskEditorMarkdownSource(app, file, () => views); await source.read(); return source; }, disk: () => disk, changeDisk: (value: string) => { disk = value; }, counts: () => ({ writes, transactions, saves }) };
 }
 
 // Reproduce the native Properties guard observed in Obsidian: a selection
@@ -177,7 +179,7 @@ test('native unsaved body is the source and YAML writes preserve it in all owned
  const source = await f.source(), before = await source.read();
  await source.write(before, before.replace('id:', 'operonId:'));
  assert.match(f.disk(), /unsaved$/); assert.equal(f.views[0].editor.getValue(), f.views[1].editor.getValue());
- assert.deepEqual(f.counts(), { transactions: 2, writes: 0, saves: 1 });
+ assert.deepEqual(f.counts(), { transactions: 2, writes: 1, saves: 0 });
 });
 test('normal and native views sharing one live buffer receive a single patch', async () => {
  const f = nativeFixture(); const primary = f.addView();
@@ -186,14 +188,15 @@ test('normal and native views sharing one live buffer receive a single patch', a
  await port.write(before, next);
  assert.equal(primary.view.editor.getValue(), next);
  assert.equal(f.disk(), next);
- assert.deepEqual(f.counts(), { transactions: 1, writes: 0, saves: 1 });
+ assert.deepEqual(f.counts(), { transactions: 1, writes: 1, saves: 0 });
 });
 test('synchronous native propagation cannot overwrite a newer secondary buffer', async () => {
  const f = nativeFixture(), primary = f.addView(), secondary = f.addView();
  const transaction = primary.view.editor.transaction.bind(primary.view.editor);
  primary.view.editor.transaction = (...args) => { transaction(...args); secondary.edit('newer native edit'); };
  const port = await f.source(), before = await port.read();
- await assert.rejects(port.write(before, before + '!'));
+ await port.write(before, before + '!');
+ assert.equal(port.outcome, 'committed-repair-scheduled'); assert.equal(f.disk(), before + '!');
  assert.equal(secondary.view.editor.getValue(), 'newer native edit');
  assert.equal(f.counts().saves, 0);
 });
@@ -217,15 +220,18 @@ test('disk-only source uses compare and swap and rejects an external disk edit',
  const f = nativeFixture(); const port = await f.source(), text = await port.read(); f.changeDisk('new disk');
  await assert.rejects(port.write(text, 'old disk')); assert.equal(f.disk(), 'new disk');
 });
-test('renamed file object remains owned and saves to its current location', async () => {
- const f = nativeFixture(); f.addView(); const port = await f.source(); f.file.path = 'renamed.md'; const before = await port.read(); await port.write(before, before + '!'); assert.equal(f.disk(), before + '!');
+test('a rename requires a new capture before writing at the new location', async () => {
+ const f = nativeFixture(); f.addView(); const port = await f.source(); const before = await port.read(); f.file.path = 'renamed.md';
+ await assert.rejects(port.write(before, before + '!')); assert.equal(f.disk(), before);
+ const fresh = await f.source(); await fresh.write(before, before + '!'); assert.equal(f.disk(), before + '!');
 });
 test('cancelled commit does not modify native or disk source', async () => {
  const f = nativeFixture(); f.addView(); const port = await f.source(); await assert.rejects(port.write(await port.read(), 'new', () => false)); assert.equal(f.counts().transactions, 0);
 });
-test('failed native save propagates failure instead of silently acknowledging', async () => {
- const f = nativeFixture(); const { view } = f.addView(); view.save = async () => { throw new Error('save failed'); };
+test('failed disk save propagates failure without updating the native buffer', async () => {
+ const f = nativeFixture(); const { view } = f.addView(); f.app.vault.process = async () => { throw new Error('save failed'); };
  const port = await f.source(); await assert.rejects(port.write(await port.read(), 'next'), /save failed/);
+ assert.equal(view.editor.getValue(), f.disk()); assert.equal(port.outcome, 'failed-before-commit');
 });
 
 // Execute the production methods, using bounded collaborators instead of loading the plugin UI.
@@ -285,23 +291,25 @@ test('missing source keeps the complete draft and baseline', async () => {
 
 // Rebase integration runs the real source scanner, parser and serializer against an unsaved native buffer.
 
-const Main = methods('main.ts', ['readTaskEditorSource', 'saveSynchronizedTaskEditor', 'parsedTaskFromIndexed',
+const Main = methods('main.ts', ['applyTaskEditorMutationWithFeedback', 'getTaskMutationFieldValue', 'readTaskEditorSource', 'saveSynchronizedTaskEditor', 'parsedTaskFromIndexed',
  'applyEditedTaskDirectFromView', 'setParsedTaskField', 'applyTaskEditorTimerPayloadToParsedTask', 'buildFieldPayload', 'applyTaskEditorSaveIntentToPayload',
  'getParentLinkExpectedFields', 'parentLinkReplacementPayload', 'inheritFieldsOnParentLink', 'persistTaskMutationWithFollowingOverride'], {
- TFile, scanFileWithMappings, readTaskEditorMarkdown, readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches, editorMappedProperties, getNativePropertyIndex: () => ({getTypes: () => ({})}),
- isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
- localNow: () => '2026-01-01T10:00:00',
+ TFile, scanFileWithMappings, isPluginUiMutationCommitted, readTaskEditorMarkdown, readTaskEditorSnapshot, readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches, editorMappedProperties, getNativePropertyIndex: () => ({getTypes: () => ({})}),
+ isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, MarkdownSourceBusy, PropertyEditorSourceConflict, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
+ localNow: () => '2026-01-01T10:00:00', localToday: () => '2026-01-01',
  buildTaskEditorOperonField: (key: string, value: string) => ({ key, value, rawValue: value, sourceKey: key, type: 'text', isCanonical: true, containerRange: { from: 0, to: 0 }, valueRange: { from: 0, to: 0 } }),
 });
 function mainFixture(content: string, format: 'inline' | 'yaml' = 'inline') {
  const f = nativeFixture(content), native = f.addView(), main = new Main();
  let task: unknown = { operonId: 'task001', description: 'stale index description', checkbox: 'open', tags: [], fieldValues: { operonId: 'task001', priority: 'A' }, primary: { filePath: f.file.path, lineNumber: 0, format }, datetimeModified: '', tier: 'hot' };
  let duplicate = false;
- Object.assign(main, { app: f.app, settings: { keyMappings: [], pipelines: [] }, indexer: { getTask: () => task, hasDuplicateOperonIdConflict: () => duplicate },
+ const notices: string[] = [];
+ Object.assign(main, { app: f.app, settings: { keyMappings: [], pipelines: [] }, indexer: { getTask: () => task, hasDuplicateOperonIdConflict: () => duplicate, isPathIndexable: () => true },
   getMarkdownViewsForPath: () => f.views, parseInlineTaskLine: (line: string, row: number, path: string) => parseTaskLine(line, row, path, []),
-  getInlineWriteKeyName: (key: string) => key, writer: { withMarkdownSource: async (_source: unknown, operation: () => Promise<unknown>) => operation() }, showTaskEditorMutationOutcome() {},
+  getInlineWriteKeyName: (key: string) => key, showTaskEditorMutationOutcome: (_request: unknown, notice: string) => notices.push(notice),
  });
- return { ...f, native, main, duplicate: () => { duplicate = true; }, remove: () => { task = null; } };
+ main.writer = new TaskWriter(f.app, main.indexer, []);
+ return { ...f, native, main, notices, duplicate: () => { duplicate = true; }, remove: () => { task = null; } };
 }
 
 // Exercise the real synchronized save, domain payload and TaskWriter against native YAML.
@@ -316,7 +324,7 @@ function fileEditorFixture(content: string, names: Record<string, string> = {}) 
  m.writer = new TaskWriter(f.app, m.indexer, mappings);
  const timestamps: string[] = [];
  const noop = () => undefined;
- m.indexer.forceReindexFilePathAfterMutation = noop;
+ m.indexer.forceReindexFilePathAfterMutation = noop; m.indexer.scheduleReindex = noop;
  Object.assign(m, {
   maybeApplyScheduledAutomationToParsedTask: noop, preserveAuthoritativeRepeatOccurrenceDate: noop,
   validateDependencyPayloadChanges: () => true, guardTaskStatusChangeOrShow: () => true,
@@ -328,11 +336,12 @@ function fileEditorFixture(content: string, names: Record<string, string> = {}) 
   scheduleProjectSerialIndexReconcile: noop, refreshViews: noop,
  });
  async function save(fields: string, changedKeys: string[], fileProperties?: FileTaskPropertyChange[], timerPayload: Record<string, string> = {}) {
-  const baseline = (await m.readTaskEditorSource('task001')).state;
+  const baseline = (await m.readTaskEditorSource('task001', { file: f.file, read: async () => content })).state;
   return m.saveSynchronizedTaskEditor({
    taskLine: '- [ ] task {{operonId:: task001}} ' + fields, isNew: false, fileProperties,
    sourceSync: { operonId: 'task001', baseline, changedKeys },
-  }, (request: unknown, current: unknown) => m.applyEditedTaskDirectFromView(current, request, timerPayload));
+  }, (request: unknown, current: unknown) => m.applyTaskEditorMutationWithFeedback(current, request,
+   () => m.applyEditedTaskDirectFromView(current, request, timerPayload)));
  }
  return { ...f, save, timestamps };
 }
@@ -353,7 +362,7 @@ for (const [label, source] of [
  const sourceText = yamlTask(source), f = fileEditorFixture(sourceText);
  assert.ok(await f.save('{{priority:: B}}', ['priority']));
  assert.equal(f.disk(), modified(sourceText).replace('priority: A', 'priority: B'));
- assert.equal(f.counts().saves, 1);
+ assert.equal(f.counts().writes, 1);
  assert.deepEqual(f.timestamps, ['2026-01-01T10:00:00']);
 });
 
@@ -364,7 +373,7 @@ test('File Task Notes and Additional commit together without rewriting date alia
   { propertyName: 'Count', expected: { present: true, value: 0 }, value: 3, nativeType: 'number', preserveSource: true },
  ]));
  assert.equal(f.disk(), modified(content).replace('note: before', 'note: after').replace('Count: 0', 'Count: 3'));
- assert.equal(f.counts().saves, 1);
+ assert.equal(f.counts().writes, 1);
 });
 
 test('Additional alone preserves both dates and refuses a stale expected value', async () => {
@@ -460,6 +469,346 @@ test('Malformed frontmatter never falls back to a full Task Editor rewrite', asy
  await assert.rejects(f.save('{{priority:: B}}', ['priority']));
  assert.equal(f.disk(), content);
  assert.equal(f.counts().saves, 0);
+});
+
+// An open editor is evidence of a draft, never of a completed vault write.
+test('a stale clean tab cannot replace an external sentence on disk', async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content);
+ f.changeDisk(content + 'External sentence\n');
+ assert.ok(await f.save('{{priority:: B}}', ['priority']));
+ assert.equal(f.disk(), modified(content).replace('priority: A', 'priority: B') + 'External sentence\n');
+ assert.equal(f.native.view.editor.getValue(), f.disk());
+});
+
+for (const kind of ['stale', 'missing', 'changed id', 'double'] as const) test('unsafe open draft retains both versions — ' + kind, async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content), draft = content + 'Local sentence\n';
+ if (kind === 'stale') f.changeDisk(content + 'External sentence\n');
+ if (kind === 'missing') Object.assign(f.native.view, { lastSavedData: null, data: draft });
+ if (kind === 'changed id') {
+  f.changeDisk(content.replace('task001', 'different'));
+  Object.assign(f.native.view, { lastSavedData: f.disk() });
+ }
+ f.native.edit(draft);
+ if (kind === 'double') f.addView(content + 'Other sentence\n');
+ const disk = f.disk();
+ assert.equal(await f.save('{{priority:: B}}', ['priority']), false);
+ assert.equal(f.disk(), disk);
+ assert.equal(f.native.view.editor.getValue(), draft);
+ assert.deepEqual(f.counts(), { transactions: 0, writes: 0, saves: 0 });
+});
+
+test('one dirty native draft and one clean tab commit together without a native save', async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content), draft = content + 'Hotel reservation\n';
+ f.addView(draft);
+ assert.ok(await f.save('{{priority:: B}}', ['priority']));
+ assert.equal(f.disk(), modified(draft).replace('priority: A', 'priority: B'));
+ assert.ok(f.views.every(view => view.editor.getValue() === f.disk()));
+ assert.deepEqual(f.counts(), { transactions: 2, writes: 1, saves: 0 });
+});
+
+test('matching the requested priority only in an unsaved draft still requires disk verification', async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content), draft = content.replace('priority: A', 'priority: B') + 'Hotel\n';
+ f.native.edit(draft);
+ assert.ok(await f.save('{{priority:: B}}', ['priority']));
+ assert.equal(f.disk(), draft);
+ assert.deepEqual(f.counts(), { transactions: 0, writes: 1, saves: 0 });
+});
+
+test('editor and disk line endings stay independent across two verified writes', async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content.replace(/\n/g, '\r\n'));
+ f.native.edit(content + 'First\n');
+ assert.ok(await f.save('{{priority:: B}}', ['priority']));
+ f.native.edit(f.native.view.editor.getValue() + 'Second\n');
+ assert.ok(await f.save('{{priority:: C}}', ['priority']));
+ const expected = modified(content).replace('priority: A', 'priority: C') + 'First\nSecond\n';
+ assert.equal(f.disk(), expected.replace(/\n/g, '\r\n'));
+ assert.equal(f.native.view.editor.getValue(), expected);
+});
+
+for (const when of ['before', 'after', 'noop', 'unknown', 'disk unavailable'] as const) test('only a disk receipt acknowledges a save — ' + when, async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content);
+ const draft = content + 'Draft\n', expected = modified(draft).replace('priority: A', 'priority: B');
+ f.native.edit(draft);
+ const vault = f.app.vault, process = vault.process.bind(vault), read = vault.read.bind(vault);
+ let attempts = 0, offline = when === 'disk unavailable';
+ vault.read = async file => { if (offline) throw new Error('unreadable'); return read(file); };
+ vault.process = async (file, change) => {
+  attempts++;
+  if (when === 'before') { change(f.disk()); throw new Error('offline'); }
+  if (when === 'noop') return change(f.disk());
+  const result = await process(file, change);
+  if (when === 'after') throw new Error('lost acknowledgement');
+  if (when === 'unknown') offline = true;
+  return result;
+ };
+ const result = await f.save('{{priority:: B}}', ['priority']);
+ assert.equal(!!result, when === 'after');
+ assert.equal(f.disk(), when === 'after' || when === 'unknown' ? expected : content);
+ assert.equal(f.native.view.editor.getValue(), when === 'after' ? expected : draft);
+ assert.equal(attempts, when === 'disk unavailable' ? 0 : 1);
+ if (when === 'unknown') {
+  assert.equal(await f.save('{{priority:: B}}', ['priority']), false);
+  offline = false;
+  assert.ok(await f.save('{{priority:: B}}', ['priority']));
+  assert.equal(f.native.view.editor.getValue(), expected);
+  assert.equal(attempts, 1, 'reconcile from disk without replay');
+ }
+});
+
+for (const race of ['text', 'disk', 'file', 'identity', 'baseline', 'mapping'] as const) test('commit-time guard rejects a last-moment change — ' + race, async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content), vault = f.app.vault;
+ const process = vault.process.bind(vault);
+ vault.process = (file, change) => {
+  if (race === 'text') f.native.edit(content + 'Typed at the last moment');
+  if (race === 'disk') f.changeDisk(content + 'New disk text');
+  if (race === 'file') vault.getAbstractFileByPath = () => Object.assign(Object.create(TFile.prototype), file);
+  if (race === 'identity') f.duplicate();
+  if (race === 'baseline') Object.assign(f.native.view, { lastSavedData: 'different' });
+  if (race === 'mapping') f.main.settings.keyMappings = [];
+  return process(file, change);
+ };
+ assert.equal(await f.save('{{priority:: B}}', ['priority']), false);
+ assert.equal(f.disk(), race === 'disk' ? content + 'New disk text' : content);
+ assert.equal(f.native.view.editor.getValue(), race === 'text' ? content + 'Typed at the last moment' : content);
+ assert.deepEqual(f.counts(), { transactions: 0, writes: 0, saves: 0 });
+});
+
+test('late body typing survives the exact acknowledgement and the next edit', async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content);
+ const process = f.app.vault.process.bind(f.app.vault), late = 'Still typing\n';
+ f.app.vault.process = async (file, change) => {
+  const result = await process(file, change); f.native.edit(content + late);
+  return result;
+ };
+ assert.ok(await f.save('{{priority:: B}}', ['priority']));
+ const saved = modified(content).replace('priority: A', 'priority: B');
+ assert.equal(f.disk(), saved); assert.equal(f.native.view.editor.getValue(), saved + late);
+ f.app.vault.process = process;
+ assert.ok(await f.save('{{priority:: C}}', ['priority']));
+ assert.equal(f.disk(), saved.replace('priority: B', 'priority: C') + late);
+});
+
+test('a rejected native refresh retries only the display after a verified save', async () => {
+ const content = yamlTask(dates.join('\n')), f = fileEditorFixture(content), editor = f.native.view.editor;
+ const transaction = editor.transaction.bind(editor); let attempts = 0;
+ editor.transaction = (...args) => { if (++attempts === 1) throw new Error('view not ready'); transaction(...args); };
+ assert.ok(await f.save('{{priority:: B}}', ['priority']));
+ assert.equal(f.disk(), modified(content).replace('priority: A', 'priority: B'));
+ assert.equal(editor.getValue(), f.disk()); assert.equal(attempts, 2);
+ assert.equal(f.counts().writes, 1); assert.equal(f.timestamps.length, 1);
+});
+
+test('overlapping editor saves serialize and rebuild from the previous confirmed result', async () => {
+ const content = yamlTask([...dates, 'note: old'].join('\n')), f = fileEditorFixture(content);
+ const results = await Promise.all([f.save('{{priority:: B}}', ['priority']), f.save('{{note:: new}}', ['note'])]);
+ assert.ok(results.every(Boolean));
+ assert.equal(f.disk(), modified(content).replace('priority: A', 'priority: B').replace('note: old', 'note: new'));
+ assert.equal(f.counts().writes, 2);
+});
+
+test('a different same-file operation cannot lend this editor its disk receipt', async () => {
+ const content = yamlTask('Count: 0'), f = fileEditorFixture(content);
+ const other = content + 'External\n';
+ const result = await f.main.saveSynchronizedTaskEditor({
+  taskLine: '- [ ] task {{operonId:: task001}} {{priority:: B}}', isNew: false,
+  sourceSync: { operonId: 'task001', baseline: state(), changedKeys: ['priority'] },
+ }, async (request: { markdownSource: { outcome?: string } }, task: unknown) =>
+  f.main.applyTaskEditorMutationWithFeedback(task, request, async () => {
+   const applied = await f.main.writer.applyExactMarkdownSourceMutation(f.file.path, content, other);
+   assert.equal(applied.outcome, 'committed');
+   return false;
+  }));
+ assert.equal(f.disk(), other);
+ assert.equal(result, false);
+ assert.deepEqual(f.notices, ['failed-before-commit']);
+});
+
+test('retry does not duplicate a YAML insertion in a view with late typing', async () => {
+ const text = '---\noperonId: task001\n---\nbody', next = text.replace('001\n', '001\npriority: B\n');
+ const f = nativeFixture(text), first = f.addView(), second = f.addView(), port = await f.source();
+ const process = f.app.vault.process.bind(f.app.vault), transaction = second.view.editor.transaction.bind(second.view.editor);
+ f.app.vault.process = async (file, change) => {
+  const result = await process(file, change); first.edit(text.replace('operonId', 'Group: 1\noperonId')); return result;
+ };
+ let attempts = 0;
+ second.view.editor.transaction = (...args) => { if (!attempts++) throw new Error('one missed refresh'); transaction(...args); };
+ await port.write(text, next);
+ assert.equal(first.view.editor.getValue(), next.replace('operonId', 'Group: 1\noperonId'));
+ assert.equal(second.view.editor.getValue(), next);
+ assert.deepEqual(f.counts(), { transactions: 2, writes: 1, saves: 0 });
+});
+
+test('completion-mode-only edits reach the existing inline series save', async () => {
+ const content = '- [ ] task {{operonId:: task001}} {{repeat:: every day}} {{repeatSeriesId:: seriesA}}';
+ const f = mainFixture(content);
+ let calls = 0;
+ await f.main.saveSynchronizedTaskEditor({ taskLine: content, isNew: false, inlineCompletionMode: 'keep-completed',
+  sourceSync: { operonId: 'task001', baseline: (await f.main.readTaskEditorSource('task001')).state, changedKeys: [] },
+ }, async () => { calls++; return false; });
+ assert.equal(calls, 1);
+});
+
+test('a busy file times out without a deferred write and leaves independent files available', async () => {
+ const f = fileEditorFixture(yamlTask('Count: 0')), writer = f.main.writer as TaskWriter;
+ const other = nativeFixture(); other.file.path = 'other.md';
+ const owned = await f.source();
+ let late = 0;
+ await writer.withMarkdownSource(owned, async () => {
+  const blocked = writer.withQueuedMarkdownSource(await f.source(), async () => { late++; }, 15);
+  assert.equal(await writer.withQueuedMarkdownSource(await other.source(), async () => 'ok'), 'ok');
+  await assert.rejects(blocked, MarkdownSourceBusy);
+ });
+ await writer.waitForMarkdownSources([f.file.path]);
+ assert.equal(late, 0); assert.equal(writer.hasMarkdownSource(f.file), false);
+});
+
+test('a user decision releases the file and cannot commit after an intervening save', async () => {
+ const f = fileEditorFixture(yamlTask('Count: 0')), writer = f.main.writer as TaskWriter, source = await f.source();
+ const text = await source.read();
+ await assert.rejects(writer.withQueuedMarkdownSource(source, async () => {
+  await writer.outsideMarkdownSource(source, async () => {
+   assert.equal(writer.hasMarkdownSource(f.file), false);
+   assert.ok(await f.save('{{priority:: B}}', ['priority']));
+   return true;
+  });
+  await source.write(text, 'stale');
+ }), /changed/);
+ assert.equal(f.disk(), modified(text).replace('priority: A', 'priority: B'));
+ assert.equal(f.counts().writes, 1);
+});
+
+test('view.data alone never proves that an unsaved sentence is stale', async () => {
+ const content = yamlTask('Count: 0'), f = fileEditorFixture(content);
+ f.native.edit(content + 'Unconfirmed draft');
+ Object.assign(f.native.view, { lastSavedData: undefined, data: f.native.view.editor.getValue() });
+ assert.equal(await f.save('{{priority:: B}}', ['priority']), false);
+ assert.equal(f.disk(), content);
+ assert.equal(f.native.view.editor.getValue(), content + 'Unconfirmed draft');
+});
+
+test('a same-path replacement before the final writer lookup never receives the submitted patch', async () => {
+ const content = yamlTask('Count: 0'), f = fileEditorFixture(content);
+ const replacement = Object.assign(Object.create(TFile.prototype), f.file);
+ f.main.maybeApplyPeriodicNoteParentRealignmentToPayload = () => { f.app.vault.getAbstractFileByPath = () => replacement; };
+ assert.equal(await f.save('{{priority:: B}}', ['priority']), false);
+ assert.equal(f.counts().writes, 0); assert.equal(f.disk(), content);
+});
+
+test('a matching unpersisted buffer cannot erase a failed Task Editor edit during refresh', async () => {
+ const content = yamlTask('Count: 0'), f = fileEditorFixture(content), { editor } = contentFixture();
+ f.native.edit(content.replace('priority: A', 'priority: B'));
+ f.app.vault.process = async () => { throw new Error('failed'); };
+ assert.equal(await f.save('{{priority:: B}}', ['priority']), false);
+ editor.fieldValues.priority = 'B';
+ editor.persistedFieldValues.priority = 'A';
+ editor.readSource = () => f.main.readTaskEditorSource('task001');
+ await editor.refreshTaskSource();
+ assert.equal(editor.persistedFieldValues.priority, 'A'); assert.equal(editor.fieldValues.priority, 'B');
+ assert.equal(f.disk(), content);
+});
+
+test('a failed display repair never reverts a confirmed priority on refresh', async () => {
+ const content = yamlTask('Count: 0'), f = fileEditorFixture(content), { editor } = contentFixture();
+ f.native.view.editor.transaction = () => { throw new Error('cannot display'); };
+ const result = await f.save('{{priority:: B}}', ['priority']);
+ assert.deepEqual(f.notices, ['committed-repair-scheduled']);
+ assert.equal(result.canonicalState.fieldValues.priority, 'B');
+ editor.fieldValues.priority = editor.persistedFieldValues.priority = 'B';
+ editor.readSource = () => f.main.readTaskEditorSource('task001');
+ await editor.refreshTaskSource();
+ assert.equal(editor.fieldValues.priority, 'B');
+ assert.equal(editor.persistedFieldValues.priority, 'B'); assert.equal(f.counts().writes, 1);
+});
+
+test('normal editor waiting on a native save snapshots the completed disk revision', async () => {
+ const text = yamlTask('Count: 0'), f = fileEditorFixture(text);
+ Object.assign(f.native.view, { saving: true, containerEl: { ownerDocument: { defaultView: globalThis } } });
+ const save = f.save('{{priority:: B}}', ['priority']);
+ await new Promise(resolve => setTimeout(resolve, 5));
+ const saved = text + 'Just saved\n';
+ f.changeDisk(saved); f.native.edit(saved);
+ Object.assign(f.native.view, { saving: false, lastSavedData: saved });
+ assert.ok(await save); assert.equal(f.disk(), modified(saved).replace('priority: A', 'priority: B'));
+});
+
+test('unknown Inline acknowledgement cannot trigger an extra recovery read inside TaskWriter', async () => {
+ const f = mainFixture('- [ ] original {{operonId:: task001}}'), before = f.disk(), next = before.replace('original', 'changed');
+ const writer = f.main.writer as TaskWriter, source = await f.source();
+ const read = f.app.vault.read.bind(f.app.vault);
+ let probes = 0;
+ f.app.vault.read = async file => { if (!probes++) throw new Error('verification unavailable'); return read(file); };
+ const attempt = await writer.withQueuedMarkdownSource(source, () => writer.applyExactMarkdownSourceMutation(
+  f.file.path, before, next, undefined, undefined, 'plugin', source));
+ assert.equal(attempt.outcome, 'failed'); assert.equal(source.outcome, 'outcome-unknown');
+ assert.equal(probes, 1); assert.equal(f.disk(), next); assert.equal(f.native.view.editor.getValue(), before);
+ assert.equal(f.counts().writes, 1);
+});
+
+test('a concurrent disk-only edit between capture and the exact Inline write is preserved', async () => {
+ const f = mainFixture('- [ ] original {{operonId:: task001}}'), before = f.disk();
+ f.views.length = 0;
+ const source = await f.source();
+ f.changeDisk(before + '\nLatest disk');
+ const result = await f.main.writer.withQueuedMarkdownSource(source, () => f.main.writer.applyExactMarkdownSourceMutation(
+  f.file.path, before, 'stale', undefined, undefined, 'plugin', source));
+ assert.notEqual(result.outcome, 'committed'); assert.equal(f.disk(), before + '\nLatest disk');
+ assert.equal(f.counts().writes, 0);
+});
+
+for (const kind of ['additional', 'later body', 'new intent'] as const) test('readback recovery checks the exact submission without replay — ' + kind, async () => {
+ const content = yamlTask('Author: old'), f = fileEditorFixture(content);
+ const draft = content + 'First\n';
+ f.native.edit(draft);
+ const vault = f.app.vault, process = vault.process.bind(vault), read = vault.read.bind(vault);
+ let attempts = 0, offline = false;
+ vault.read = async file => { if (offline) throw new Error('unreadable'); return read(file); };
+ vault.process = async (file, change) => {
+  attempts++;
+  const result = await process(file, change);
+  offline = attempts === 1;
+  return result;
+ };
+ const submit = (value: string) => kind === 'additional'
+  ? f.save('', [], [{propertyName:'Author',expected:{present:true,value:'old'},value:'new',nativeType:'text'}])
+  : f.save('{{priority:: ' + value + '}}', ['priority']);
+ assert.equal(await submit('B'), false);
+ assert.deepEqual(f.notices, ['outcome-unknown']);
+ offline = false;
+ if (kind === 'later body') f.native.edit(draft + 'Second\n');
+ const result = await submit(kind === 'new intent' ? 'C' : 'B');
+ assert.ok(result);
+ assert.equal(attempts, kind === 'new intent' ? 2 : 1);
+ const committed = kind === 'additional' ? modified(draft).replace('Author: old','Author: new')
+  : modified(draft).replace('priority: A', kind === 'new intent' ? 'priority: C' : 'priority: B');
+ assert.equal(f.disk(), committed);
+ assert.equal(f.native.view.editor.getValue(), committed + (kind === 'later body' ? 'Second\n' : ''));
+ assert.deepEqual(f.notices, ['outcome-unknown']);
+});
+
+test('a recurrence decision still hands the confirmed editor source to its status mutation', async () => {
+ const content = yamlTask('repeat: every day\nrepeatSeriesId: seriesA'), f = fileEditorFixture(content);
+ f.main.resolveEditorRepeatTemporalScope = () => ({action:'skipAndCancel'});
+ let owned = false;
+ f.main.updatePluginUiTaskStatusAndRefresh = (_id:string,_patch: unknown, options:{ownedMarkdownSources?: ReturnType<typeof createTaskEditorMarkdownSource>[]}) => {
+  const source = options.ownedMarkdownSources?.[0];
+  owned = !!source && f.main.writer.isMarkdownSourceOwner(source);
+  return 'cancelled';
+ };
+ await f.save('{{priority:: B}}', ['priority']);
+ assert.ok(owned);
+ assert.equal(f.disk(), content);
+});
+
+test('a guarded editor recurrence source can include one currently verified native sentence', async () => {
+ const text = '- [ ] Repeat {{operonId:: task001}}\n', f = mainFixture(text);
+ f.native.edit(text + 'Draft sentence\n');
+ const source = await f.source(), before = await source.read(), after = before.replace('[ ]', '[-]');
+ const writer = f.main.writer as TaskWriter;
+ const result = await writer.withQueuedMarkdownSource(source, () => writer.runExclusiveTaskMutation(permit =>
+  writer.applyTaskSourceMutation({ kind: 'modify', filePath: f.file.path, expectedContent: before, nextContent: after }, undefined, permit, 'plugin', source)));
+ assert.equal(result.outcome, 'committed');
+ assert.equal(source.verifiedText, after); assert.equal(f.disk(), after); assert.equal(f.native.view.editor.getValue(), after);
+ assert.equal(f.counts().writes, 1);
 });
 
 const inline = '- [ ] original {{operonId:: task001}} {{priority:: A}}';

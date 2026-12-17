@@ -1,6 +1,7 @@
 import { planFileTaskPropertyWrite, type PropertyEditorChange } from './property-editor-document';
 import { encodeVaultPropertyValue } from './vault-property-codec';
-import type { TaskMarkdownSource } from './task-markdown-source';
+import { MarkdownSourceBusy, type TaskMarkdownSource } from './task-markdown-source';
+import { getOwnerWindow } from './dom-compat';
 /**
  * Direct task writer for Operon.
  * Writes field values directly to a task's source file (inline or YAML).
@@ -58,6 +59,7 @@ export interface TaskWriteOptions {
     inlinePropertyDraft?: readonly InlinePropertyChange[];
     filePropertyDraft?: {
         changes: readonly FileTaskPropertyChange[];
+        editorSource?: TaskMarkdownSource;
         /** The synchronized Task Editor supplies only the managed properties it intends to change. */
         patchManagedFields?: boolean;
         body?: { expectedContent: string; content: string };
@@ -559,15 +561,23 @@ export class TaskWriter {
     }
 
     private markdownSources = new Map<TFile, TaskMarkdownSource>();
-    private markdownSourceCompletions = new Map<TFile, Promise<void>>();
+    private markdownSourceCompletions = new Map<TFile, { source: TaskMarkdownSource; done: Promise<void>; release: () => void }>();
 
     /** Wait before entering the compound writer gate, so a creator can finish its
      * existing queued parent writes. Never wait for a foreign binding while locked. */
     async waitForMarkdownSources(paths: readonly string[], ownedSources: readonly TaskMarkdownSource[] = []): Promise<void> {
         const wanted = new Set(paths);
         for (;;) {
-            const pending = [...this.markdownSourceCompletions].filter(([file]) => wanted.has(file.path) && !ownedSources.some(source => source.file === file && this.isMarkdownSourceOwner(source))).map(([, done]) => done);
+            const pending = [...this.markdownSourceCompletions].filter(([file]) => wanted.has(file.path) && !ownedSources.some(source => source.file === file && this.isMarkdownSourceOwner(source))).map(([, entry]) => entry.done);
             if (!pending.length) return;
+            const editor = ownedSources.find(source => source.verifiesWrites && this.isMarkdownSourceOwner(source));
+            if (editor) {
+                // Two cross-file moves must not each retain the file the other needs.
+                await this.releaseMarkdownSource(editor);
+                await this.acquireEditorSource(editor, 1500, wanted);
+                await editor.read();
+                return;
+            }
             await Promise.all(pending);
         }
     }
@@ -576,28 +586,75 @@ export class TaskWriter {
         return this.withMarkdownSources([source], operation);
     }
 
-    hasMarkdownSource(file: TFile): boolean { return this.markdownSources.has(file); }
+    hasMarkdownSource(file: TFile): boolean { return this.markdownSources.has(file) || this.markdownSourceCompletions.has(file); }
 
-    isMarkdownSourceOwner(source: TaskMarkdownSource): boolean { return this.markdownSources.get(source.file) === source; }
+    isMarkdownSourceOwner(source: TaskMarkdownSource): boolean {
+        return this.markdownSources.get(source.file) === source || this.markdownSourceCompletions.get(source.file)?.source === source;
+    }
+
+    private bindMarkdownSource(source: TaskMarkdownSource): void {
+        let release!: () => void;
+        const done = new Promise<void>(resolve => { release = resolve; });
+        // A Task Editor receipt belongs to one request. Other operations on this
+        // file may not borrow its draft or accidentally acknowledge its save.
+        if (!source.verifiesWrites) this.markdownSources.set(source.file, source);
+        this.markdownSourceCompletions.set(source.file, { source, done, release });
+    }
+
+    private async releaseMarkdownSource(source: TaskMarkdownSource): Promise<void> {
+        if (!this.isMarkdownSourceOwner(source)) return;
+        if (!source.verifiesWrites) await this.fileWriteQueue.enqueue(this.getFileWriteQueueKey(source.file.path), async () => {});
+        if (this.markdownSources.get(source.file) === source) this.markdownSources.delete(source.file);
+        this.markdownSourceCompletions.get(source.file)?.release();
+        this.markdownSourceCompletions.delete(source.file);
+    }
+
+    // Wait outside the mutation gate. Only a read-only barrier can outlive the deadline.
+    private async acquireEditorSource(source: TaskMarkdownSource, timeoutMs: number, paths?: ReadonlySet<string>): Promise<void> {
+        const file = source.file;
+        const owner = getOwnerWindow(this.app.workspace.containerEl);
+        let timer: number | undefined;
+        const timeout = new Promise<never>((_, reject) => {
+            timer = owner.setTimeout(() => reject(new MarkdownSourceBusy()), timeoutMs);
+        });
+        try {
+            for (;;) {
+                const pending = this.markdownSourceCompletions.get(file) ?? (paths
+                    ? [...this.markdownSourceCompletions.values()].find(entry => paths.has(entry.source.file.path)) : undefined);
+                if (pending) await Promise.race([pending.done, timeout]);
+                await Promise.race([this.fileWriteQueue.enqueue(this.getFileWriteQueueKey(file.path), async () => {}), timeout]);
+                if (this.hasMarkdownSource(file) || paths && [...this.markdownSourceCompletions.keys()].some(other => paths.has(other.path))) continue;
+                this.bindMarkdownSource(source);
+                return;
+            }
+        } finally { owner.clearTimeout(timer); }
+    }
+
+    async withQueuedMarkdownSource<T>(source: TaskMarkdownSource, operation: () => Promise<T>, timeoutMs = 1500): Promise<T> {
+        await this.acquireEditorSource(source, timeoutMs);
+        try { return await operation(); }
+        finally { await this.releaseMarkdownSource(source); }
+    }
+
+    /** A user decision must not keep another editor or a compound writer waiting. */
+    async outsideMarkdownSource<T>(source: TaskMarkdownSource, decide: () => Promise<T>): Promise<T> {
+        if (!this.isMarkdownSourceOwner(source)) throw new MarkdownSourceBusy();
+        await this.releaseMarkdownSource(source);
+        const decision = await decide();
+        await this.acquireEditorSource(source, 1500);
+        await source.read(); // revalidate the original decision inputs after reacquiring
+        return decision;
+    }
 
     /** Callers coordinate compound writes under their existing mutation permit. Drain
      * every writer queue before taking any native drawing synchronization lease. */
     async withMarkdownSources<T>(sources: readonly TaskMarkdownSource[], operation: () => Promise<T>): Promise<T> {
         for (const source of sources) await this.fileWriteQueue.enqueue(this.getFileWriteQueueKey(source.file.path), async () => {});
-        if (sources.some(source => this.markdownSources.has(source.file))) throw new Error('A drawing task operation is already pending');
-        const releases = new Map<TFile, () => void>();
-        for (const source of sources) {
-            this.markdownSources.set(source.file, source);
-            this.markdownSourceCompletions.set(source.file, new Promise<void>(resolve => releases.set(source.file, resolve)));
-        }
+        if (sources.some(source => this.hasMarkdownSource(source.file))) throw new Error('A drawing task operation is already pending');
+        for (const source of sources) this.bindMarkdownSource(source);
         try { return await operation(); }
         finally {
-            for (const source of sources) {
-                await this.fileWriteQueue.enqueue(this.getFileWriteQueueKey(source.file.path), async () => {});
-                this.markdownSources.delete(source.file);
-                this.markdownSourceCompletions.delete(source.file);
-                releases.get(source.file)?.();
-            }
+            for (const source of sources) await this.releaseMarkdownSource(source);
         }
     }
 
@@ -613,12 +670,13 @@ export class TaskWriter {
         else await this.app.vault.modify(file, next);
     }
 
-    private async processMarkdown(file: TFile, transform: (content: string) => string): Promise<string> {
-        const source = this.markdownSources.get(file);
+    private async processMarkdown(file: TFile, transform: (content: string) => string, editorSource?: TaskMarkdownSource): Promise<string> {
+        if (editorSource && (editorSource.file !== file || !this.isMarkdownSourceOwner(editorSource))) throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
+        const source = editorSource ?? this.markdownSources.get(file);
         if (!source) return this.app.vault.process(file, transform);
         const expected = await source.read();
         const next = transform(expected);
-        return next === expected ? expected : source.write(expected, next);
+        return next === expected && !editorSource ? expected : source.write(expected, next);
     }
 
     private async processMarkdownFrontmatter(file: TFile, transform: (frontmatter: Record<string, unknown>) => void): Promise<void> {
@@ -825,6 +883,7 @@ export class TaskWriter {
         guard?: TaskSourceMutationGuard,
         permit?: TaskWriterExclusiveMutationPermit,
         origin: 'runtime' | 'plugin' = 'runtime',
+        editorSource?: TaskMarkdownSource,
     ): Promise<ExactMarkdownSourceMutationResult> {
         const filePath = normalizePath(filePathInput);
         if (!isSafeMarkdownTaskSourcePath(filePathInput, filePath)) {
@@ -843,7 +902,9 @@ export class TaskWriter {
                     return { outcome: 'missing', filePath };
                 }
                 try {
-                    const source = this.markdownSources.get(file);
+                    if (editorSource && (editorSource.file !== file || !this.isMarkdownSourceOwner(editorSource)))
+                        return { outcome: 'conflict', filePath };
+                    const source = editorSource ?? this.markdownSources.get(file);
                     const committedContent = source
                         ? await source.write(expectedContent, nextContent, () => {
                             if (guard && !guard()) return false;
@@ -868,6 +929,7 @@ export class TaskWriter {
                     if (error === EXACT_MARKDOWN_SOURCE_MUTATION_ABORT) {
                         return { outcome: 'conflict', filePath };
                     }
+                    if (editorSource?.verifiesWrites) return { outcome: 'failed', filePath };
                     const persistedContent = await this.app.vault.read(file).catch(() => undefined);
                     if (persistedContent === nextContent) {
                         return {
@@ -901,6 +963,7 @@ export class TaskWriter {
         guard?: TaskSourceMutationGuard,
         permit?: TaskWriterExclusiveMutationPermit,
         origin: 'runtime' | 'plugin' = 'runtime',
+        editorSource?: TaskMarkdownSource,
     ): Promise<TaskSourceMutationResult> {
         const filePath = normalizePath(mutation.filePath);
         if (!isSafeMarkdownTaskSourcePath(mutation.filePath, filePath)) {
@@ -917,6 +980,8 @@ export class TaskWriter {
                 return { outcome: 'invalid-target', filePath };
             }
             const current = this.app.vault.getAbstractFileByPath(filePath);
+            if (editorSource && (origin !== 'plugin' || mutation.kind !== 'modify' || current !== editorSource.file
+                || !this.isMarkdownSourceOwner(editorSource))) return { outcome: 'conflict', filePath };
             if (mutation.kind === 'create') {
                 if (current) return { outcome: 'exists', filePath };
                 const relationshipAuthority = this.analyzeSourceRelationshipAuthority(
@@ -951,7 +1016,7 @@ export class TaskWriter {
             if (!(current instanceof TFile) || current.extension !== 'md') {
                 return { outcome: 'missing', filePath };
             }
-            const previousContent = await this.app.vault.read(current);
+            const previousContent = editorSource ? await editorSource.read() : await this.app.vault.read(current);
             if (previousContent !== mutation.expectedContent) {
                 return { outcome: 'conflict', filePath, previousContent };
             }
@@ -965,7 +1030,8 @@ export class TaskWriter {
             if (!(validatedCurrent instanceof TFile) || validatedCurrent.extension !== 'md') {
                 return { outcome: 'missing', filePath };
             }
-            const validatedContent = await this.app.vault.read(validatedCurrent);
+            if (editorSource && validatedCurrent !== editorSource.file) return { outcome: 'conflict', filePath };
+            const validatedContent = editorSource ? await editorSource.read() : await this.app.vault.read(validatedCurrent);
             if (validatedContent !== mutation.expectedContent) {
                 return { outcome: 'conflict', filePath, previousContent: validatedContent };
             }
@@ -990,7 +1056,7 @@ export class TaskWriter {
                 return { outcome: 'conflict', filePath, previousContent: validatedContent };
             }
             this.hooks.onBeforeWriteFile?.(filePath);
-            const source = this.markdownSources.get(validatedCurrent);
+            const source = editorSource ?? this.markdownSources.get(validatedCurrent);
             if (source) await source.write(mutation.expectedContent, mutation.nextContent, guard);
             else await this.app.vault.modify(validatedCurrent, mutation.nextContent);
             this.recordSourceRelationshipTargets(relationshipAuthority.relationships);
@@ -1640,12 +1706,12 @@ export class TaskWriter {
                     if (nextContent === null) throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
                     if (nextContent !== content) this.hooks.onBeforeWriteFile?.(file.path);
                     return nextContent;
-                });
+                }, draft.editorSource);
                 return nextContent !== null;
             } catch (error) {
                 if (error === EXACT_MARKDOWN_SOURCE_MUTATION_ABORT) return false;
                 // A transport error after applying the write must not be replayed blindly.
-                if (nextContent !== null && await this.readMarkdown(file).catch(() => null) === nextContent) return true;
+                if (!draft.editorSource && nextContent !== null && await this.readMarkdown(file).catch(() => null) === nextContent) return true;
                 throw error;
             }
         }, permit);

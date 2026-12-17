@@ -218,6 +218,7 @@
 		"noTaskInFile": "此檔案中未找到 Operon 任務",
 		"taskSaveFailed": "儲存任務更改失敗",
 		"taskSourceUnavailable": "找不到任務來源。Operon 已重新整理任務索引。",
+		"taskSourceBusy": "檔案仍在儲存中。請稍後再試。",
 		"taskChangedElsewhere": "此任務已在其他位置變更。Operon 已重新整理任務；請檢查最新版本後再試一次。",
 		"taskFieldsInvalid": "Operon 無法儲存此任務。請檢查任務欄位後再試一次。",
 		"recurrenceCompletionBlocked": "無法完成此重複任務，因為無法準備下一個任務。此任務仍保持未完成狀態。",

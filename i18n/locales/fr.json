@@ -218,6 +218,7 @@
 		"noTaskInFile": "Aucune tâche Operon trouvée dans ce fichier",
 		"taskSaveFailed": "Échec de l'enregistrement des modifications de la tâche",
 		"taskSourceUnavailable": "La source de la tâche est introuvable. Operon a actualisé l'index des tâches.",
+		"taskSourceBusy": "L’enregistrement du fichier est en cours. Réessayez dans un instant.",
 		"taskChangedElsewhere": "Cette tâche a été modifiée ailleurs. Operon l'a actualisée ; vérifiez la dernière version et réessayez.",
 		"taskFieldsInvalid": "Operon n'a pas pu enregistrer cette tâche. Vérifiez ses champs et réessayez.",
 		"recurrenceCompletionBlocked": "Cette tâche récurrente n'a pas pu être terminée, car l'occurrence suivante n'a pas pu être préparée. La tâche reste ouverte.",

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3966,
-  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
+  "keyCount": 3967,
+  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -1084,6 +1084,7 @@
       "taskFieldsInvalid": "Operon이 작업을 저장하지 못했습니다. 작업 필드를 확인하고 재시도하세요.",
       "taskNotInIndex": "인덱스에서 작업을 찾을 수 없습니다",
       "taskSaveFailed": "작업 변경 사항 저장에 실패했습니다",
+      "taskSourceBusy": "파일을 저장하는 중입니다. 잠시 후 다시 시도하세요.",
       "taskSourceUnavailable": "작업 원본을 찾을 수 없습니다. Operon이 작업 인덱스를 새로 고쳤습니다.",
       "taskStatsBackfillComplete": "작업 통계를 채웠습니다 — 상위 작업 {{parents}}개, 쓰기 {{writes}}회",
       "taskStatsBackfillFailed": "작업 통계 채우기에 실패했습니다 — 상위 작업 쓰기 {{failed}}회 실패",
@@ -4011,5 +4012,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "ce63d669cf7e6c5c28972743b5c64a067b80d336ec3f7e64ad6c0bff64665909"
+  "sourceVersion": "690a1e4c5cae0cd73e39e07d88dc845663aabf1884f36794d17479ac48c0621c"
 }

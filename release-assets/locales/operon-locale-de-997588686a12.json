@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3966,
-  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
+  "keyCount": 3967,
+  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -1084,6 +1084,7 @@
       "taskFieldsInvalid": "Operon konnte diese Aufgabe nicht speichern. Prüfe die Aufgabenfelder und versuche es erneut.",
       "taskNotInIndex": "Aufgabe nicht im Index gefunden",
       "taskSaveFailed": "Aufgabenänderungen konnten nicht gespeichert werden",
+      "taskSourceBusy": "Diese Datei wird noch gespeichert. Versuche es gleich noch einmal.",
       "taskSourceUnavailable": "Die Aufgabenquelle wurde nicht gefunden. Operon hat den Aufgabenindex aktualisiert.",
       "taskStatsBackfillComplete": "Aufgaben-Statistiken nachgefüllt — {{parents}} übergeordnete Aufgaben, {{writes}} Schreibvorgänge",
       "taskStatsBackfillFailed": "Nachfüllen der Aufgaben-Statistiken fehlgeschlagen — {{failed}} Schreibvorgänge für übergeordnete Aufgaben fehlgeschlagen",
@@ -4011,5 +4012,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "03b4bb95eeea63ccf66fbc4d43baacfbc0425770931b7b6f7cbe7b2bb6928fbc"
+  "sourceVersion": "793aab846996c9d84ce6d60336d2b9f693e8e567224b31830e6284015c774434"
 }

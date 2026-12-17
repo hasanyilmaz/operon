@@ -4,6 +4,7 @@ export type PluginUiMutationOutcome =
 	| 'recurrence-blocked'
 	| 'duplicate-task'
 	| 'source-missing'
+	| 'source-busy'
 	| 'source-changed'
 	| 'invalid-task-data'
 	| 'failed-before-commit'
@@ -13,6 +14,7 @@ export type PluginUiMutationOutcome =
 
 export type PluginUiMutationNoticeKey =
 	| 'taskSourceUnavailable'
+	| 'taskSourceBusy'
 	| 'taskChangedElsewhere'
 	| 'taskFieldsInvalid'
 	| 'recurrenceCompletionBlocked'
@@ -31,6 +33,8 @@ export function resolvePluginUiMutationNoticeKey(
 	switch (outcome) {
 		case 'source-missing':
 			return 'taskSourceUnavailable';
+		case 'source-busy':
+			return 'taskSourceBusy';
 		case 'source-changed':
 			return 'taskChangedElsewhere';
 		case 'invalid-task-data':

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3966,
-  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
+  "keyCount": 3967,
+  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -1084,6 +1084,7 @@
       "taskFieldsInvalid": "Operon не удалось сохранить эту задачу. Проверьте поля задачи и повторите попытку.",
       "taskNotInIndex": "Задача не найдена в индексе",
       "taskSaveFailed": "Не удалось сохранить изменения задачи",
+      "taskSourceBusy": "Файл ещё сохраняется. Повторите попытку чуть позже.",
       "taskSourceUnavailable": "Источник задачи не найден. Operon обновил индекс задач.",
       "taskStatsBackfillComplete": "Статистика задач пересчитана — {{parents}} родительских задач, {{writes}} записей",
       "taskStatsBackfillFailed": "Не удалось пересчитать статистику задач — {{failed}} записей родительских задач не выполнено",
@@ -4011,5 +4012,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "16cd8021718e4fcf96823cbe85a853923e0ed67dc3b513db2ad923d9c52bb9ae"
+  "sourceVersion": "6e746fab0a6b7abe3f8bf9774d7bcdf2ae9048ef2b10d9fc68029495215a163d"
 }

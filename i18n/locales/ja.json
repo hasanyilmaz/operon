@@ -218,6 +218,7 @@
 		"noTaskInFile": "このファイルに Operon タスクが見つかりません",
 		"taskSaveFailed": "タスクの変更の保存に失敗しました",
 		"taskSourceUnavailable": "タスクのソースが見つかりませんでした。Operon はタスクインデックスを更新しました。",
+		"taskSourceBusy": "ファイルを保存中です。しばらくしてからもう一度お試しください。",
 		"taskChangedElsewhere": "このタスクは別の場所で変更されました。Operon が更新した最新の内容を確認して、もう一度お試しください。",
 		"taskFieldsInvalid": "Operon はこのタスクを保存できませんでした。タスクのフィールドを確認して、もう一度お試しください。",
 		"recurrenceCompletionBlocked": "次の繰り返しを準備できなかったため、この繰り返しタスクを完了できませんでした。タスクは未完了のままです。",

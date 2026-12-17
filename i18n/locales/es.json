@@ -218,6 +218,7 @@
 		"noTaskInFile": "No se encontró ninguna tarea de Operon en este archivo",
 		"taskSaveFailed": "No se pudieron guardar los cambios de la tarea",
 		"taskSourceUnavailable": "No se encontró el origen de la tarea. Operon actualizó el índice de tareas.",
+		"taskSourceBusy": "El archivo aún se está guardando. Vuelve a intentarlo en un momento.",
 		"taskChangedElsewhere": "Esta tarea cambió en otro lugar. Operon la actualizó; revisa la última versión e inténtalo de nuevo.",
 		"taskFieldsInvalid": "Operon no pudo guardar esta tarea. Revisa sus campos e inténtalo de nuevo.",
 		"recurrenceCompletionBlocked": "No se pudo completar esta tarea recurrente porque no se pudo preparar la siguiente ocurrencia. La tarea permanece abierta.",

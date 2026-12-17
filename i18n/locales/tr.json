@@ -218,6 +218,7 @@
 		"noTaskInFile": "Bu dosyada Operon görevi bulunamadı",
 		"taskSaveFailed": "Görev değişiklikleri kaydedilemedi",
 		"taskSourceUnavailable": "Görev kaynağı bulunamadı. Operon görev indeksini yeniledi.",
+		"taskSourceBusy": "Bu dosyanın kaydı sürüyor. Biraz sonra tekrar deneyin.",
 		"taskChangedElsewhere": "Bu görev başka bir yerde değişti. Operon görevi yeniledi; en son sürümü inceleyip yeniden deneyin.",
 		"taskFieldsInvalid": "Operon bu görevi kaydedemedi. Görev alanlarını inceleyip yeniden deneyin.",
 		"recurrenceCompletionBlocked": "Sonraki yinelenen görev hazırlanamadığı için bu görev tamamlanamadı. Görev açık bırakıldı.",

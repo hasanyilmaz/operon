@@ -218,6 +218,7 @@
 		"noTaskInFile": "Nessuna attività Operon trovata in questo file",
 		"taskSaveFailed": "Salvataggio delle modifiche all'attività non riuscito",
 		"taskSourceUnavailable": "La sorgente dell'attività non è stata trovata. Operon ha aggiornato l'indice delle attività.",
+		"taskSourceBusy": "Il salvataggio del file è ancora in corso. Riprova tra poco.",
 		"taskChangedElsewhere": "Questa attività è stata modificata altrove. Operon l'ha aggiornata; controlla la versione più recente e riprova.",
 		"taskFieldsInvalid": "Operon non ha potuto salvare questa attività. Controlla i campi e riprova.",
 		"recurrenceCompletionBlocked": "Non è stato possibile completare questa attività ricorrente perché non è stato possibile preparare l'occorrenza successiva. L'attività rimane aperta.",

@@ -6,7 +6,7 @@ import type { FileTaskRenameSuggestion } from '../core/filename-rule';
 import { type InlinePropertyType } from '../core/inline-property-definitions';
 import { type InlinePropertyChange, type InlinePropertySnapshot } from '../core/inline-property-source';
 import { resolveEditorNativeProperty } from '../core/task-editor-native-properties';
-import type { TaskMarkdownSource } from '../core/task-markdown-source';
+import type { TaskEditorMarkdownSource } from './task-editor-markdown-source';
 import { type VaultPropertyValue } from '../core/vault-property-codec';
 import { getNativePropertyIndex } from '../indexer/native-property-index';
 import { normalizeTaskCardSettings } from '../types/task-card';
@@ -153,7 +153,7 @@ import { formatTrackerDayHeader } from './tracker-time-labels';
 export interface TaskEditorSaveRequest {
 	fileTaskDisplayTitleChange?: string;
  sourceSync?: TaskEditorSourceIntent;
- markdownSource?: TaskMarkdownSource;
+ markdownSource?: TaskEditorMarkdownSource;
  inlineProperties?: InlinePropertyChange[];
  inlineSourceFields?: readonly OperonField[];
  fileProperties?: FileTaskPropertyChange[];
@@ -1995,12 +1995,14 @@ export class TaskEditorContent extends EditorPropertyFields {
 			this.fieldValues = next.fieldValues;
 			if (this.descriptionInputEl && !changed.includes(nameKey)) this.descriptionInputEl.value = this.editableName;
 			this.refreshFileTaskName();
-			this.persistedDescription = snapshot.state.description;
-			this.persistedCheckbox = snapshot.state.checkbox;
-			this.persistedTags = [...snapshot.state.tags];
-			this.persistedFieldValues = { ...snapshot.state.fieldValues };
+			// A matching native draft is not a save acknowledgement for local edits.
+			const persisted = snapshot.unsaved ? mergeTaskEditorSource(snapshot.state, baseline, changed) : snapshot.state;
+			this.persistedDescription = persisted.description;
+			this.persistedCheckbox = persisted.checkbox;
+			this.persistedTags = [...persisted.tags];
+			this.persistedFieldValues = { ...persisted.fieldValues };
 			const previousSourcePath = this.existingTask?.filePath ?? this.fileBodyContext?.filePath;
-			this.syncExistingTaskCanonicalState(snapshot.state);
+			this.syncExistingTaskCanonicalState(persisted);
 			if (this.existingTask) {
 				this.existingTask.filePath = snapshot.filePath;
 				this.existingTask.lineNumber = snapshot.lineNumber;

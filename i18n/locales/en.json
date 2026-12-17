@@ -218,6 +218,7 @@
 		"noTaskInFile": "No Operon task found in this file",
 		"taskSaveFailed": "Failed to save task changes",
 		"taskSourceUnavailable": "The task source could not be found. Operon refreshed the task index.",
+		"taskSourceBusy": "This file is still being saved. Try again in a moment.",
 		"taskChangedElsewhere": "This task changed elsewhere. Operon refreshed it; review the latest version and try again.",
 		"taskFieldsInvalid": "Operon could not save this task. Review its task fields and try again.",
 		"recurrenceCompletionBlocked": "Could not complete this recurring task because the next occurrence could not be prepared. The task remains open.",

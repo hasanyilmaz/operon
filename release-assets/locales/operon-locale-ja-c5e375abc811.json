@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3966,
-  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
+  "keyCount": 3967,
+  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -1084,6 +1084,7 @@
       "taskFieldsInvalid": "Operon はこのタスクを保存できませんでした。タスクのフィールドを確認して、もう一度お試しください。",
       "taskNotInIndex": "インデックスにタスクが見つかりません",
       "taskSaveFailed": "タスクの変更の保存に失敗しました",
+      "taskSourceBusy": "ファイルを保存中です。しばらくしてからもう一度お試しください。",
       "taskSourceUnavailable": "タスクのソースが見つかりませんでした。Operon はタスクインデックスを更新しました。",
       "taskStatsBackfillComplete": "タスク統計を補完しました — 親タスク {{parents}} 件、書き込み {{writes}} 件",
       "taskStatsBackfillFailed": "タスク統計の補完に失敗しました — 親への書き込み {{failed}} 件が失敗",
@@ -4011,5 +4012,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "2f169ad01863f1a039c1a51479495a67000a4313413ab48d4e690e140ebc4679"
+  "sourceVersion": "9f8e30f427ed0a6eb089b18eea2289c82d6c65f5bafbadee8463d94ff52491ec"
 }

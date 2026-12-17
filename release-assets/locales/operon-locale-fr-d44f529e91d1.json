@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3966,
-  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
+  "keyCount": 3967,
+  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -1084,6 +1084,7 @@
       "taskFieldsInvalid": "Operon n'a pas pu enregistrer cette tâche. Vérifiez ses champs et réessayez.",
       "taskNotInIndex": "Tâche introuvable dans l'index",
       "taskSaveFailed": "Échec de l'enregistrement des modifications de la tâche",
+      "taskSourceBusy": "L’enregistrement du fichier est en cours. Réessayez dans un instant.",
       "taskSourceUnavailable": "La source de la tâche est introuvable. Operon a actualisé l'index des tâches.",
       "taskStatsBackfillComplete": "Statistiques des tâches recalculées — {{parents}} tâches parentes, {{writes}} mises à jour",
       "taskStatsBackfillFailed": "Échec du recalcul des statistiques des tâches — {{failed}} mises à jour de tâches parentes ont échoué",
@@ -4011,5 +4012,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "a333359787be70a14f11d0a991a03a185413924789b8d4a47c3284ae1e0b7811"
+  "sourceVersion": "13bb056d3a4adbe5cf62480228cf2b0fce375116e0b53b875d2070723a73c981"
 }

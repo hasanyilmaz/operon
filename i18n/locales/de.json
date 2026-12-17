@@ -218,6 +218,7 @@
 		"noTaskInFile": "Keine Operon-Aufgabe in dieser Datei gefunden",
 		"taskSaveFailed": "Aufgabenänderungen konnten nicht gespeichert werden",
 		"taskSourceUnavailable": "Die Aufgabenquelle wurde nicht gefunden. Operon hat den Aufgabenindex aktualisiert.",
+		"taskSourceBusy": "Diese Datei wird noch gespeichert. Versuche es gleich noch einmal.",
 		"taskChangedElsewhere": "Diese Aufgabe wurde an anderer Stelle geändert. Operon hat sie aktualisiert; prüfe die neueste Version und versuche es erneut.",
 		"taskFieldsInvalid": "Operon konnte diese Aufgabe nicht speichern. Prüfe die Aufgabenfelder und versuche es erneut.",
 		"recurrenceCompletionBlocked": "Diese wiederkehrende Aufgabe konnte nicht abgeschlossen werden, weil die nächste Instanz nicht vorbereitet werden konnte. Die Aufgabe bleibt offen.",

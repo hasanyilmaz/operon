@@ -218,6 +218,7 @@
 		"noTaskInFile": "이 파일에서 Operon 작업을 찾을 수 없습니다",
 		"taskSaveFailed": "작업 변경 사항 저장에 실패했습니다",
 		"taskSourceUnavailable": "작업 원본을 찾을 수 없습니다. Operon이 작업 인덱스를 새로 고쳤습니다.",
+		"taskSourceBusy": "파일을 저장하는 중입니다. 잠시 후 다시 시도하세요.",
 		"taskChangedElsewhere": "다른 곳에서 이 작업이 변경되었습니다. Operon이 작업을 새로 고쳤습니다. 최신 내용을 확인하고 재시도하세요.",
 		"taskFieldsInvalid": "Operon이 작업을 저장하지 못했습니다. 작업 필드를 확인하고 재시도하세요.",
 		"recurrenceCompletionBlocked": "다음 회차를 준비할 수 없어 반복 작업을 완료하지 못했습니다. 작업은 미완료 상태로 유지됩니다.",

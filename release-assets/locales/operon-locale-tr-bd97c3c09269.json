@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3966,
-  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
+  "keyCount": 3967,
+  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -1084,6 +1084,7 @@
       "taskFieldsInvalid": "Operon bu görevi kaydedemedi. Görev alanlarını inceleyip yeniden deneyin.",
       "taskNotInIndex": "Görev indekste bulunamadı",
       "taskSaveFailed": "Görev değişiklikleri kaydedilemedi",
+      "taskSourceBusy": "Bu dosyanın kaydı sürüyor. Biraz sonra tekrar deneyin.",
       "taskSourceUnavailable": "Görev kaynağı bulunamadı. Operon görev indeksini yeniledi.",
       "taskStatsBackfillComplete": "Görev istatistikleri dolduruldu — {{parents}} üst görev, {{writes}} yazım",
       "taskStatsBackfillFailed": "Görev istatistikleri doldurulamadı — {{failed}} üst görev yazımı başarısız",
@@ -4011,5 +4012,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "2d6b277871595b24297e0587a9369f8dbe7309f20e393ddfecd8cb1ef9d597be"
+  "sourceVersion": "a08b813c916928f9f121f554dd92b2c28bf9e950932d27aa1c36da9aef318151"
 }

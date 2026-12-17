@@ -12,6 +12,8 @@ export interface TaskEditorSourceState {
 
 export interface TaskEditorSourceSnapshot {
 	state: TaskEditorSourceState;
+	/** The displayed state includes native edits that have not reached disk yet. */
+	unsaved?: boolean;
 	filePath: string;
 	lineNumber: number;
 	format: 'inline' | 'yaml';

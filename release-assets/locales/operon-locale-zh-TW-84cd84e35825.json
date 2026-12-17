@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3966,
-  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
+  "keyCount": 3967,
+  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -1084,6 +1084,7 @@
       "taskFieldsInvalid": "Operon 無法儲存此任務。請檢查任務欄位後再試一次。",
       "taskNotInIndex": "索引中未找到該任務",
       "taskSaveFailed": "儲存任務更改失敗",
+      "taskSourceBusy": "檔案仍在儲存中。請稍後再試。",
       "taskSourceUnavailable": "找不到任務來源。Operon 已重新整理任務索引。",
       "taskStatsBackfillComplete": "任務統計已回填 — {{parents}} 個父任務，{{writes}} 次寫入",
       "taskStatsBackfillFailed": "任務統計回填失敗 — {{failed}} 次父任務寫入失敗",
@@ -4011,5 +4012,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "bd35726df4bea09808b1be617c1b58f320d1c0e3f005741c366a4bc25f7bcf87"
+  "sourceVersion": "3dad5a2e3eef298fb60be2b9c653d79174add12cb76470cb1cf51761c2cd9298"
 }

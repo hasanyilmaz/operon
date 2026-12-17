@@ -218,6 +218,7 @@
 		"noTaskInFile": "Nenhuma tarefa do Operon encontrada neste arquivo",
 		"taskSaveFailed": "Falha ao salvar alterações da tarefa",
 		"taskSourceUnavailable": "A origem da tarefa não foi encontrada. O Operon atualizou o índice de tarefas.",
+		"taskSourceBusy": "O arquivo ainda está sendo salvo. Tente novamente em instantes.",
 		"taskChangedElsewhere": "Esta tarefa foi alterada em outro lugar. O Operon a atualizou; revise a versão mais recente e tente novamente.",
 		"taskFieldsInvalid": "O Operon não conseguiu salvar esta tarefa. Revise os campos e tente novamente.",
 		"recurrenceCompletionBlocked": "Não foi possível concluir esta tarefa recorrente porque a próxima ocorrência não pôde ser preparada. A tarefa permanece aberta.",

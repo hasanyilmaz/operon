@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3966,
-  "keyFingerprint": "6641875e955bf564b4d5899895e936c41ec8dc37b8ed683e2a73882b5169fb28",
+  "keyCount": 3967,
+  "keyFingerprint": "681e1a2758f1c978c34f2b312dd25bac2d435b9c09cef55d6f23595ca03a69a7",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -1084,6 +1084,7 @@
       "taskFieldsInvalid": "O Operon não conseguiu salvar esta tarefa. Revise os campos e tente novamente.",
       "taskNotInIndex": "Tarefa não encontrada no índice",
       "taskSaveFailed": "Falha ao salvar alterações da tarefa",
+      "taskSourceBusy": "O arquivo ainda está sendo salvo. Tente novamente em instantes.",
       "taskSourceUnavailable": "A origem da tarefa não foi encontrada. O Operon atualizou o índice de tarefas.",
       "taskStatsBackfillComplete": "Estatísticas da tarefa preenchidas — {{parents}} tarefas pai, {{writes}} escritas",
       "taskStatsBackfillFailed": "Falha ao preencher estatísticas da tarefa — {{failed}} escritas de tarefas pai falharam",
@@ -4011,5 +4012,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "9a4ae280987d3af6e9167b1a6b0fb2429eea00b4a326bdefb12dc1b288e44e0f"
+  "sourceVersion": "cb3f05fdc2e4f2f71eba582050b8843bdc63f5feb53a9d3d11beaf85d5ff97c6"
 }
