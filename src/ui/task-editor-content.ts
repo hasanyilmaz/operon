@@ -2780,13 +2780,9 @@ export class TaskEditorContent extends EditorPropertyFields {
    }
    // Preserve dirty baselines, active input, and submitted versions across source refreshes.
    for (const [name, previous] of this.fileProperties) {
-    if (previous.pending && previous.headerSelected && !next.has(name)) {
-     const { type, reason } = this.resolveNativeEditorCandidate(name, previous.value);
-     next.set(name, { ...previous, readonly: !!reason, readOnlyReason: reason,
-      field: this.nativePropertyField(name, type), ...(previous.inline ? { inline: { ...previous.inline, type } } : {}) });
-     continue;
-    }
-    const dirty = previous.remove || previous.pending || this.filePropertyPickerName === name || this.submittedFileProperties.has(name)
+    const active = previous.remove || this.filePropertyPickerName === name || this.submittedFileProperties.has(name);
+    if (!active && previous.pending && previous.headerSelected && previous.value === null && !previous.baseline?.present) continue;
+    const dirty = active || previous.pending
      || previous.baseline && isSupportedRawYamlPropertyValue(previous.value)
       && !rawYamlPropertyExpectationsEqual(previous.baseline, { present: true, value: previous.value });
     if (dirty) next.set(name, { ...previous, ...(next.has(name) ? { readonly: next.get(name)!.readonly, readOnlyReason: next.get(name)!.readOnlyReason, field: next.get(name)!.field } : {}) });
@@ -5127,7 +5123,8 @@ export class TaskEditorContent extends EditorPropertyFields {
     entry.inline = committed; entry.baseline = { present: committed.present, value: acknowledged };
     entry.readonly = committed.state !== 'valid' && committed.state !== 'missing';
    }
-   if (savedFileProperties.length || savedInlineProperties.length) {
+   const inlineParentChanged = this.fileBodyContext?.format === 'inline' && existingParentTaskId !== nextParentTaskId;
+   if (savedFileProperties.length || savedInlineProperties.length || inlineParentChanged) {
     // A source read captured before this commit cannot replace its acknowledged baseline.
     this.filePropertyGeneration++;
     void this.refreshDesktopFileProperties();
