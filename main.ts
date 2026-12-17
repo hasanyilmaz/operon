@@ -82,7 +82,7 @@ import { readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches } from '.
 import { planPropertyEditorWrite, propertyEditorPreservesBody, readPropertyEditorDocument, type PropertyEditorChange, type PropertyEditorDocument } from './src/core/property-editor-document';
 import { inferVaultPropertyEditorTypes, resolvePropertyEditorField } from './src/core/property-editor-fields';
 import { resolveInlinePropertyDefinition } from './src/core/inline-property-definitions';
-import { findInlinePropertyTask, mergeInlineEditorSource, patchInlineProperties, readParsedInlinePropertyProjection, readInlinePropertyProjection, prepareMappedInlineProperties, type InlinePropertyChange } from './src/core/inline-property-source';
+import { findInlinePropertyTask, mergeInlineEditorSource, patchInlineProperties, readParsedInlinePropertyProjection, prepareMappedInlineProperties, type InlinePropertyChange } from './src/core/inline-property-source';
 import { rankInlineTaskTargets, type InlineTargetDestination } from './src/core/inline-task-targets';
 import { InlineTaskTargetHistoryStore } from './src/storage/inline-task-target-history-store';
 import { WriteQueue } from './src/storage/write-queue';
@@ -25889,6 +25889,7 @@ export default class OperonPlugin extends Plugin {
 						? this.app.vault.getAbstractFileByPath(freshTask.primary.filePath) : null;
 					const fileBody = movedFile instanceof TFile ? this.buildInlineTaskEditorFileBodyContext(
 						movedFile.path, await this.app.vault.read(movedFile), freshTask.primary.lineNumber) : undefined;
+					const inline = freshTask.primary.format === 'inline' ? await this.loadEditableParsedTask(freshTask) : undefined;
 					return {
 						...(fileBody ? { fileBody } : {}),
       ...(request.fileProperties?.length ? { filePropertySnapshots: await (async () => {
@@ -25901,9 +25902,13 @@ export default class OperonPlugin extends Plugin {
         return { propertyName: change.propertyName, expectation };
        });
       })() } : {}),
-      ...(request.inlineProperties?.length ? { inlineProperties: readInlinePropertyProjection((await this.loadEditableParsedTask(freshTask)).rawLine, freshTask.primary.filePath, Object.fromEntries(request.inlineProperties.map(change => [change.sourceName, change.type])), this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions())?.properties } : {}),
+						...(request.inlineProperties?.length && inline?.rawLine ? {
+							inlineProperties: readParsedInlinePropertyProjection(inline,
+								Object.fromEntries(request.inlineProperties.map(change => [change.sourceName, change.type])),
+								this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions()).properties,
+						} : {}),
 						canonicalState: {
-							sourceFields: freshTask.primary.format === 'inline' ? (await this.loadEditableParsedTask(freshTask)).fields : undefined,
+							sourceFields: inline?.fields,
 							description: freshTask.description,
 							checkbox: freshTask.checkbox,
 							tags: [...freshTask.tags],
