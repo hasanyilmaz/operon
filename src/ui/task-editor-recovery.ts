@@ -1,5 +1,5 @@
 import { remainingScheduledEdit, type ScheduledEdit } from '../core/editor-scheduled';
-import { rawYamlPropertyValuesEqual } from '../core/raw-yaml-property';
+import { rawYamlPropertyValuesEqual, type RawYamlPropertyExpectation } from '../core/raw-yaml-property';
 import type { TFile } from 'obsidian';
 import type { EditorMappedProperty, FileTaskPropertyChange } from '../core/file-task-property-draft';
 import type { InlinePropertyChange } from '../core/inline-property-source';
@@ -21,6 +21,87 @@ export interface EditorDraft {
 	originalMode: TaskEditorSaveRequest['inlineCompletionMode'];
 	conflicts: EditorConflict[];
 	source?: TaskEditorSourceState;
+}
+
+// Receipts can omit held properties or include values already saved elsewhere.
+// Preserve the first match, just as a lookup by name would.
+function propertyLookup<T>(items: readonly T[] | undefined, changes: number, name: (item: T) => string) {
+	let index: Map<string, T> | undefined;
+	return (key: string) => {
+		if (!items?.length) return;
+		if (changes === 1) return items.find(item => name(item) === key);
+		if (!index) {
+			index = new Map();
+			for (const item of items) {
+				const id = name(item);
+				if (!index.has(id)) index.set(id, item);
+			}
+		}
+		return index.get(key);
+	};
+}
+
+export function acknowledgeEditorProperties(
+	target: Pick<EditorDraft, 'properties' | 'removed' | 'removedInline' | 'mapped'>,
+	files: FileTaskPropertyChange[], inline: InlinePropertyChange[], commit: TaskEditorSaveCommit | undefined,
+	held: string[], parked = false,
+): void {
+	const { properties, removed, removedInline, mapped } = target;
+	if (!files.length && !inline.length) return;
+	const pending = commit?.pending;
+	const names = pending?.length ? new Set(pending.map(group => group.property?.name)) : undefined;
+	const waits = (key: string | undefined, name: string) => key ? held.includes(key === 'tags' ? '_tags' : key) : names?.has(name);
+
+	const acknowledge = (name: string, entry: EditorFileProperty, saved: RawYamlPropertyExpectation, same: boolean) => {
+		entry.baseline = saved;
+		if (!same) return;
+		if (!saved.present) properties.delete(name);
+		else entry.value = Array.isArray(saved.value) ? [...saved.value] : saved.value;
+	};
+
+	const snapshot = propertyLookup(commit?.filePropertySnapshots, files.length, item => item.propertyName);
+	const fallback = propertyLookup(commit?.fileProperties, files.length, item => item.propertyName);
+	for (const change of files) {
+		const { propertyName: name, mappedKey: key, value } = change;
+		if (waits(key, name)) continue;
+		if (key) {
+			if (removed.get(key) === change) {
+				removed.delete(key);
+				if (!parked) delete mapped[key];
+			}
+			continue;
+		}
+		const entry = properties.get(name);
+		if (!entry) continue;
+		const same = !!entry.remove === !!change.remove && (parked && change.remove || rawYamlPropertyValuesEqual(entry.value, value));
+		if (parked && same) { properties.delete(name); continue; }
+		const receipt = snapshot(name);
+		const result = !parked && !receipt ? fallback(name) : undefined;
+		const saved = receipt?.expectation ?? { present: !change.remove, value: parked && change.remove ? undefined : result ? result.value : value };
+		acknowledge(name, entry, saved, same);
+	}
+
+	if (!inline.length) return;
+	const lookup = (name: string) => parked ? name : name.toLowerCase();
+	const bySource = propertyLookup(commit?.inlineProperties, inline.length, item => lookup(item.sourceName));
+	for (const change of inline) {
+		const { sourceName: name, mappedKey: key, mutation } = change;
+		if (waits(key, name)) continue;
+		if (key) {
+			if (removedInline.get(key) === change) removedInline.delete(key);
+			continue;
+		}
+		const entry = properties.get(name);
+		if (!entry) continue;
+		const same = mutation.kind === 'remove' ? entry.remove : !entry.remove && rawYamlPropertyValuesEqual(entry.value, mutation.value);
+		if (parked && same) { properties.delete(name); continue; }
+		const saved = bySource(lookup(name));
+		if (!saved) continue;
+		const value = parked || saved.state === 'valid' ? saved.value : saved.rawValue ?? null;
+		entry.inline = saved;
+		if (!parked) entry.readonly = saved.state !== 'valid' && saved.state !== 'missing';
+		acknowledge(name, entry, { present: saved.present, value }, !!same);
+	}
 }
 
 // Per plugin instance. A rename retains the file object; a copy or replacement does not.
@@ -54,11 +135,10 @@ export class TaskEditorDrafts {
 	/** An old response can only settle its own unclaimed draft. */
 	settle(file: TFile, id: string, record: EditorDraft, submitted: TaskEditorSourceState,
 		saveResult: TaskEditorSaveCommit, savedFileProperties: FileTaskPropertyChange[], savedInlineProperties: InlinePropertyChange[],
-		savedInlineCompletionMode: EditorDraft['mode'], waits: (key?: string, name?: string) => boolean,
+		savedInlineCompletionMode: EditorDraft['mode'], held: string[],
 		submittedScheduledEdit?: EditorDraft['scheduledEdit']): void {
 		if (!this.files.get(file)?.get(id)?.has(record)) return;
 		const pending = saveResult.pending ?? [];
-		const held = pending.flatMap(group => group.keys);
 		const later = taskEditorChangedKeys(submitted, record.draft);
 		if (record.scheduledEdit && record.scheduledEdit !== submittedScheduledEdit) later.push('dateScheduled');
 		record.keys = [...new Set([...held, ...later])];
@@ -71,32 +151,7 @@ export class TaskEditorDrafts {
 		}
 		record.conflicts = pending;
 		if (!held.includes('dateScheduled')) record.scheduledEdit = remainingScheduledEdit(record.scheduledEdit, submittedScheduledEdit);
-		for (const change of savedFileProperties) {
-			if (change.mappedKey && !waits(change.mappedKey) && record.removed.get(change.mappedKey) === change) record.removed.delete(change.mappedKey);
-		}
-		for (const change of savedInlineProperties) {
-			if (change.mappedKey && !waits(change.mappedKey) && record.removedInline.get(change.mappedKey) === change) record.removedInline.delete(change.mappedKey);
-		}
-		for (const [name, entry] of record.properties) {
-			if (waits(undefined, name)) continue;
-			const yaml = savedFileProperties.find(item => !item.mappedKey && item.propertyName === name);
-			const inline = savedInlineProperties.find(item => !item.mappedKey && item.sourceName === name);
-			if (!yaml && !inline) continue;
-			const removed = yaml?.remove || inline?.mutation.kind === 'remove';
-			const value = inline?.mutation.kind === 'set' ? inline.mutation.value : yaml?.value;
-			if (!!removed === !!entry.remove && (removed || rawYamlPropertyValuesEqual(entry.value, value))) {
-				record.properties.delete(name);
-			} else if (yaml) {
-				entry.baseline = saveResult.filePropertySnapshots?.find(item => item.propertyName === name)?.expectation
-					?? { present: !removed, value: removed ? undefined : value };
-			} else {
-				const updated = saveResult.inlineProperties?.find(item => item.sourceName === name);
-				if (updated) {
-					entry.inline = updated;
-					entry.baseline = { present: updated.present, value: updated.value };
-				}
-			}
-		}
+		acknowledgeEditorProperties(record, savedFileProperties, savedInlineProperties, saveResult, held, true);
 		if (!held.includes('repeat') && !held.includes('repeatSeriesId')) record.originalMode = savedInlineCompletionMode;
 		if (!record.keys.length && !record.removed.size && !record.removedInline.size && !record.properties.size && record.mode === record.originalMode)
 			this.release(file, id, record);

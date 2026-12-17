@@ -1,6 +1,6 @@
 import { readRawYamlPropertyExpectation } from '../src/core/raw-yaml-property';
 import { inspectEditorDate, remainingScheduledEdit, dateNeedsConsent, type ScheduledEdit } from '../src/core/editor-scheduled';
-import { TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
+import { acknowledgeEditorProperties, TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
 import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
 import { findInlinePropertyTask, mergeInlineEditorSource } from '../src/core/inline-property-source';
 import { resolvePeriodicParentRealignment } from '../src/core/periodic-note-parent-realignment';
@@ -256,7 +256,7 @@ function methods(file: string, names: string[], dependencies: Record<string, unk
  const code = ts.transpileModule(`class Fixture { ${selected} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
  return new Function(...Object.keys(dependencies), `${code}; return Fixture;`)(...Object.values(dependencies));
 }
-const Content = methods('src/ui/task-editor-content.ts', ['taskSourceState', 'editorChangedKeys', 'refreshTaskSource', 'applyCanonicalSaveCommit'], {
+const Content = methods('src/ui/task-editor-content.ts', ['taskSourceState', 'setDraft', 'setBaseline', 'notifySourceMove', 'editorChangedKeys', 'refreshTaskSource', 'applyCanonicalSaveCommit'], {
  mergeTaskEditorSource, taskEditorChangedKeys,
  areStringArraysEqual: (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b),
  mergeCanonicalFieldValuesIntoDraft: (current: Record<string,string>, submitted: Record<string,string>, canonical: Record<string,string>) => mergeTaskEditorSource(state(canonical), state(current), taskEditorChangedKeys(state(submitted), state(current))).fieldValues,
@@ -1012,12 +1012,12 @@ test('external title refresh changes the field without invoking title-edit polic
  assert.equal(editor.fieldValues.fileTaskDisplayTitle, 'External title'); assert.equal(suggestions, 0);
 });
 
-const SavedTitleEditor = methods('src/ui/task-editor-content.ts', ['persistEditorState', 'taskSourceState', 'clearSaveTimer', 'editsFileTaskTitle', 'editableName', 'setEditableName', 'renameFileTask'], {
+const SavedTitleEditor = methods('src/ui/task-editor-content.ts', ['persistEditorState', 'setBaseline', 'notifySourceMove', 'taskSourceState', 'clearSaveTimer', 'editsFileTaskTitle', 'editableName', 'setEditableName', 'renameFileTask'], {
  t,
  localNow: () => '2026-10-25T02:00:00', parseRepeatRule: () => null,
  isManagedTaskFieldCanonicalKey: () => true,
  buildTaskEditorOperonField: (key: string, value: string) => ({ key, value, rawValue: value, sourceKey: key, type: 'text', isCanonical: true }),
- serializeTask, isTaskEditorSaveCommit: (value: object) => 'canonicalState' in value,
+ serializeTask, acknowledgeEditorProperties, isTaskEditorSaveCommit: (value: object) => !!value && typeof value === 'object' && 'canonicalState' in value,
 });
 function savedTitleEditor(preset: 'same' | 'kebab' | 'snake' = 'same') {
  const editor = new SavedTitleEditor(), events: string[] = [], policyTitles: string[] = [];
@@ -1320,6 +1320,28 @@ test('replacement file cannot inherit a previously opened editor intent', async 
  assert.equal(result,false); assert.equal(calls,0);
 });
 
+for (const parked of [false, true]) {
+ test(`property acknowledgement keeps held and newer edits (parked=${parked})`, () => {
+  const expected = { present: true, value: 1 };
+  const properties = new Map();
+  for (const name of ['Held', 'Amount', 'Count', 'Label']) properties.set(name, { value: -0, baseline: expected });
+  const target = { properties, removed: new Map(), removedInline: new Map(), mapped: {} };
+  acknowledgeEditorProperties(target,
+   ['Held', 'Amount'].map(propertyName => ({ propertyName, expected, value: 0 })),
+   ['Count', 'Label'].map(sourceName => ({ sourceName, type: 'number', expected: { present: true }, mutation: { kind: 'set', value: 0 } })),
+   {
+    canonicalState: state(), pending: [{ keys: [], property: { name: 'Held', expected } }],
+    filePropertySnapshots: [2, 3].map(value => ({ propertyName: 'Amount', expectation: { present: true, value } })),
+    inlineProperties: ['COUNT', 'Count', 'Count'].map((sourceName, value) => ({ sourceName, type: 'number', state: 'valid', present: true, value })),
+   }, [], parked);
+  assert.equal(properties.get('Held').baseline, expected);
+  assert.equal(properties.get('Label').baseline, expected);
+  assert.equal(properties.get('Amount').baseline.value, 2);
+  assert.equal(properties.get('Count').baseline.value, parked ? 1 : 0);
+  for (const entry of properties.values()) assert.equal(entry.value, -0);
+ });
+}
+
 for (const inline of [false, true]) for (const list of [false, true]) {
  test(`late save retains a newer signed zero (inline=${inline}, list=${list})`, () => {
   const { file } = nativeFixture(), sessions = new TaskEditorDrafts();
@@ -1338,7 +1360,7 @@ for (const inline of [false, true]) for (const list of [false, true]) {
     canonicalState: committed, inlineProperties: inline ? [{ sourceName: 'Amount', type, present: true, value, state: 'valid' }] : [],
    }, inline ? [] : [{ propertyName: 'Amount', expected: { present: true, value: 1 }, value }],
    inline ? [{ sourceName: 'Amount', type, expected: { present: true }, mutation: { kind: 'set', value } }] : [],
-   record.mode, () => false);
+   record.mode, []);
    const draft = sessions.take(file, 'task1');
    if (Object.is(next, value)) assert.equal(draft, undefined);
    else {
