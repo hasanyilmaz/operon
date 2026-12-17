@@ -962,6 +962,16 @@ try {
   await check(()=>[layoutEditor.filePropertyRows.get('Calories').action.hidden,layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.getFilePropertyChanges().length,layoutEditor.getInlinePropertyChanges().length],[false,true,0,0,0],format+' cancelling retains the configured header without creating a property');
   await page.evaluate(()=>layoutEditor.setFilePropertyValue('Calories',0));
   await check(()=>[layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.fileBodyContext.format==='yaml'?layoutEditor.getFilePropertyChanges().length:layoutEditor.getInlinePropertyChanges().length],[false,1,1],format+' an explicit zero creates exactly one pending property change');
+  await page.evaluate(async()=>{
+   headerIndex.getTask=()=>({available:true,properties:new Map(['Calories','Calorie Target'].map(sourceName=>[sourceName,{
+    sourceName,type:'number',present:true,value:42,
+    ...(layoutEditor.fileBodyContext.format==='inline'?{inline:{sourceName,type:'number',present:true,state:'valid',value:42,rawValue:'42'}}:{}),
+   }]))});
+   await layoutEditor.refreshDesktopFileProperties();
+  });
+  await check(()=>[layoutEditor.fileProperties.get('Calorie Target').value,layoutEditor.filePropertyRows.get('Calorie Target').row.hidden,
+   layoutEditor.fileProperties.get('Calories').value,layoutEditor.getFilePropertyChanges().length+layoutEditor.getInlinePropertyChanges().length],
+   [42,false,0,1],format+' source refresh fills an untouched header and preserves an edited value');
   await page.evaluate(()=>{Object.assign(headerIndex,headerIndexMethods);propertySettings.taskEditorSections=headerSettingsBefore;propertySettings.keyMappings=headerMappingsBefore;propertySettings.inlinePropertyDefinitions=headerDefinitionsBefore;propertySettings.vaultPropertyIcons=headerIconsBefore;});
  }
 

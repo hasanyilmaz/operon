@@ -11,6 +11,7 @@ export async function runInlineParentPlacementIntegrationTests(rootDir) {
  const ast = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
  const plugin = ast.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'OperonPlugin');
  const names = ['showRawTaskCreationNotices','getFileBasenameFromPath','suppressRawTaskCreationNotice','isRawTaskCreationNoticeSuppressed','pruneRawTaskCreationNoticeSuppressions','showTaskNotice','openInlineTaskEditorForLine','updatePluginUiTaskStatusAndRefresh','runPluginUiTaskMutation','isExcalidrawTaskSource','prepareDirectInlineParentPlacement','needsDirectInlineParentPlacement','commitDirectInlineParentPlacement','renderDirectInlineFieldEdit','writeDirectTaskFields','updateDirectTaskFieldsAndRefresh','updateTaskFieldsAndRefresh','parentLinkSourceMatches','parentLinkReplacementPayload','getTaskMutationFieldValue','commitInlineTerminalRecurrenceMutation','applyEditedTaskDirectFromView','replaceInlineTaskLineInContent','updateGanttTaskCascade'];
+ names.push('applyEditedTaskInstanceDirectFromView','writeParentLinkInlineEditorTask','inheritFieldsOnParentLink','getParentLinkExpectedFields','setParsedTaskField','createInlineField','getInlineWriteKeyName');
  const methods = names.map(name => {const method=plugin.members.find(member=>member.name?.getText(ast)===name);assert.ok(method,name);return method.getText(ast);}).join('\n');
  const settingsSource=await readFile(path.join(rootDir,'src/ui/settings-tab.ts'),'utf8');
  const settingsAst=ts.createSourceFile('settings-tab.ts',settingsSource,ts.ScriptTarget.Latest,true);
@@ -34,7 +35,11 @@ import {DEFAULT_SETTINGS} from './src/types/settings';
 import {OPERON_SETTINGS_SEARCH_REGISTRY} from './src/ui/settings/settings-search-registry';
 const isTaskCardSetting=()=>false;
 const runAsyncAction=(_label,action)=>action();
-import {parseTaskLine} from './src/core/parser';
+import {parseTaskLine,parseListValue} from './src/core/parser';
+import {loadParentLinkListSource,resolveParentLinkInheritance} from './src/core/subtask-inheritance';
+import {normalizeTaskFieldPatch} from './src/core/task-field-patch';
+import {getManagedTaskFieldType} from './src/core/managed-task-fields';
+import {resolveInlinePropertyDefinition} from './src/core/inline-property-definitions';
 import {serializeTask} from './src/core/serializer';
 import {planInlineTaskParentPlacement} from './src/core/inline-task-parent-placement';
 import {commitInlineParentPlacementWrites} from './src/systems/inline-parent-placement-transaction';
@@ -143,6 +148,61 @@ for(const userText of [false,true]){
 {
  const f=fixture();f.buffers.set('Target.md','Unsaved user edit');
  check(!await f.probe.updateDirectTaskFieldsAndRefresh('moving1',{priority:'High'}),'divergent editor blocked');check(f.calls.length===0,'no writes');check(notices.includes('inlineParentPlacementBlocked'),'before-write notice');
+}
+function inheritanceFixture(token = '') {
+ const source=line('moving1')+token;
+ const f=fixture(source,'---\noperonId: parent1\narea: Research\n---\n# Tasks\n');
+ const {probe,tasks,disk}=f;
+ const mappings=[...DEFAULT_SETTINGS.keyMappings,{canonicalKey:'area',visiblePropertyName:'area',type:'text',enabled:true,isSystem:false,sync:'auto'}];
+ const definitions={version:1,entries:[{sourceName:'area',type:'text',encoding:'vault-v1'}]};
+ Object.assign(probe.settings,{keyMappings:mappings,inheritPropertiesOnParentLink:true,childTaskInheritanceFields:['area'],inlineTaskParentFileHeadingKeyword:'Tasks'});
+ probe.storage.getCommittedInlinePropertyDefinitions=()=>definitions;
+ probe.writer=new TaskWriter(probe.app,probe.indexer,mappings,{getInlinePropertyDefinitions:()=>definitions,validatePluginWritePath:async()=>true});
+ delete probe.inheritFieldsOnParentLink;
+ delete probe.getParentLinkExpectedFields;
+ tasks.get('parent1').fieldValues.area='Research';
+ const request={taskLine:line('moving1','parent1')+token,inlineSourceFields:parseTaskLine(source,0,'Source.md',mappings).fields,inlineCompletionMode:'keep-completed'};
+ probe.markInternalTaskWrite=()=>{};
+ return {...f,request,mappings};
+}
+for (const token of ['', ' {{area:: }}', ' {{area:: Own}}']) {
+ const {probe,tasks,disk,request,mappings}=inheritanceFixture(token);
+ check(await probe.applyEditedTaskDirectFromView(tasks.get('moving1'),request,{}),'inherited text move '+JSON.stringify(token));
+ check(disk.get('Source.md')==='','original removed after placement');
+ const moved=disk.get('Target.md').split('\n').find(row=>row.includes('moving1'));
+ const fields=parseTaskLine(moved,0,'Target.md',mappings).fields;
+ assert.deepEqual(fields.filter(field=>field.key==='area').map(field=>field.value),[token.includes('Own')?'Own':'Research']);
+ check(fields.some(field=>field.key==='parentTask'&&field.value==='parent1'),'parent retained');
+}
+for (const dirty of [false,true]) {
+ const {probe,tasks,disk,request}=inheritanceFixture(' {{area:: }}');
+ probe.settings.keepInlineTasksWithParent=false;
+ const content=disk.get('Source.md');
+ if(dirty) request.fileBody={filePath:'Source.md',format:'inline',dirty:true,content,expectedContent:content};
+ check(await probe.applyEditedTaskInstanceDirectFromView(tasks.get('moving1'),request,{}),'instance save without relocation');
+ check(disk.get('Source.md').includes('{{area:: Research}}'),'inherited in place');
+}
+{
+ const {probe,tasks,disk,request}=inheritanceFixture();
+ request.inlineProperties=[{sourceName:'area',type:'text',expected:{present:false},mutation:{kind:'set',value:'Explicit'}}];
+ check(await probe.applyEditedTaskDirectFromView(tasks.get('moving1'),request,{}),'explicit edit saved');
+ check(disk.get('Target.md').includes('{{area:: Explicit}}'),'explicit edit wins');
+}
+{
+ const {probe,tasks,disk,buffers,request,calls}=inheritanceFixture(' {{area:: }}');
+ const concurrent=line('moving1')+' {{area:: Concurrent}}';
+ disk.set('Source.md',concurrent);
+ buffers.set('Source.md',concurrent);
+ check(!await probe.applyEditedTaskDirectFromView(tasks.get('moving1'),request,{}),'concurrent property change blocked');
+ check(calls.length===0,'no writes after conflict');
+}
+{
+ const {probe,tasks,request,calls}=inheritanceFixture();
+ probe.resolveEditorRepeatTemporalScope=async()=>({action:'skipAndCancel'});
+ let cancelled=false;
+ probe.updatePluginUiTaskStatusAndRefresh=async(id,fields)=>{cancelled=id==='moving1'&&fields._checkbox==='cancelled';return 'committed';};
+ check(await probe.applyEditedTaskDirectFromView(tasks.get('moving1'),request,{}),'skip occurrence with inherited text');
+ check(cancelled&&calls.length===0,'skip cancels the occurrence without moving it');
 }
 // Pending checkbox edits are rendered before movement and participate in one transaction.
 {

@@ -124,6 +124,14 @@ test('editor rebases current raw tokens, duplicates and empty mapped values, wit
  assert.ok(result.includes('{{priority:: A}}'));
  assert.equal(mergeInlineEditorSource(before.replace('Values:: ','Values:: 9'),submitted.replace('Values:: ','Values:: 4'),parseTaskLine(before,0,'',mappings)!.fields,mappings),null);
 });
+test('linking a parent does not authorize unrelated vault-v1 text edits',()=>{
+ const mappings:KeyMapping[]=[{canonicalKey:'area',visiblePropertyName:'Area',type:'text',enabled:true,isSystem:false,sync:'auto'}];
+ const definitions=retainInlinePropertyDefinition(undefined,{sourceName:'Area',type:'text',encoding:'vault-v1'});
+ const source='- [ ] Child {{operonId:: ABC1234}}';
+ const submitted=source+' {{parentTask:: DEF5678}} {{Area:: Unrelated}}';
+ const baseline=parseTaskLine(source,0,'',mappings)!.fields;
+ assert.equal(mergeInlineEditorSource(source,submitted,baseline,mappings,definitions),null);
+});
 test('mapped native preparation and real guarded writer keep public string list members as strings',()=>{
  const mapping:KeyMapping={canonicalKey:'Values',visiblePropertyName:'Values',type:'list',enabled:true,isSystem:false,sync:'auto'};
  const definitions=retainInlinePropertyDefinition(undefined,{sourceName:'Values',type:'list',encoding:'vault-v1'});
