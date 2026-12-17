@@ -1,6 +1,6 @@
 import type { OperonField } from '../types/fields';
 import type { KeyMapping } from '../types/settings';
-import { planFileTaskPropertyWrite } from './property-editor-document';
+import { planFileTaskPropertyWrite, type PropertyEditorDocument } from './property-editor-document';
 import { isWritableRawYamlPropertyName } from './raw-yaml-property';
 import { parseIsoDate } from './ui-date-format';
 import { getManagedYamlAliases } from './yaml-fields';
@@ -18,7 +18,7 @@ export interface ScheduledEdit {
 	keep?: string;
 }
 
-export function inspectEditorDate(format: ScheduledSource['format'], text: string, fields: readonly OperonField[], mappings: KeyMapping[], key: 'dateScheduled' | 'dateDue' = 'dateScheduled'): ScheduledSource | 'mapping' | 'unsafe' {
+export function inspectEditorDate(format: ScheduledSource['format'], text: string, fields: readonly OperonField[], mappings: KeyMapping[], key: 'dateScheduled' | 'dateDue' = 'dateScheduled', properties?: PropertyEditorDocument): ScheduledSource | 'mapping' | 'unsafe' {
 	const aliases = getManagedYamlAliases(key, mappings);
 	const mapped = aliases[0];
 	const other = mappings.filter(item => item.canonicalKey !== key);
@@ -34,12 +34,15 @@ export function inspectEditorDate(format: ScheduledSource['format'], text: strin
 		}
 	} else {
 		// Share the writer's checks for anchors, duplicate names and unsupported YAML.
-		const plan = planFileTaskPropertyWrite(text, mappings, []);
-		if (plan.status !== 'ready') return 'unsafe';
-		for (const name of plan.properties.order) {
+		if (!properties) {
+			const plan = planFileTaskPropertyWrite(text, mappings, []);
+			if (plan.status !== 'ready') return 'unsafe';
+			properties = plan.properties;
+		}
+		for (const name of properties.order) {
 			if (!aliases.some(alias => alias.toLowerCase() === name.toLowerCase())) continue;
-			const value = plan.properties.frontmatter[name];
-			if (!aliases.includes(name) || plan.properties.readonlyNames?.has(name)
+			const value = properties.frontmatter[name];
+			if (!aliases.includes(name) || properties.readonlyNames?.has(name)
 				|| value !== null && typeof value !== 'string') return 'unsafe';
 			entries.push({ name, value });
 		}

@@ -1,5 +1,5 @@
 import { dateNeedsConsent, inspectEditorDate, matchesScheduledEdit, type ScheduledEdit } from './editor-scheduled';
-import { planFileTaskPropertyWrite, type PropertyEditorChange } from './property-editor-document';
+import { prepareFileTaskPropertyWrite, type PropertyEditorChange } from './property-editor-document';
 import { encodeVaultPropertyValue } from './vault-property-codec';
 import { MarkdownSourceBusy, type TaskMarkdownSource } from './task-markdown-source';
 import { getOwnerWindow } from './dom-compat';
@@ -1622,41 +1622,42 @@ export class TaskWriter {
     }
 
     /** Shared pure rendering for ordinary native edits and guarded recurrence transitions. */
-    private renderFilePropertyDraft(content: string, operonId: string, fieldValues: Record<string, string>, draft: NonNullable<TaskWriteOptions['filePropertyDraft']>, mode: 'merge' | 'replace' = 'merge', createdAt?: number): string | null {
-        const document = readFileTaskPropertyDocument(content);
-        if (!document || !fileTaskPropertyIdentityMatches(document.frontmatter, operonId, this.keyMappings)
+    private renderFilePropertyDraft(content: string, operonId: string, fieldValues: Record<string, string>, draft: NonNullable<TaskWriteOptions['filePropertyDraft']>, mode: 'merge' | 'replace' = 'merge',
+        createdAt?: number, source = prepareFileTaskPropertyWrite(content, this.keyMappings)): string | null {
+        if (!source) return null;
+        const { frontmatter: original, order, body } = source;
+        if (!fileTaskPropertyIdentityMatches(original, operonId, this.keyMappings)
             || ((!draft.patchManagedFields || draft.changes.length > 0)
-                && !canApplyFileTaskPropertyChanges(document.frontmatter, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.()))
-            || draft.body && document.body !== draft.body.expectedContent) return null;
-        const original = document.frontmatter;
-        document.frontmatter = { ...original };
+                && !canApplyFileTaskPropertyChanges(original, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.()))
+            || draft.body && body !== draft.body.expectedContent) return null;
+        const frontmatter = { ...original };
         const nextFields = { ...fieldValues };
         if (draft.scheduledEdit) {
             const edit = draft.scheduledEdit;
-            const source = inspectEditorDate('yaml', content, [], this.keyMappings);
-            if (!draft.editorSource || !draft.patchManagedFields || typeof source === 'string'
-                || !matchesScheduledEdit(source, edit, nextFields.dateScheduled)
+            const date = inspectEditorDate('yaml', content, [], this.keyMappings, 'dateScheduled', source);
+            if (!draft.editorSource || !draft.patchManagedFields || typeof date === 'string'
+                || !matchesScheduledEdit(date, edit, nextFields.dateScheduled)
                 || draft.changes.some(change => change.mappedKey === 'dateScheduled'
-                    || source.entries.some(entry => entry.name === change.propertyName))) return null;
+                    || date.entries.some(entry => entry.name === change.propertyName))) return null;
             if (edit.keep) {
                 // Leave the selected scalar (including null, quotes and comments) byte-for-byte intact.
-                for (const entry of source.entries) if (entry.name !== edit.keep) delete document.frontmatter[entry.name];
+                for (const entry of date.entries) if (entry.name !== edit.keep) delete frontmatter[entry.name];
                 delete nextFields.dateScheduled;
             }
         }
         if (draft.patchManagedFields && !draft.editorSource) {
             for (const key of ['dateScheduled', 'dateDue'] as const) {
                 if (!(key in nextFields)) continue;
-                const date = inspectEditorDate('yaml', content, [], this.keyMappings, key);
+                const date = inspectEditorDate('yaml', content, [], this.keyMappings, key, source);
                 if (typeof date === 'string' || dateNeedsConsent(date)) return null;
             }
         }
         const createdAliases = getManagedYamlAliases('datetimeCreated', this.keyMappings);
         // Explicit null, blank or structured creation metadata is not a missing field.
         const createdPresent = draft.patchManagedFields
-            ? document.order.some(name => createdAliases.some(alias => alias.toLowerCase() === name.toLowerCase()))
+            ? order.some(name => createdAliases.some(alias => alias.toLowerCase() === name.toLowerCase()))
             : createdAliases.some(key => {
-                const raw = this.stringifyFrontmatterScalar(document.frontmatter[key]);
+                const raw = this.stringifyFrontmatterScalar(frontmatter[key]);
                 return raw !== null && raw.trim() !== '';
             });
         if (createdAt !== undefined && !Object.prototype.hasOwnProperty.call(nextFields, 'datetimeCreated') && !createdPresent) {
@@ -1667,7 +1668,7 @@ export class TaskWriter {
         for (const mapping of nativeMappings) delete nextFields[mapping.canonicalKey];
         let plan: YamlFrontmatterFormattingPlan;
         try {
-            plan = applyYamlTaskFieldValues(document.frontmatter, nextFields, draft.patchManagedFields ? 'patch' : mode,
+            plan = applyYamlTaskFieldValues(frontmatter, nextFields, draft.patchManagedFields ? 'patch' : mode,
                 this.keyMappings.filter(mapping => !nativeMappings.includes(mapping)));
         } catch (error) {
             if (draft.patchManagedFields) return null;
@@ -1675,33 +1676,29 @@ export class TaskWriter {
         }
         for (const change of draft.changes) {
             if (change.mappedKey) for (const alias of getManagedYamlAliases(change.mappedKey, this.keyMappings)) {
-                if (alias !== change.propertyName) { delete document.frontmatter[alias]; plan.blankYamlKeys.delete(alias); }
+                if (alias !== change.propertyName) { delete frontmatter[alias]; plan.blankYamlKeys.delete(alias); }
             }
             plan.removedYamlKeys.delete(change.propertyName); plan.blankYamlKeys.delete(change.propertyName);
-            if (change.remove) delete document.frontmatter[change.propertyName];
-            else document.frontmatter[change.propertyName] = change.value;
+            if (change.remove) delete frontmatter[change.propertyName];
+            else frontmatter[change.propertyName] = change.value;
         }
         if (draft.patchManagedFields || draft.changes.some(change => change.preserveSource || change.mappedKey)) {
             const changes: PropertyEditorChange[] = [];
-            for (const name of new Set([...document.order, ...Object.keys(document.frontmatter)])) {
+            for (const name of new Set([...order, ...Object.keys(frontmatter)])) {
                 const expected = readRawYamlPropertyExpectation(original, name);
-                const next = readRawYamlPropertyExpectation(document.frontmatter, name);
-                if (Object.is(original[name], document.frontmatter[name]) || expected && next && rawYamlPropertyExpectationsEqual(expected, next)) continue;
+                const next = readRawYamlPropertyExpectation(frontmatter, name);
+                if (Object.is(original[name], frontmatter[name]) || expected && next && rawYamlPropertyExpectationsEqual(expected, next)) continue;
                 if (!expected || !next) return null;
                 const value = draft.patchManagedFields && plan.blankYamlKeys.has(name) ? null : next.value ?? null;
                 const insertEmpty = !expected.present && draft.changes.some(change => change.propertyName === name && !change.remove);
                 changes.push({ name, expected, value, insertEmpty, remove: !next.present });
             }
-            const patched = planFileTaskPropertyWrite(content, this.keyMappings, changes);
+            const patched = source.plan(changes);
             if (patched.status !== 'ready') return null;
-            if (draft.body) {
-                const originalBody = readFileTaskPropertyDocument(patched.text)!.body;
-                return patched.text.slice(0, patched.text.length - originalBody.length) + draft.body.content;
-            }
-            return patched.text;
+            return draft.body ? patched.text.slice(0, patched.text.length - body.length) + draft.body.content : patched.text;
         }
         const opening = content.startsWith('---\r\n') ? '---\r\n' : '---\n';
-        return normalizeYamlFrontmatterFormatting(`${opening}${[...document.order.filter(key => Object.prototype.hasOwnProperty.call(document.frontmatter, key)), ...Object.keys(document.frontmatter).filter(key => !document.order.includes(key))].map(key => stringifyYaml({ [key]: document.frontmatter[key] }).replace(/\r?\n$/, '')).join('\n')}\n---\n${draft.body?.content ?? document.body}`, plan);
+        return normalizeYamlFrontmatterFormatting(`${opening}${[...order.filter(key => Object.prototype.hasOwnProperty.call(frontmatter, key)), ...Object.keys(frontmatter).filter(key => !order.includes(key))].map(key => stringifyYaml({ [key]: frontmatter[key] }).replace(/\r?\n$/, '')).join('\n')}\n---\n${draft.body?.content ?? body}`, plan);
     }
 
     private matchesCompoundSourceLocation(current: IndexedTask, file: TFile, options: TaskWriteOptions): boolean {
@@ -2075,7 +2072,7 @@ export class TaskWriter {
             await this.processMarkdown(file, content => {
                 const live = this.indexer.getTask(operonId);
                 if (live?.primary.format !== 'yaml' || live.primary.filePath !== file.path || this.blockDuplicateConflict(operonId)) return content;
-                const doc = readFileTaskPropertyDocument(content);
+                const doc = prepareFileTaskPropertyWrite(content, this.keyMappings);
                 if (!doc || !fileTaskPropertyIdentityMatches(doc.frontmatter, operonId, this.keyMappings)) return content;
                 const current = readRawYamlPropertyExpectation(doc.frontmatter, propertyName);
                 if (!current) {
@@ -2093,7 +2090,7 @@ export class TaskWriter {
                 if (!rawYamlPropertyExpectationsEqual(current, expected)) return content;
                 const patched = this.renderFilePropertyDraft(content, operonId, modifiedTimestamp ? { datetimeModified: modifiedTimestamp } : {}, {
                     patchManagedFields: true, changes: [{ propertyName, expected, value: next.value ?? null, remove: !next.present }],
-                });
+                }, 'merge', undefined, doc);
                 if (patched === null) {
                     output.outcome = 'unsupported';
                     return content;

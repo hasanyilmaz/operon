@@ -1553,3 +1553,29 @@ test('a rejected recurring Due move rolls back once even when the occurrence day
  assert.equal(f.disk(),latest);
  assert.deepEqual(f.timestamps,[]);
 });
+
+test('Moving Scheduled checks the source times before shifting them', async () => {
+ const original = yamlTask('scheduled: 2026-12-05\ndatetimeStart: 2026-12-05T09:00:00\ndatetimeEnd: 2026-12-05T10:00:00');
+ for (const later of [original, original.replace('T09:', 'T11:').replace('T10:', 'T12:'), original.replace('T10:', 'T11:')]) {
+  const f = await directFixture(original);
+  f.changeDisk(later);
+  const ok = await f.main.commitTableTaskFieldsAndRefresh('task001', {dateScheduled:'2026-12-06'});
+  assert.equal(ok, later === original);
+  if (ok) assert.match(f.disk(), /datetimeStart: 2026-12-06T09:00:00/);
+  else assert.equal(f.disk(), later);
+  assert.equal(f.counts().writes, Number(ok));
+ }
+});
+
+test('Only schedule-dependent updates require the original estimate', async () => {
+ const original = yamlTask('scheduled: 2026-12-05\ndatetimeStart: 2026-12-05T09:00:00\nestimate: 3600');
+ const f = await directFixture(original);
+ const latest = original.replace('3600', '7200');
+ f.changeDisk(latest);
+ assert.equal(await f.main.commitTableTaskFieldsAndRefresh('task001', {dateScheduled:'2026-12-06'}), false);
+ assert.equal(f.disk(), latest);
+ assert.equal(f.counts().writes, 0);
+ assert.ok(await f.main.commitTableTaskFieldsAndRefresh('task001', {dateDue:'2026-12-08'}));
+ assert.match(f.disk(), /estimate: 7200/);
+ assert.equal(f.counts().writes, 1);
+});

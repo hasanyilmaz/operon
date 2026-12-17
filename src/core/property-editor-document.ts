@@ -1,4 +1,5 @@
 import { stringifyYaml } from 'obsidian';
+import { splitFrontmatterDocument } from './file-task-template-merge';
 import { inspectOrderedYamlProperties, type OrderedYamlProperties, type YamlPropertyOffset } from './ordered-yaml-properties';
 import { hasUnsafePropertyNumber, isEmptyFilePropertyValue, rawYamlPropertyExpectationsEqual, readRawYamlPropertyExpectation, type RawYamlPropertyExpectation, type RawYamlPropertyValue } from './raw-yaml-property';
 import { getManagedYamlAliases } from './yaml-fields';
@@ -142,6 +143,18 @@ export function planFileTaskPropertyWrite(content: string, mappings: KeyMapping[
  return planYamlPropertyWrite(content, mappings, changes, true);
 }
 
+// Keep offsets bound to the exact input. The output is always parsed independently.
+export function prepareFileTaskPropertyWrite(content: string, mappings: KeyMapping[]) {
+ const { frontmatter, body } = splitFrontmatterDocument(content);
+ if (frontmatter === null) return null;
+ const source = readPropertyEditorSource(content, mappings, true);
+ if (!source || source.yaml.length !== frontmatter.length + (source.yaml.endsWith('\r\n') ? 2 : 1)) return null;
+ return {
+  ...source.properties, body,
+  plan: (changes: readonly PropertyEditorChange[]) => planYamlPropertyWrite(content, mappings, changes, true, source),
+ };
+}
+
 /** Custom-key reuse may normalize only empty existing values, including in File Tasks.
  * Ordinary Property Editor admission remains unchanged. */
 export function planEmptyCustomKeyValues(content: string, names: ReadonlySet<string>):
@@ -157,12 +170,12 @@ export function planEmptyCustomKeyValues(content: string, names: ReadonlySet<str
   if (source.properties.readonlyNames?.has(name) || !(value === null || value === '' || Array.isArray(value) && value.length === 0)) return { status: 'unsupported' };
   changes.push({ name, expected: { present: true, value }, value: null });
  }
- return planYamlPropertyWrite(content, [], changes, true);
+ return planYamlPropertyWrite(content, [], changes, true, source);
 }
 
-function planYamlPropertyWrite(content: string, mappings: KeyMapping[], changes: readonly PropertyEditorChange[], allowTaskIdentity = false):
+function planYamlPropertyWrite(content: string, mappings: KeyMapping[], changes: readonly PropertyEditorChange[], allowTaskIdentity = false,
+ source = readPropertyEditorSource(content, mappings, allowTaskIdentity)):
  { status: 'ready'; text: string; properties: PropertyEditorDocument } | { status: 'conflict' | 'unsupported' } {
- const source = readPropertyEditorSource(content, mappings, allowTaskIdentity);
  if (!source) return { status: 'unsupported' };
  const { properties: document, indent, newline } = source;
  const expectedOrder = [...document.order];

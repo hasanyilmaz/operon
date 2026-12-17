@@ -36687,8 +36687,13 @@ export default class OperonPlugin extends Plugin {
 			}
 			if (patchFile) {
 				options = { ...options, filePropertyDraft: { changes: [], ...options.filePropertyDraft, patchManagedFields: true } };
-				for (const key of ['dateScheduled', 'dateDue']) {
-					if (key in normalizedPayload) options.expectedFieldValues = { [key]: task.fieldValues[key] ?? '', ...options.expectedFieldValues };
+				// Validate the inputs as well as derived outputs. Due-only changes remain independent.
+				const schedule = ['dateScheduled', 'datetimeStart', 'datetimeEnd', 'estimate'];
+				const checkSchedule = schedule.some(key => key in normalizedPayload);
+				if (checkSchedule || 'dateDue' in normalizedPayload) {
+					const expected = options.expectedFieldValues = { ...options.expectedFieldValues };
+					if (checkSchedule) for (const key of schedule) expected[key] ??= task.fieldValues[key] ?? '';
+					if ('dateDue' in normalizedPayload) expected.dateDue ??= task.fieldValues.dateDue ?? '';
 				}
 			}
    if (options.validateFieldPayload?.(normalizedPayload) === false) { options.onMutationCancelled?.(); return false; }
