@@ -361,10 +361,10 @@ test('reporter flow: actual editor Clear retains List key; recreate Text preserv
   // Re-add the original type so the production editor/writer see the original mapping.
   await f.add('list');
   const original=emptyNote.replace('[] # keep comment','[old]');
-  const Editor=new Function('isSupportedRawYamlPropertyValue','rawYamlPropertyExpectationsEqual','rawYamlPropertyValuesEqual',ts.transpile(`class Editor {${productionMembers('src/ui/task-editor-content.ts',['setFilePropertyValue','getFilePropertyChanges'])}};return Editor;`,{target:ts.ScriptTarget.ES2022}))(isSupportedRawYamlPropertyValue,rawYamlPropertyExpectationsEqual,rawYamlPropertyValuesEqual);
-  const e=new Editor();Object.assign(e,{mappedPropertyBaselines:{},removedMappedProperties:new Map(),settings:f.storage.getSettings(),fileProperties:new Map([['test123',{baseline:{present:true,value:['old']},value:['old'],field:{type:'list'}}]]),canEditFileProperty:()=>true,isNativeCustomProperty:()=>true,refreshFilePropertyValue(){},markEdited(){}});
+  const Editor=new Function('isSupportedRawYamlPropertyValue','rawYamlPropertyExpectationsEqual','rawYamlPropertyValuesEqual',ts.transpile(`class Editor {${productionMembers('src/ui/task-editor-content.ts',['setFilePropertyValue','getPropertyChanges'])}};return Editor;`,{target:ts.ScriptTarget.ES2022}))(isSupportedRawYamlPropertyValue,rawYamlPropertyExpectationsEqual,rawYamlPropertyValuesEqual);
+  const e=new Editor();Object.assign(e,{mappedPropertyBaselines:{},removedMappedProperties:new Map(),removedInlineProperties:new Map(),settings:f.storage.getSettings(),fileProperties:new Map([['test123',{baseline:{present:true,value:['old']},value:['old'],field:{type:'list'}}]]),canEditFileProperty:()=>true,isNativeCustomProperty:()=>true,refreshFilePropertyValue(){},markEdited(){}});
   e.setFilePropertyValue('test123',[]);
-  const cleared=(w.writer as any).renderFilePropertyDraft(original,'ABC1234',{}, {changes:e.getFilePropertyChanges()},'merge',1);
+  const cleared=(w.writer as any).renderFilePropertyDraft(original,'ABC1234',{}, {changes:e.getPropertyChanges().files},'merge',1);
   assert.ok(cleared);assert.deepEqual(parseYaml(cleared.split('---')[1]).test123,[]);
   const file=w.note(cleared);const open=w.view(file);const order=Object.keys(parseYaml(cleared.split('---')[1]));
   await f.storage.saveCustomKeyMapping(f.storage.getSettings().keyMappings.find(m=>m.canonicalKey==='test123')!,{remove:true});

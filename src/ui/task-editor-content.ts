@@ -2070,8 +2070,8 @@ export class TaskEditorContent extends EditorPropertyFields {
 	private parkEditorDraft(): void {
 		if (!this.recovery || !this.taskOperonId) return;
 		const baseline = this.taskSourceState(true), draft = this.taskSourceState();
-		const names = new Set([...this.submittedFileProperties, ...this.getFilePropertyChanges().map(change => change.propertyName),
-			...this.getInlinePropertyChanges().map(change => change.sourceName)]);
+		const { files, inline } = this.getPropertyChanges();
+		const names = new Set([...this.submittedFileProperties, ...files.map(change => change.propertyName), ...inline.map(change => change.sourceName)]);
 		const keys = [...new Set([...this.editorChangedKeys(baseline, draft), ...this.submittedKeys])];
 		if (!keys.length && !names.size && this.inlineCompletionMode === this.persistedInlineCompletionMode) return;
 		this.parked = {
@@ -2310,8 +2310,9 @@ export class TaskEditorContent extends EditorPropertyFields {
 		if (matched.has('dateScheduled')) this.scheduledWorkflow = false;
 		if (matched.has('note')) this.acceptNote(draft.fieldValues.note ?? '');
 		if (matched.has(this.editsFileTaskTitle ? 'fileTaskDisplayTitle' : '_description')) this.acceptName();
-		if (!remaining.length && !this.conflicts.length && !this.getFilePropertyChanges().some(change => !change.mappedKey)
-			&& !this.getInlinePropertyChanges().some(change => !change.mappedKey) && this.inlineCompletionMode === this.persistedInlineCompletionMode) {
+		if (!remaining.length && !this.conflicts.length && this.inlineCompletionMode === this.persistedInlineCompletionMode) {
+			const { files, inline } = this.getPropertyChanges();
+			if (files.some(change => !change.mappedKey) || inline.some(change => !change.mappedKey)) return remaining;
 			this.hasBeenEdited = this.restored = false;
 			this.clearSaveTimer();
 		}
@@ -3070,31 +3071,42 @@ export class TaskEditorContent extends EditorPropertyFields {
   this.updateEmptyPropertyRemoval(row, this.getWorkflowPickerLabel(key), this.canRemoveMappedProperty(key), () => this.removeMappedProperty(key));
  }
 
- private getInlinePropertyChanges(): InlinePropertyChange[] {
-  for (const key of this.removedInlineProperties.keys()) if (this.hasWorkflowPickerValue(key)) this.removedInlineProperties.delete(key);
-  return [...this.removedInlineProperties.values(), ...Array.from(this.fileProperties, ([sourceName, entry]): InlinePropertyChange | null => {
-   if (!entry.inline || entry.pending || !entry.baseline || !isSupportedRawYamlPropertyValue(entry.value)
-    || !entry.remove && rawYamlPropertyExpectationsEqual(entry.baseline, { present: true, value: entry.value })) return null;
-   return { sourceName, type: entry.inline.type, expected: { present: entry.inline.present, rawValue: entry.inline.rawValue },
-    ...(entry.inline.type === 'datetime' && entry.inline.rawValue?.trim()[10] === ' ' ? { allowSpaceDatetime: true } : {}),
-    mutation: entry.remove ? { kind: 'remove' } : { kind: 'set', value: (Array.isArray(entry.value) ? [...entry.value] : entry.value) as VaultPropertyValue } };
-  }).filter((change): change is InlinePropertyChange => change !== null)];
- }
-
- private getFilePropertyChanges(preserveEmpty = false): FileTaskPropertyChange[] {
-  const mapped: FileTaskPropertyChange[] = [];
+ private getPropertyChanges(preserveEmpty = false) {
+  const files: FileTaskPropertyChange[] = [];
+  const inline: InlinePropertyChange[] = [];
   for (const [key, property] of Object.entries(this.mappedPropertyBaselines)) {
    if (this.hasWorkflowPickerValue(key)) { this.removedMappedProperties.delete(key); continue; }
    const removed = this.removedMappedProperties.get(key);
-   if (removed) mapped.push(removed);
+   if (removed) files.push(removed);
    else if (preserveEmpty && isEmptyFilePropertyValue(property.expected.value) || (this.fieldValues[key] ?? '') !== (this.persistedFieldValues[key] ?? '') || key === 'tags' && this.tags.join() !== this.persistedTags.join()) {
-    mapped.push({ propertyName: property.name, mappedKey: key, expected: property.expected, value: isEmptyFilePropertyValue(property.expected.value) ? property.expected.value ?? null : null });
+    files.push({ propertyName: property.name, mappedKey: key, expected: property.expected, value: isEmptyFilePropertyValue(property.expected.value) ? property.expected.value ?? null : null });
    }
   }
-  return [...mapped, ...Array.from(this.fileProperties, ([propertyName, entry]): FileTaskPropertyChange | null => {
-   if (entry.inline || entry.pending || !entry.baseline || !isSupportedRawYamlPropertyValue(entry.value) || !entry.remove && rawYamlPropertyExpectationsEqual(entry.baseline, { present: true, value: entry.value })) return null;
-   return { propertyName, preserveSource: true, ...(entry.remove ? { remove: true } : {}), expected: { ...entry.baseline, value: Array.isArray(entry.baseline.value) ? [...entry.baseline.value] : entry.baseline.value }, value: Array.isArray(entry.value) ? [...entry.value] : entry.value, nativeType: entry.field.type as InlinePropertyType };
-  }).filter((change): change is FileTaskPropertyChange => change !== null)];
+  for (const [key, change] of this.removedInlineProperties) {
+   if (this.hasWorkflowPickerValue(key)) this.removedInlineProperties.delete(key);
+   else inline.push(change);
+  }
+  for (const [name, entry] of this.fileProperties) {
+   const { baseline, value, remove } = entry;
+   if (entry.pending || !baseline || !isSupportedRawYamlPropertyValue(value)
+    || !remove && rawYamlPropertyExpectationsEqual(baseline, { present: true, value })) continue;
+   const saved = Array.isArray(value) ? [...value] : value;
+   if (entry.inline) {
+    const { type, present, rawValue } = entry.inline;
+    inline.push({
+     sourceName: name, type, expected: { present, rawValue },
+     ...(type === 'datetime' && rawValue?.trim()[10] === ' ' ? { allowSpaceDatetime: true } : {}),
+     mutation: remove ? { kind: 'remove' } : { kind: 'set', value: saved as VaultPropertyValue },
+    });
+   } else {
+    files.push({
+     propertyName: name, preserveSource: true, ...(remove ? { remove: true } : {}),
+     expected: { ...baseline, value: Array.isArray(baseline.value) ? [...baseline.value] : baseline.value },
+     value: saved, nativeType: entry.field.type as InlinePropertyType,
+    });
+   }
+  }
+  return { files, inline };
  }
 
  private mountDesktopFileProperties(root: HTMLElement): void {
@@ -5151,7 +5163,9 @@ export class TaskEditorContent extends EditorPropertyFields {
 	}
 
 	private hasSemanticDraftChanges(): boolean {
-		if (this.scheduledEdit || this.isNewTask || this.getFilePropertyChanges().length || this.getInlinePropertyChanges().length) return true;
+		if (this.scheduledEdit || this.isNewTask) return true;
+		const { files, inline } = this.getPropertyChanges();
+		if (files.length || inline.length) return true;
 		if (this.description.trim() !== this.persistedDescription.trim() || this.checkbox !== this.persistedCheckbox
 			|| this.inlineCompletionMode !== this.persistedInlineCompletionMode) return true;
 		const tags = (items: string[]) => normalizeListValues(items.map(tag => tag.replace(/^#/, '')));
@@ -5339,8 +5353,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 				if (before === after) return 'unchanged';
 				return after ? 'explicitly-set' : 'explicitly-cleared';
 			};
-			const savedFileProperties = this.getFilePropertyChanges(true);
-   const savedInlineProperties = this.getInlinePropertyChanges();
+			const { files: savedFileProperties, inline: savedInlineProperties } = this.getPropertyChanges(true);
    if (savedInlineProperties.some(change => !change.mappedKey && !this.canEditFileProperty(this.fileProperties.get(change.sourceName)!))) return { ok: false, reason: 'write-rejected' };
    if (savedFileProperties.length && (savedFileProperties.some(change => !change.mappedKey && !this.canEditFileProperty(this.fileProperties.get(change.propertyName)!)))) return { ok: false, reason: 'write-rejected' };
 			const submitted = this.taskSourceState();

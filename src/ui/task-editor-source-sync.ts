@@ -103,11 +103,12 @@ function coupledEdits(keys: readonly string[], intent: TaskEditorSourceIntent) {
 		if (keys.includes('repeatOccurrenceDate') || keys.includes('datetimeRepeatEnd')) schedule.push(...repeat, 'dateDue');
 		if (keys.includes('_checkbox')) workflow.push(...repeat);
 	}
+	const families = [schedule, workflow, repeat, ...(intent.awaiting ?? []).map(item => item.keys)];
 	for (const key of keys) {
 		if (!pending.delete(key)) continue;
 		const group = [key];
 		for (const member of group) {
-			for (const family of [schedule, workflow, repeat, ...(intent.awaiting ?? []).map(item => item.keys)]) {
+			for (const family of families) {
 				if (family.includes(member)) for (const other of family) if (pending.delete(other)) group.push(other);
 			}
 		}
@@ -231,7 +232,7 @@ export function planTaskEditorSave(
 		return false;
 	});
 
-	for (const keys of coupledEdits([...changed], intent)) {
+	for (const keys of conflicts.size ? coupledEdits([...changed], intent) : []) {
 		if (!keys.some(key => conflicts.has(key))) continue;
 		pending.push({ keys, ...(reviewScheduled && keys.includes('dateScheduled') ? { reviewScheduled: true } : {}) });
 		for (const key of keys) changed.delete(key);

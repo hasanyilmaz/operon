@@ -25840,13 +25840,13 @@ export default class OperonPlugin extends Plugin {
      const definitions = this.storage.getCommittedInlinePropertyDefinitions();
      const mappings = this.settings.keyMappings;
      const types = nativeEditorPropertyTypes(rawTypes, mappings, definitions);
-     const samples = inferVaultPropertyEditorTypes(this.app);
+     let samples: ReturnType<typeof inferVaultPropertyEditorTypes> | undefined;
      for (const change of inlineProperties ?? []) {
       if (change.mappedKey) {
        if (change.mutation.kind !== 'remove' || editorMappedProperties({ [change.sourceName]: null }, mappings, rawTypes, definitions)[change.mappedKey]?.name !== change.sourceName) return false;
        continue;
       }
-      const field = resolveEditorNativeProperty(change.sourceName, change.expected.rawValue?.trim(), rawTypes, mappings, types, definitions, samples, true);
+      const field = resolveEditorNativeProperty(change.sourceName, change.expected.rawValue?.trim(), rawTypes, mappings, types, definitions, samples ??= inferVaultPropertyEditorTypes(this.app), true);
       if (field.reason || field.type !== change.type) return false;
       if (change.mutation.kind === 'set') encodeVaultPropertyValue(change.mutation.value, field.type);
      }
@@ -25855,7 +25855,7 @@ export default class OperonPlugin extends Plugin {
        if (!isEmptyFilePropertyValue(change.value) || editorMappedProperties({ [change.propertyName]: null }, mappings, rawTypes, definitions)[change.mappedKey]?.name !== change.propertyName) return false;
        continue;
       }
-      const field = resolveEditorNativeProperty(change.propertyName, change.expected.value, rawTypes, mappings, types, definitions, samples);
+      const field = resolveEditorNativeProperty(change.propertyName, change.expected.value, rawTypes, mappings, types, definitions, samples ??= inferVaultPropertyEditorTypes(this.app));
       if (field.reason || change.nativeType && field.type !== change.nativeType) return false;
       if (!change.remove && !isEmptyFilePropertyValue(change.value)) encodeVaultPropertyValue(change.value as VaultPropertyValue, field.type);
      }

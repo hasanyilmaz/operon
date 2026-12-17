@@ -38,6 +38,13 @@ type NativeSaveView = MarkdownView & { lastSavedData?: string | null; saving?: b
 
 export class PropertyEditorSourceConflict extends Error {}
 
+const markdownChanged = 'Markdown source changed during save';
+const taskChanged = 'Task source changed during save';
+
+function failSourceCheck(message?: string): never {
+ throw new PropertyEditorSourceConflict(message);
+}
+
 const normalizedLines = (text: string): string => text.replace(/\r\n/gu, '\n');
 
 async function waitForNativeSave(getViews: () => readonly MarkdownView[], stillOwnsFile: () => boolean, task: boolean): Promise<void> {
@@ -45,7 +52,7 @@ async function waitForNativeSave(getViews: () => readonly MarkdownView[], stillO
  for (let savingView = getViews().find((view: NativeSaveView) => view.saving); savingView;
   savingView = getViews().find((view: NativeSaveView) => view.saving)) {
   if (task && Date.now() >= deadline) throw new MarkdownSourceBusy();
-  if (!stillOwnsFile() || Date.now() >= deadline) throw new PropertyEditorSourceConflict('Native save is still pending');
+  if (!stillOwnsFile() || Date.now() >= deadline) failSourceCheck('Native save is still pending');
   await new Promise(resolve => getOwnerWindow(savingView.containerEl).setTimeout(resolve, 25));
  }
 }
@@ -66,22 +73,22 @@ async function captureMarkdownSnapshot(app: App, file: TFile, getViews: () => re
   return current.length === views.length && views.every(({ view, text, host }) =>
    current.includes(view) && view.file === file && !view.saving && (!task || nativeBaseline(view) === host) && view.editor.getValue() === text);
  };
- if (task && !stillOwnsFile()) throw new PropertyEditorSourceConflict('Task source moved');
+ if (task && !stillOwnsFile()) failSourceCheck('Task source moved');
  const stored = await app.vault.read(file);
- if (!stillOwnsFile() || !stillOwnsViews()) throw new PropertyEditorSourceConflict('Markdown source changed during capture');
+ if (!stillOwnsFile() || !stillOwnsViews()) failSourceCheck('Markdown source changed during capture');
  const disk = normalizedLines(stored);
  const dirty = new Set<string>();
  for (const { text, baseline } of views) {
   const buffer = normalizedLines(text);
   const saved = typeof baseline === 'string' ? normalizedLines(baseline) : null;
   if (buffer === disk || buffer === saved) continue;
-  if (saved !== disk) throw new PropertyEditorSourceConflict('A native draft is based on an older file');
+  if (saved !== disk) failSourceCheck('A native draft is based on an older file');
   dirty.add(buffer);
  }
- if (dirty.size > 1) throw new PropertyEditorSourceConflict('Native drafts disagree');
+ if (dirty.size > 1) failSourceCheck('Native drafts disagree');
  const [draft] = dirty;
  const crlf = stored.includes('\r\n');
- if (draft !== undefined && crlf && stored.replace(/\r\n/gu, '').includes('\n')) throw new PropertyEditorSourceConflict('Native draft uses mixed line endings');
+ if (draft !== undefined && crlf && stored.replace(/\r\n/gu, '').includes('\n')) failSourceCheck('Native draft uses mixed line endings');
  const expected = draft === undefined ? stored : crlf ? draft.replace(/\n/gu, '\r\n') : draft;
  const current = (): boolean => stillOwnsFile() && stillOwnsViews();
  return { file, stored, expected, views, current, stillOwnsFile, getViews };
@@ -99,23 +106,23 @@ export async function capturePropertyEditorMarkdown(
   file, stored,
   get nativeConflict() { return nativeConflict; },
   async read() {
-   if (!current()) throw new PropertyEditorSourceConflict('Markdown source changed during save');
+   if (!current()) failSourceCheck(markdownChanged);
    return expected;
   },
   async write(before, next, canCommit) {
    // TaskWriter may recover a disk commit after an exception. Native sync must
    // also finish before this editor can acknowledge the draft.
    nativeConflict = true;
-   if (before !== expected || !current()) throw new PropertyEditorSourceConflict('Markdown source changed during save');
+   if (before !== expected || !current()) failSourceCheck(markdownChanged);
    let settleWrite: ((committed: boolean) => void) | undefined;
    try {
     // Persist first. A rejected write cannot leave uncommitted properties in native buffers.
     if (next !== stored) await app.vault.process(file, onDisk => {
-     if (onDisk !== stored || !current() || canCommit?.() === false) throw new PropertyEditorSourceConflict('Markdown source changed during save');
+     if (onDisk !== stored || !current() || canCommit?.() === false) failSourceCheck(markdownChanged);
      settleWrite = onValidatedWrite?.(onDisk, next);
      return next;
     });
-    else if (!current() || canCommit?.() === false) throw new PropertyEditorSourceConflict('Markdown source changed during save');
+    else if (!current() || canCommit?.() === false) failSourceCheck(markdownChanged);
    } catch (error) {
     const actual = await app.vault.read(file).catch(() => null);
     // Unknown acknowledgement retains the exact pending receipt until reconciliation.
@@ -124,7 +131,7 @@ export async function capturePropertyEditorMarkdown(
    }
    settleWrite?.(true);
    const verified = await app.vault.read(file);
-   if (!stillOwnsFile() || verified !== next || canSynchronize?.() === false) throw new PropertyEditorSourceConflict('The saved source could not be verified');
+   if (!stillOwnsFile() || verified !== next || canSynchronize?.() === false) failSourceCheck('The saved source could not be verified');
    let synchronizationConflict = false;
    const remaining = getViews();
    for (const { view, text } of views) {
@@ -234,11 +241,11 @@ export function createTaskEditorMarkdownSource(
 
  const capture = async (): Promise<MarkdownSnapshot> => {
   if (snapshot) return snapshot;
-  if (path !== file.path || !valid()) throw new PropertyEditorSourceConflict('Task source changed during save');
-  if (unconfirmed.has(file)) throw new PropertyEditorSourceConflict('Verify the previous write first');
+  if (path !== file.path || !valid()) failSourceCheck(taskChanged);
+  if (unconfirmed.has(file)) failSourceCheck('Verify the previous write first');
   const captured = await captureMarkdownSnapshot(app, file, getViews, true);
   if (verifiedText !== undefined && (captured.stored !== verifiedText || captured.expected !== verifiedText))
-   throw new PropertyEditorSourceConflict('Task source changed between writes');
+   failSourceCheck('Task source changed between writes');
   snapshot = captured;
   return captured;
  };
@@ -251,11 +258,11 @@ export function createTaskEditorMarkdownSource(
    outcome = 'outcome-unknown';
    const actual = await app.vault.read(file);
    const stillOwnsFile = () => path === pending.path && file.path === path && app.vault.getAbstractFileByPath(path) === file;
-   if (!stillOwnsFile() || !valid()) throw new PropertyEditorSourceConflict();
+   if (!stillOwnsFile() || !valid()) failSourceCheck();
    unconfirmed.delete(file);
    outcome = undefined;
    if (actual === pending.stored) return undefined;
-   if (actual !== pending.next) throw new PropertyEditorSourceConflict('Unconfirmed source changed');
+   if (actual !== pending.next) failSourceCheck('Unconfirmed source changed');
    const same = pending.submission !== undefined && pending.submission === submission?.();
    // Only the original views may be reconciled, preserving typing after submission.
    const views = getViews().flatMap(view => {
@@ -273,7 +280,7 @@ export function createTaskEditorMarkdownSource(
   get outcome() { return outcome; },
   async read() {
    const current = await capture();
-   if (!current.current() || !valid()) throw new PropertyEditorSourceConflict('Task source changed during save');
+   if (!current.current() || !valid()) failSourceCheck(taskChanged);
    return current.expected;
   },
   async write(before, next, canCommit) {
@@ -282,13 +289,13 @@ export function createTaskEditorMarkdownSource(
    const check = () => {
     if (before !== expected || !current() || !valid() || canCommit?.() === false) {
      outcome = 'source-changed';
-     throw new PropertyEditorSourceConflict('Task source changed during save');
+     failSourceCheck(taskChanged);
     }
    };
    let attempted = false;
    try {
     if (next !== stored) await app.vault.process(file, onDisk => {
-     if (onDisk !== stored) throw new PropertyEditorSourceConflict('Task source changed during save');
+     if (onDisk !== stored) failSourceCheck(taskChanged);
      check();
      attempted = true;
      return next;

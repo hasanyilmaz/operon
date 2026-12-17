@@ -1,4 +1,7 @@
-import { readRawYamlPropertyExpectation } from '../src/core/raw-yaml-property';
+import { inferVaultPropertyEditorTypes } from '../src/core/property-editor-fields';
+import { nativeEditorPropertyTypes, resolveEditorNativeProperty } from '../src/core/task-editor-native-properties';
+import { encodeVaultPropertyValue } from '../src/core/vault-property-codec';
+import { isEmptyFilePropertyValue, readRawYamlPropertyExpectation } from '../src/core/raw-yaml-property';
 import { inspectEditorDate, remainingScheduledEdit, dateNeedsConsent, type ScheduledEdit } from '../src/core/editor-scheduled';
 import { acknowledgeEditorProperties, mergeEditorMappings, TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
 import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
@@ -1029,7 +1032,7 @@ function savedTitleEditor(preset: 'same' | 'kebab' | 'snake' = 'same') {
   existingTask: { filePath: 'slug.md', fields: [] }, submittedFileProperties: new Set(), editVersion: 1, fileTaskTitleRevision: 0,
   syncDerivedRepeatFieldsFromDraft() {}, maybeApplyScheduledAutomationToEditorState() {},
   syncCheckboxWithWorkflowStatus: () => ({ ok: true }), hasSemanticDraftChanges: () => true,
-  syncTrackingFieldsFromIndex() {}, getFilePropertyChanges: () => [], getInlinePropertyChanges: () => [],
+  syncTrackingFieldsFromIndex() {}, getPropertyChanges: () => ({ files: [], inline: [] }),
   applyCanonicalSaveCommit: (canonical: { fieldValues: Record<string, string> }) => { editor.persistedFieldValues = { ...canonical.fieldValues }; },
   onSave: async (request: { fileTaskDisplayTitleChange?: string }) => {
    events.push('saved');
@@ -1636,4 +1639,29 @@ test('An unsupported Additional property cannot invalidate a verified partial sa
  assert.ok(!result.filePropertySnapshots?.length);
  assert.match(f.disk(), /Author: \{name: D\}/);
  assert.equal(f.counts().writes, 1);
+});
+
+test('Task Editor samples the vault only for native property changes, once per save', async () => {
+ const Host = methods('main.ts', ['createTaskEditorContentFor'], {
+  TFile, TaskEditorContent: class { constructor(...args: unknown[]) { Object.assign(this, { save: args[4] }); } },
+  loadTableFilePropertyTypesFromConfig: async () => ({ Author: 'text', Pages: 'number' }),
+  nativeEditorPropertyTypes, editorMappedProperties, inferVaultPropertyEditorTypes, isEmptyFilePropertyValue,
+  resolveEditorNativeProperty, encodeVaultPropertyValue,
+ });
+ let scans = 0, accepted = 0;
+ const host = Object.assign(new Host(), {
+  app: { vault: { getMarkdownFiles: () => { scans++; return []; } } },
+  settings: DEFAULT_SETTINGS, storage: { getCommittedInlinePropertyDefinitions: () => undefined },
+  getTaskEditorSubtaskOptions: () => ({}), resolveTaskEditorFileBodyOption: async () => ({}),
+ });
+ const editor = await host.createTaskEditorContentFor(null, () => { accepted++; return false; });
+ const mapped = { propertyName: 'priority', mappedKey: 'priority', value: null, remove: true };
+ const author = { propertyName: 'Author', expected: { present: true, value: 'A' }, value: 'B', nativeType: 'text' };
+ const pages = { propertyName: 'Pages', expected: { present: true, value: 1 }, value: 2, nativeType: 'number' };
+ await editor.save({ fileProperties: [mapped] });
+ assert.deepEqual([scans, accepted], [0, 1]);
+ await editor.save({ fileProperties: [mapped, author, pages] });
+ assert.deepEqual([scans, accepted], [1, 2]);
+ await editor.save({ fileProperties: [{ ...author, nativeType: 'number' }] });
+ assert.deepEqual([scans, accepted], [2, 2]);
 });

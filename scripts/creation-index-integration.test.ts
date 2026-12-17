@@ -141,7 +141,7 @@ async function fixture() {
   const e:any={mappedPropertyBaselines:{},removedMappedProperties:new Map(),removedInlineProperties:new Map(),app,indexer,settings,filePropertyRoot:{children:[{}],setAttribute(){},removeAttribute(){},querySelector(){return null;},closest(){return null;}},filePropertyGeneration:0,fileProperties:new Map(),submittedFileProperties:new Map(),filePropertyRows:new Map(),
    getCurrentIndexedTask:()=>indexer.getTask(id),renderDesktopFileProperties(){},refreshFilePropertyValue(){},markEdited(){},isNativeCustomProperty:()=>false};
   const deps={...rawProperties,getNativePropertyIndex,inferVaultPropertyEditorTypes,encodeVaultPropertyValue,t};
-  for(const [name,args] of [['refreshDesktopFileProperties',''],['loadDesktopFileProperties',''],['refreshDesktopPropertyGroupState','container'],['canEditFileProperty','entry'],['setFilePropertyValue','name,value'],['getFilePropertyChanges',''],['getInlinePropertyChanges','']])e[name]=method(name,args,deps,name === 'canEditFileProperty' ? 'src/ui/editor-property-fields.ts' : 'src/ui/task-editor-content.ts',name === 'canEditFileProperty' ? 'EditorPropertyFields' : 'TaskEditorContent');
+  for(const [name,args] of [['refreshDesktopFileProperties',''],['loadDesktopFileProperties',''],['refreshDesktopPropertyGroupState','container'],['canEditFileProperty','entry'],['setFilePropertyValue','name,value'],['getPropertyChanges','']])e[name]=method(name,args,deps,name === 'canEditFileProperty' ? 'src/ui/editor-property-fields.ts' : 'src/ui/task-editor-content.ts',name === 'canEditFileProperty' ? 'EditorPropertyFields' : 'TaskEditorContent');
   e.nativePropertyField=(name:string,type:string)=>({propertyName:name,type});
   await e.refreshDesktopFileProperties();assert.equal(e.filePropertyUnavailable,false);return e;
  }
@@ -167,7 +167,7 @@ for(const mode of ['file','inline'] as const)test(`production Creator adapter ->
    const editor=await f.editor(task.operonId);assert.deepEqual(editor.fileProperties.get('Values')?.value,expected);assert.equal(f.reads.length,warm);
    if(i===0){
     editor.setFilePropertyValue('Values',[1,'1','Edited']);
-    assert.equal(await f.writer.writeTaskFields(task.operonId,{}, {mode:'merge',reindex:'none',touchAncestors:false,...(mode==='inline'?{inlinePropertyDraft:editor.getInlinePropertyChanges()}:{filePropertyDraft:{changes:editor.getFilePropertyChanges()}})}),true);
+    assert.equal(await f.writer.writeTaskFields(task.operonId,{}, {mode:'merge',reindex:'none',touchAncestors:false,...(mode==='inline'?{inlinePropertyDraft:editor.getPropertyChanges().inline}:{filePropertyDraft:{changes:editor.getPropertyChanges().files}})}),true);
     await f.scan(task.primary.filePath);cell=f.snapshot().getCell(f.indexer.getTask(task.operonId)!,encodeTableFilePropertyColumnKey('Values')!);assert.deepEqual(cell.rawValue,[1,'1','Edited']);
     assert.equal(await writeTableNativeProperty(f.app,f.writer,task,{propertyName:'Values',nativeType:'list',sourceFormat:task.primary.format,expected:{present:true,value:cell.rawValue},inlineExpected:cell.inlineExpected,mutation:{kind:'set',value:[0,'0','Ali']}},f.settings,'2026-10-12T12:00:00'),'updated');
     const before=f.reads.length;await f.scan(task.primary.filePath);assert.equal(f.reads.length,before+1);
