@@ -1,4 +1,4 @@
-import { inspectScheduledSource, matchesScheduledEdit, matchesScheduledResult, scheduledNeedsConsent, type ScheduledEdit } from '../core/editor-scheduled';
+import { inspectEditorDate, matchesScheduledEdit, matchesScheduledResult, dateNeedsConsent, type ScheduledEdit } from '../core/editor-scheduled';
 import type { TFile } from 'obsidian';
 import type { KeyMapping } from '../types/settings';
 import type { InlinePropertyDefinitions } from '../core/inline-property-definitions';
@@ -131,18 +131,18 @@ export function planTaskEditorSave(
 	const baseline = intent.baseline;
 	let reviewScheduled = false;
 	for (const key of changed) {
-		if (key === 'dateScheduled') {
-			const source = inspectScheduledSource(current.format, current.sourceText, current.parsed.fields, mappings);
-			const edit = intent.scheduledEdit;
-			if (edit && typeof source !== 'string' && (recovered || !scheduledNeedsConsent(edit.source)
+		if (key === 'dateScheduled' || key === 'dateDue') {
+			const source = inspectEditorDate(current.format, current.sourceText, current.parsed.fields, mappings, key);
+			const edit = key === 'dateScheduled' ? intent.scheduledEdit : undefined;
+			if (edit && typeof source !== 'string' && (recovered || !dateNeedsConsent(edit.source)
 				&& edit.value === editorFieldValue(draft, key)) && matchesScheduledResult(source, edit)) {
 				changed.delete(key);
 				continue;
 			}
-			if (edit || typeof source === 'string' || scheduledNeedsConsent(source)) {
+			if (edit || typeof source === 'string' || dateNeedsConsent(source)) {
 				// A projected equal date cannot acknowledge a decision about two raw names.
 				if (!edit || awaiting.has(key) || !matchesScheduledEdit(source, edit, editorFieldValue(draft, key))) {
-					reviewScheduled = true;
+					if (key === 'dateScheduled') reviewScheduled = true;
 					conflicts.add(key);
 				} else if (typeof source !== 'string' && !edit.keep && source.entries.length && source.entries[0].value === edit.value) {
 					changed.delete(key);

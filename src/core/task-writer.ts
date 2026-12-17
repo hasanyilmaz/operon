@@ -1,4 +1,4 @@
-import { inspectScheduledSource, matchesScheduledEdit, type ScheduledEdit } from './editor-scheduled';
+import { inspectEditorDate, matchesScheduledEdit, type ScheduledEdit } from './editor-scheduled';
 import { planFileTaskPropertyWrite, type PropertyEditorChange } from './property-editor-document';
 import { encodeVaultPropertyValue } from './vault-property-codec';
 import { MarkdownSourceBusy, type TaskMarkdownSource } from './task-markdown-source';
@@ -1631,7 +1631,7 @@ export class TaskWriter {
         const nextFields = { ...fieldValues };
         if (draft.scheduledEdit) {
             const edit = draft.scheduledEdit;
-            const source = inspectScheduledSource('yaml', content, [], this.keyMappings);
+            const source = inspectEditorDate('yaml', content, [], this.keyMappings);
             if (!draft.editorSource || !draft.patchManagedFields || typeof source === 'string'
                 || !matchesScheduledEdit(source, edit, nextFields.dateScheduled)
                 || draft.changes.some(change => change.mappedKey === 'dateScheduled'

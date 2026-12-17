@@ -18,8 +18,7 @@ export interface ScheduledEdit {
 	keep?: string;
 }
 
-export function inspectScheduledSource(format: ScheduledSource['format'], text: string, fields: readonly OperonField[], mappings: KeyMapping[]): ScheduledSource | 'mapping' | 'unsafe' {
-	const key = 'dateScheduled';
+export function inspectEditorDate(format: ScheduledSource['format'], text: string, fields: readonly OperonField[], mappings: KeyMapping[], key: 'dateScheduled' | 'dateDue' = 'dateScheduled'): ScheduledSource | 'mapping' | 'unsafe' {
 	const aliases = getManagedYamlAliases(key, mappings);
 	const mapped = aliases[0];
 	const other = mappings.filter(item => item.canonicalKey !== key);
@@ -48,7 +47,7 @@ export function inspectScheduledSource(format: ScheduledSource['format'], text: 
 	return { format, mapped, entries };
 }
 
-export function scheduledNeedsConsent(source: ScheduledSource): boolean {
+export function dateNeedsConsent(source: ScheduledSource): boolean {
 	const value = source.entries[0]?.value;
 	return source.entries.length > 1 || !!value && !parseIsoDate(value);
 }
@@ -70,12 +69,12 @@ export function matchesScheduledResult(source: ScheduledSource, edit: ScheduledE
 // to remove a name or replace text must never transfer to a different source.
 export function remainingScheduledEdit(current?: ScheduledEdit, submitted?: ScheduledEdit): ScheduledEdit | undefined {
 	if (current === submitted) return undefined;
-	if (current && submitted && !scheduledNeedsConsent(current.source)
+	if (current && submitted && !dateNeedsConsent(current.source)
 		&& JSON.stringify(current.source) === JSON.stringify(submitted.source)) return undefined;
 	return current;
 }
 
-export function matchesScheduledEdit(actual: ReturnType<typeof inspectScheduledSource>, edit: ScheduledEdit, value: string): boolean {
+export function matchesScheduledEdit(actual: ReturnType<typeof inspectEditorDate>, edit: ScheduledEdit, value: string): boolean {
 	if (typeof actual === 'string' || JSON.stringify(actual) !== JSON.stringify(edit.source) || edit.value !== value) return false;
 	if (actual.entries.length === 2) {
 		const selected = actual.entries.find(entry => entry.name === edit.keep);

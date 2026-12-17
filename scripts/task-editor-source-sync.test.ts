@@ -1,4 +1,4 @@
-import { inspectScheduledSource, remainingScheduledEdit, scheduledNeedsConsent, type ScheduledEdit } from '../src/core/editor-scheduled';
+import { inspectEditorDate, remainingScheduledEdit, dateNeedsConsent, type ScheduledEdit } from '../src/core/editor-scheduled';
 import { TaskEditorDrafts, type EditorDraft } from '../src/ui/task-editor-recovery';
 import { isPluginUiMutationCommitted } from '../src/systems/plugin-ui-mutation-feedback';
 import { findInlinePropertyTask, mergeInlineEditorSource } from '../src/core/inline-property-source';
@@ -1261,17 +1261,17 @@ test('two sessions of the same task never steal each other’s draft or accept a
  assert.equal(sessions.take(file,'first'),undefined);
 });
 
-test('a late change from scalar to list invalidates the displayed date choice', async () => {
- const content = yamlTask('scheduled: 2026-12-05'), f = fileEditorFixture(content);
+for (const [key, name] of [['dateScheduled', 'scheduled'], ['dateDue', 'dateDue']]) test(`a late change from scalar to list invalidates the displayed ${key} choice`, async () => {
+ const content = yamlTask(name + ': 2026-12-05'), f = fileEditorFixture(content);
  const latest = content.replace('2026-12-05','[2026-12-05]');
  f.native.edit(latest);
- const result = await f.save('{{dateScheduled:: 2026-12-08}} {{priority:: B}}',['dateScheduled','priority']);
- assert.deepEqual(result.pending[0].keys,['dateScheduled']);
+ const result = await f.save(`{{${key}:: 2026-12-08}} {{priority:: B}}`,[key,'priority']);
+ assert.deepEqual(result.pending[0].keys,[key]);
  assert.equal(f.disk(),modified(latest).replace('priority: A','priority: B'));
 });
 
 function scheduledChoice(f: ReturnType<typeof fileEditorFixture>, keep?: string, value?: string): ScheduledEdit {
- const source = inspectScheduledSource('yaml', f.disk(), [], f.main.settings.keyMappings);
+ const source = inspectEditorDate('yaml', f.disk(), [], f.main.settings.keyMappings);
  if (typeof source === 'string') throw new Error(source);
  return { source, keep, value: value ?? source.entries.find(entry => entry.name === keep)?.value ?? '' };
 }
@@ -1296,7 +1296,7 @@ for (const raw of ['2026-12-05T13:00', 'later', '2026-02-29', '" 2026-12-05 "'])
   for (const value of ['2026-12-07', '']) {
    const content = yamlTask('scheduled: ' + raw), f = fileEditorFixture(content);
    const edit = scheduledChoice(f, undefined, value);
-   assert.equal(scheduledNeedsConsent(edit.source), true);
+   assert.equal(dateNeedsConsent(edit.source), true);
    const held = await f.save(scheduledLine(value), ['dateScheduled']);
    assert.equal(held.pending[0].reviewScheduled, true);
    assert.equal(f.disk(), content);
@@ -1323,8 +1323,8 @@ test('A mapping change invalidates a date choice even with the same visible valu
 });
 test('Scheduled rejects colliding mappings and ignores unrelated YAML on inline tasks', () => {
  const f = fileEditorFixture(yamlTask(dates[0]), {dateDue:'scheduled'});
- assert.equal(inspectScheduledSource('yaml', f.disk(), [], f.main.settings.keyMappings), 'mapping');
- const inlineSource = inspectScheduledSource('inline', yamlTask('scheduled: [A, B]'), [], DEFAULT_SETTINGS.keyMappings);
+ assert.equal(inspectEditorDate('yaml', f.disk(), [], f.main.settings.keyMappings), 'mapping');
+ const inlineSource = inspectEditorDate('inline', yamlTask('scheduled: [A, B]'), [], DEFAULT_SETTINGS.keyMappings);
  assert.equal(typeof inlineSource, 'object');
 });
 test('A second day follows its own previous save but a later alias selection stays pending', () => {

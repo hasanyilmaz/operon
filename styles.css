@@ -8997,6 +8997,10 @@ body.operon-subtasks-filter-modal-open .hover-popover {
 	margin-top: var(--size-4-2);
 }
 
+.operon-task-editor :is([data-property-key="dateDue"], [data-property-key="dateScheduled"]) .operon-editor-picker-button > * {
+	pointer-events: none;
+}
+
 .operon-task-editor-main-panel {
 	flex: 1 1 auto;
 	min-width: 0;

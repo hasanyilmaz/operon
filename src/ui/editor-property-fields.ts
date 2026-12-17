@@ -184,7 +184,6 @@ export abstract class EditorPropertyFields {
 	protected abstract fieldValues: Record<string, string>;
 	protected abstract fileBodyContext: TaskEditorFileBodyContext | null;
 	protected abstract getCompactTextSourcePath(): string;
-	protected abstract getManualDatePickerOptions(key: string): DayPickerWeekOptions | undefined;
 	protected abstract getWorkflowActionFocusTarget(key: string): HTMLButtonElement | null | undefined;
 	protected abstract getWorkflowSubtaskIds(parentId?: string | null): string[];
 	protected descriptionCompactHostEl: HTMLElement | null = null;
@@ -731,17 +730,17 @@ export abstract class EditorPropertyFields {
 			|| key === 'related';
 	}
 
- protected openScheduledEditor?(button: HTMLButtonElement, clear: boolean): Promise<void>;
+	protected openTaskDate?(key: 'dateScheduled' | 'dateDue', button: HTMLButtonElement, clear: boolean): Promise<void>;
 
- protected handleScheduledAction(key: string, button: HTMLButtonElement, clear = false): boolean {
-  if (key !== 'dateScheduled' || !this.readSource || !this.openScheduledEditor) return false;
-  void this.openScheduledEditor(button, clear);
-  return true;
- }
+	protected handleTaskDate(key: string, button: HTMLButtonElement, clear = false): boolean {
+		if ((key !== 'dateScheduled' && key !== 'dateDue') || !this.readSource || !this.openTaskDate) return false;
+		void this.openTaskDate(key, button, clear);
+		return true;
+	}
 
  protected workflowFieldReadOnlyReason(key: string): NativePropertyReadOnlyReason | undefined {
-  // Existing tasks validate the actual scalar on activation, independently of native property types.
-  if (key === 'dateScheduled' && this.readSource && this.openScheduledEditor) return;
+  // Existing task dates check the live source on activation, even if the cache still reports a conflict.
+  if (this.readSource && (key === 'dateScheduled' || key === 'dateDue')) return;
   const name = getVisiblePropertyName(key, this.settings.keyMappings);
   const file = this.fileBodyContext?.format === 'yaml' ? this.app.vault.getAbstractFileByPath(this.fileBodyContext.filePath) : null;
   const frontmatter = file ? this.app.metadataCache.getFileCache(file as import('obsidian').TFile)?.frontmatter ?? {} : {};
@@ -1287,8 +1286,12 @@ export abstract class EditorPropertyFields {
 			cls: 'operon-editor-picker-button',
 			attr: { type: 'button' },
 		});
+		let previous: string | undefined;
 		const refresh = () => {
 			const value = (this.fieldValues[key] ?? '').trim();
+			const display = JSON.stringify([value, this.settings.dateDisplayFormat, getAppLocale(this.app), this.usesMobileLayout]);
+			if (previous === display) return;
+			previous = display;
 			button.classList.toggle('is-empty', !value);
 			this.setPickerButtonContent(button, {
 				canonicalKey: key,
@@ -1301,30 +1304,33 @@ export abstract class EditorPropertyFields {
 		this.registerSchedulingDraftRefresher(refresh);
 		refresh();
 
-		button.addEventListener('click', () => {
-			if (this.handleScheduledAction(key, button)) return;
-			button.classList.add('is-picker-open');
-			showDatePicker(button, {
-				app: this.app,
-				fieldKey: key,
-				value: this.fieldValues[key],
-				dateDisplayFormat: this.settings.dateDisplayFormat,
-				manualDatePicker: this.getManualDatePickerOptions(key),
-				canRemove: !!this.fieldValues[key],
-				onSelect: value => {
-					if (!this.applyDateDraftChange(key, value)) return;
-					this.markEdited();
-				},
-				onRemove: () => {
-					this.focusClearedProperty(container);
-					if (!this.applyDateDraftChange(key, '')) return;
-					this.markEdited();
-				},
-				onClose: () => {
-					button.classList.remove('is-picker-open');
-				},
-			});
+		button.addEventListener('click', () => this.openDateControl(button, key));
+	}
+
+	protected openDateControl(button: HTMLButtonElement, key: string): void {
+		if (!this.handleTaskDate(key, button)) this.showDateControl(button, key, this.fieldValues[key]);
+	}
+
+	protected showDateControl(button: HTMLButtonElement, key: string, value: string, select?: (day: string) => void): void {
+		const apply = select ?? ((day: string) => {
+			if (!day) this.focusClearedProperty(button);
+			if (this.applyDateDraftChange(key, day)) this.markEdited();
 		});
+		button.addClass('is-picker-open');
+		const close = showDatePicker(button, {
+			app: this.app, fieldKey: key, value, canRemove: !!value,
+			dateDisplayFormat: this.settings.dateDisplayFormat, manualDatePicker: this.getRepeatDayPickerPopoverOptions(),
+			onSelect: apply, onRemove: () => apply(''),
+			onClose: () => {
+				button.removeClass('is-picker-open');
+				if (this.workflowActionPickerClose === close) {
+					this.workflowActionPickerClose = null;
+					if (button.ownerDocument.activeElement === button.ownerDocument.body) button.focus({ preventScroll: true });
+					void this.refreshTaskSource();
+				}
+			},
+		});
+		if (this.readSource && (key === 'dateDue' || key === 'dateScheduled')) this.workflowActionPickerClose = close;
 	}
 
 	protected renderDatetimeControl(container: HTMLElement, key: 'datetimeStart' | 'datetimeEnd', label: string): void {
@@ -1987,7 +1993,13 @@ export abstract class EditorPropertyFields {
 	protected abstract taskOperonId: string | null;
 	protected abstract getRepeatSkipDates: ((repeatSeriesId: string) => string[]) | null;
 	protected abstract onUpdateRepeatSkips: ((request: TaskEditorRepeatSkipUpdateRequest) => Promise<TaskEditorRepeatSkipUpdateResult> | TaskEditorRepeatSkipUpdateResult) | null;
-	protected abstract getRepeatDayPickerPopoverOptions(): DayPickerWeekOptions;
+	protected getRepeatDayPickerPopoverOptions(): DayPickerWeekOptions {
+		return {
+			weekStart: this.settings.calendarWeekStart,
+			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
+			weeklyNoteFormat: this.settings.weeklyNoteFormat,
+		};
+	}
 	protected applyDraftFieldRules(
 		patch: Record<string, string>,
 		changedKeys: string[],
@@ -2383,7 +2395,7 @@ export abstract class EditorPropertyFields {
 	protected abstract openDependencyWorkflowAction(anchor: HTMLElement, fieldKey: 'blocking' | 'blockedBy', onClose: () => void): (() => void) | null;
 	protected abstract desktopPropertyRows: Map<string, { row: HTMLElement; value: HTMLElement; core: boolean; signature: string }>;
 	protected openWorkflowPickerFromAction(key: string, button: HTMLButtonElement): void {
-		if (this.handleScheduledAction(key, button)) return;
+		if (this.handleTaskDate(key, button)) return;
 		const reason = this.workflowFieldReadOnlyReason(key);
 		if (reason) { new Notice(propertyReadOnlyWarningText(this.getWorkflowPickerLabel(key), reason)); return; }
 		this.propertyInteractionEpoch += 1;
@@ -2432,7 +2444,7 @@ export abstract class EditorPropertyFields {
 				settings: this.settings,
 				allTasks: this.indexer.getAllTasks(),
 				canonicalKey: key,
-				manualDatePicker: this.hasDesktopPropertyRules() ? this.getManualDatePickerOptions(key) : undefined,
+				manualDatePicker: this.hasDesktopPropertyRules() ? this.getRepeatDayPickerPopoverOptions() : undefined,
 				anchor: button,
 				currentFieldValues: { ...this.fieldValues },
 				getCurrentFieldValues: () => this.fieldValues,
@@ -2652,7 +2664,7 @@ export abstract class EditorPropertyFields {
 		clear.addEventListener('click', event => {
 			event.preventDefault(); event.stopPropagation();
 			if (!this.hasWorkflowPickerValue(key)) return;
-			if (this.handleScheduledAction(key, clear, true)) return;
+			if (this.handleTaskDate(key, clear, true)) return;
 			const patch: Record<string, string> = { [key]: '' };
 			if (key === 'repeat') {
 				Object.assign(patch, { datetimeRepeatEnd: '', repeatSeriesId: '', repeatOccurrenceDate: '' });

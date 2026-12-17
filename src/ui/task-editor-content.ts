@@ -1,4 +1,3 @@
-import type { DayPickerWeekOptions } from './field-pickers/day-picker';
 import { inferVaultPropertyEditorTypes, editorPropertyCandidateNames } from '../core/property-editor-fields';
 import { editorMappedProperties, type EditorMappedProperty } from '../core/file-task-property-draft';
 import { isWideEditorSourceViewport } from './editor-source-layout';
@@ -20,7 +19,7 @@ import { areStringArraysEqual, formatTaskEditorDatetime, normalizeListValues } f
 import { renderFileTaskRenameControls } from './file-task-rename-callout';
 import type { LightboxOpeningTrace } from './lightbox-opening-perf';
 import { createCompactEditorWorkflow, createEditorPropertyGroup, createEditorSectionHosts, createEditorTextSection, createEditorTitle, editorSectionLabel } from './editor-sections-layout';
-import { inspectScheduledSource, remainingScheduledEdit, scheduledNeedsConsent, type ScheduledEdit } from '../core/editor-scheduled';
+import { inspectEditorDate, remainingScheduledEdit, dateNeedsConsent, type ScheduledEdit } from '../core/editor-scheduled';
 import type { EditorDraft, TaskEditorDrafts } from './task-editor-recovery';
 import { editorFieldValue, mergeTaskEditorSource, TASK_EDITOR_AUTOSAVE_DELAY_MS, taskEditorChangedKeys, type EditorConflict, type TaskEditorSourceIntent, type TaskEditorSourceSnapshot, type TaskEditorSourceState } from './task-editor-source-sync';
 import { buildTaskWikilinkOverlayLink } from './task-wikilink-overlay-insertion';
@@ -130,7 +129,7 @@ resolveSurfaceFloatingHostOptions,
 TASK_EDITOR_MOBILE_PICKER_CLOSE_EVENT,
 TASK_EDITOR_MOBILE_PICKER_OPEN_EVENT,
 } from './field-pickers/common';
-import { showDatePicker } from './field-pickers/date-picker';
+import { propertyReadOnlyWarningText } from './property-readonly-warning';
 import { showDatetimePicker } from './field-pickers/datetime-picker';
 import { showDependencyTaskPicker } from './field-pickers/dependency-task-picker';
 import { showEstimatePicker } from './field-pickers/estimate-picker';
@@ -331,14 +330,6 @@ type PersistReason = 'autosave' | 'explicit-save' | 'estimate-reallocation' | 'c
 type TaskEditorWorkflowSyncResult =
 	| { ok: true }
 	| { ok: false; reason: 'terminal-conflict' | 'workflow-resolution-failed' };
-
-const TASK_EDITOR_DAY_PICKER_DATE_KEYS = new Set<string>([
-	'dateStarted',
-	'dateScheduled',
-	'dateDue',
-	'dateCompleted',
-	'dateCancelled',
-]);
 
 type EditorProgressSectionState = {
 	hasSubtasks: boolean;
@@ -1435,23 +1426,38 @@ export class TaskEditorContent extends EditorPropertyFields {
 		refresh();
 	}
 
-	protected async openScheduledEditor(button: HTMLButtonElement, clear: boolean): Promise<void> {
+	protected async openTaskDate(key: 'dateDue' | 'dateScheduled', button: HTMLButtonElement, clear: boolean): Promise<void> {
 		const id = this.taskOperonId, read = this.readSource;
 		if (!id || !read || this.disposed) return;
 		this.closeActiveWorkflowActionPicker();
-		const displayed = this.fieldValues.dateScheduled ?? '';
+		const displayed = this.fieldValues[key] ?? '';
+		const baseline = this.persistedFieldValues[key] ?? '';
 		const epoch = ++this.propertyInteractionEpoch;
 		const active = () => !this.disposed && id === this.taskOperonId && epoch === this.propertyInteractionEpoch;
 		const inspect = async () => {
 			try {
 				const snapshot = await read(id);
 				if (snapshot.sourceText === undefined || this.recovery && this.recovery.file !== snapshot.file) return 'unsafe' as const;
-				return inspectScheduledSource(snapshot.format, snapshot.sourceText, snapshot.state.sourceFields ?? [], this.settings.keyMappings);
+				return inspectEditorDate(snapshot.format, snapshot.sourceText, snapshot.state.sourceFields ?? [], this.settings.keyMappings, key);
 			} catch { return 'unsafe' as const; }
 		};
-		const title = this.getWorkflowPickerLabel('dateScheduled');
+		const title = this.getWorkflowPickerLabel(key);
 		const source = await inspect();
-		if (!active()) return;
+		if (!active() || !button.isConnected) return;
+		if (key === 'dateDue') {
+			if (typeof source === 'string' || dateNeedsConsent(source)) {
+				new Notice(propertyReadOnlyWarningText(title, source === 'unsafe' ? 'unavailable' : 'type-conflict'));
+				return;
+			}
+			const day = source.entries[0]?.value ?? '';
+			const current = this.fieldValues[key] ?? '';
+			const persisted = this.persistedFieldValues[key] ?? '';
+			if (clear) {
+				if (current === displayed && day === baseline && day === persisted) this.commitWorkflowActionPayload({ dateDue: '' });
+				else void this.refreshTaskSource();
+			} else this.showDateControl(button, key, current === persisted ? day : current);
+			return;
+		}
 		if (typeof source === 'string') {
 			await this.promptConfirmAction({ title, message: t('taskEditor', source === 'mapping' ? 'scheduledMapping' : 'scheduledUnsafe'),
 				readOnly: true, dismissText: t('buttons', 'close') });
@@ -1465,7 +1471,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		}
 		const changedBeforeClear = clear && (first?.value ?? '') !== displayed
 			&& JSON.stringify(source) !== JSON.stringify(this.scheduledEdit?.source);
-		const needsConsent = scheduledNeedsConsent(source) || changedBeforeClear;
+		const needsConsent = dateNeedsConsent(source) || changedBeforeClear;
 		const confirm = { title, confirmText: t('buttons', 'apply'), cancelText: t('buttons', 'cancel'), initialFocus: 'cancel' as const, danger: true };
 		const text = (value: string | null) => value === null ? 'null' : JSON.stringify(value);
 		const submit = async (edit: ScheduledEdit) => {
@@ -1531,51 +1537,15 @@ export class TaskEditorContent extends EditorPropertyFields {
 			await submit({ source, value });
 		};
 		if (clear) return select('');
-		if (!button.isConnected) return;
-		button.addClass('is-picker-open');
 		const value = this.scheduledEdit && JSON.stringify(source) === JSON.stringify(this.scheduledEdit.source) ? displayed : first?.value ?? '';
-		const close = showDatePicker(button, {
-			app: this.app, fieldKey: 'dateScheduled', value, canRemove: !!value,
-			dateDisplayFormat: this.settings.dateDisplayFormat, manualDatePicker: this.getManualDatePickerOptions('dateScheduled'),
-			onSelect: day => { void select(day); }, onRemove: () => { void select(''); },
-			onClose: () => {
-				button.removeClass('is-picker-open');
-				if (this.workflowActionPickerClose === close) {
-					this.workflowActionPickerClose = null;
-					void this.refreshTaskSource();
-				}
-			},
-		});
-		this.workflowActionPickerClose = close;
+		this.showDateControl(button, key, value, day => { void select(day); });
 	}
 
 	private renderMobileDateButton(container: HTMLElement, key: string, label: string, placeholderText = label): void {
-		const button = this.createMobileCoreButton(container, label, key, () => {
-			if (this.handleScheduledAction(key, button)) return;
-			button.addClass('is-picker-open');
-			showDatePicker(button, {
-				app: this.app,
-				fieldKey: key,
-				value: this.fieldValues[key],
-				dateDisplayFormat: this.settings.dateDisplayFormat,
-				manualDatePicker: this.getManualDatePickerOptions(key),
-				canRemove: !!this.fieldValues[key],
-				onSelect: value => {
-					if (!this.applyDateDraftChange(key, value)) return;
-					this.markEdited();
-				},
-				onRemove: () => {
-					if (!this.applyDateDraftChange(key, '')) return;
-					this.markEdited();
-				},
-				onClose: () => {
-					button.removeClass('is-picker-open');
-				},
-			});
-		});
+		const button = this.createMobileCoreButton(container, label, key, () => this.openDateControl(button, key));
 		const refresh = () => {
 			const value = (this.fieldValues[key] ?? '').trim();
-			this.setMobileCoreButtonIcon(button, this.getCoreFieldIcon(key));
+			bindPropertyIcon(button, () => this.getCoreFieldIcon(key));
 			this.setMobileCoreButtonState(button, !!value || (key === 'dateCompleted' && this.checkbox === 'done') || (key === 'dateCancelled' && this.checkbox === 'cancelled'), this.getMobileDateTone(key, value));
 			this.setMobileCoreButtonLabel(button, value ? `${label}: ${formatUiDate(value, this.settings)}` : placeholderText);
 		};
@@ -1804,6 +1774,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		this.setMobileCoreButtonLabel(button, label);
 		button.addEventListener('click', event => {
 			event.preventDefault();
+			this.propertyInteractionEpoch++;
 			onClick(event);
 		});
 		return button;
@@ -2209,7 +2180,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 			const ambiguous = group.keys.some(key => (source?.sourceFields?.filter(field => field.key === key).length ?? 0) > 1);
 			if (group.reviewScheduled) {
 				const review = actions.createEl('button', { text: t('taskEditor', 'scheduled'), attr: { type: 'button' } });
-				review.addEventListener('click', () => { void this.openScheduledEditor(review, false); });
+				review.addEventListener('click', () => { void this.openTaskDate('dateScheduled', review, false); });
 			} else if (!ambiguous && (!group.property || group.property.expected)) button(actions, t('taskEditor', 'useDraft'), () => this.resolvePending(group, true));
 		}
 	}
@@ -4049,23 +4020,6 @@ export class TaskEditorContent extends EditorPropertyFields {
 		refresh(expanded);
 	}
 
-	protected getManualDatePickerOptions(key: string): DayPickerWeekOptions | undefined {
-		if (!TASK_EDITOR_DAY_PICKER_DATE_KEYS.has(key)) return undefined;
-		return {
-			weekStart: this.settings.calendarWeekStart,
-			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
-			weeklyNoteFormat: this.settings.weeklyNoteFormat,
-		};
-	}
-
-	protected getRepeatDayPickerPopoverOptions(): DayPickerWeekOptions {
-		return {
-			weekStart: this.settings.calendarWeekStart,
-			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
-			weeklyNoteFormat: this.settings.weeklyNoteFormat,
-		};
-	}
-
 	private getDraftEstimateSeconds(): number {
 		return Math.max(0, parseInt(this.fieldValues['estimate'] ?? '0', 10) || 0);
 	}
@@ -5140,7 +5094,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		if (this.disposed) return;
 		// Moving Starts at can shift the draft day. A lossy conversion still needs its own approval.
 		const edit = this.scheduledEdit, day = this.fieldValues.dateScheduled ?? '';
-		if (edit && day !== edit.value && !scheduledNeedsConsent(edit.source)) this.scheduledEdit = { ...edit, value: day };
+		if (edit && day !== edit.value && !dateNeedsConsent(edit.source)) this.scheduledEdit = { ...edit, value: day };
 		this.refreshQuickFinishControl?.();
 		this.hasBeenEdited = true;
 		this.restored = false;
