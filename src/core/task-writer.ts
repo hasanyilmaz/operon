@@ -2259,19 +2259,18 @@ export class TaskWriter {
                     content = patch.content;
                     wroteOperonIds.push(entry.operonId);
                 }
-                for (const entry of yamlEntries) {
-                    const patch = tryPatchAggregateYamlFrontmatter(
-                        content,
-                        entry.operonId,
-                        entry.fieldValues,
-                        this.keyMappings,
-                    );
-                    if (!patch.ok) {
-                        failedOperonIds.push(entry.operonId);
-                        continue;
+                for (const { operonId, fieldValues } of yamlEntries) {
+                    // Keep the aggregate fast path for ordinary values. Ambiguous source lines
+                    // require the typed patcher, without another file read or a second write.
+                    const patch = tryPatchAggregateYamlFrontmatter(content, operonId, fieldValues, this.keyMappings);
+                    const next = patch.ok ? patch.content
+                        : patch.fallbackReason === 'unsupported-scalar'
+                            ? this.renderFilePropertyDraft(content, operonId, fieldValues, { changes: [], patchManagedFields: true }) : null;
+                    if (next === null) failedOperonIds.push(operonId);
+                    else if (patch.ok || next !== content) {
+                        content = next;
+                        wroteOperonIds.push(operonId);
                     }
-                    content = patch.content;
-                    wroteOperonIds.push(entry.operonId);
                 }
                 if (wroteOperonIds.length > 0 && content !== original) {
                     lineNumbersShifted = content.split('\n').length !== original.split('\n').length;
@@ -2404,23 +2403,18 @@ export class TaskWriter {
             });
         }
         for (const [filePath, fileAncestorIds] of ancestorsByFile) {
-            const written = new Set<string>();
-            if (fileAncestorIds.length > 1) {
-                const batch = await this.writeAggregateFieldsSameFile(
-                    filePath,
-                    fileAncestorIds.map(operonId => ({
-                        operonId,
-                        fieldValues: { datetimeModified: timestamp },
-                    })),
-                );
-                for (const operonId of batch.wroteOperonIds) {
-                    written.add(operonId);
-                }
+            const batch = fileAncestorIds.length > 1 ? await this.writeAggregateFieldsSameFile(
+                filePath,
+                fileAncestorIds.map(operonId => ({ operonId, fieldValues: { datetimeModified: timestamp } })),
+            ) : null;
+            // Retry only failed patches. Protected or unchanged timestamps require no second write.
+            for (const id of batch?.wroteOperonIds ?? []) {
+                const ancestor = this.indexer.getTask(id);
+                if (ancestor) ancestor.fieldValues.datetimeModified = timestamp;
             }
-            for (const operonId of fileAncestorIds) {
+            for (const operonId of batch?.failedOperonIds ?? fileAncestorIds) {
                 const ancestor = this.indexer.getTask(operonId);
-                if (!ancestor) continue;
-                if (written.has(operonId) || await this.writeTaskFields(operonId, { datetimeModified: timestamp }, {
+                if (ancestor && await this.writeTaskFields(operonId, { datetimeModified: timestamp }, {
                     filePropertyDraft: ancestor.primary.format === 'yaml' ? { changes: [], patchManagedFields: true } : undefined,
                     reindex: 'none',
                     touchAncestors: false,

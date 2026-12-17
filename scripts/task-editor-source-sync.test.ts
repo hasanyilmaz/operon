@@ -455,7 +455,7 @@ test('Priority preserves explicit creation values and only backfills a missing c
 });
 
 test('Priority does not replace a non-timestamp Modified property with a scalar', async () => {
- for (const modified of ['["first", "second"]', 'private text', 'false']) {
+ for (const modified of ['["first", "second"]', 'private text', 'false', '123', 'project 2027', '2026-02-31']) {
   const content = yamlTask(dates[0]).replace('2026-01-01T08:00:00', modified);
   const f = fileEditorFixture(content);
   assert.ok(await f.save('{{priority:: B}}', ['priority']));
@@ -1564,6 +1564,27 @@ test('Moving Scheduled checks the source times before shifting them', async () =
   if (ok) assert.match(f.disk(), /datetimeStart: 2026-12-06T09:00:00/);
   else assert.equal(f.disk(), later);
   assert.equal(f.counts().writes, Number(ok));
+ }
+});
+
+test('A mixed ancestor batch preserves non-timestamps and comments in a single write', async () => {
+ for (const property of [
+  'datetimeModified: personal note', 'datetimeModified: 123', 'datetimeModified: project 2027',
+  'datetimeModified: 2026-02-31', 'datetimeModified:\n  - item', 'datetimeModified: 2026-01-01T10:00:00 # retain',
+  '"datetimeModified": personal note', "'datetimeModified': 2026-01-01T10:00:00",
+ ]) {
+  const header = '---\noperonId: task001\n' + property + '\n---\n';
+  const f = fileEditorFixture(header + '- [ ] inline {{operonId:: task002}} {{parentTask:: task001}}\n');
+  const yaml = f.main.indexer.getTask('task001');
+  const inline = { operonId:'task002', primary:{filePath:f.file.path,lineNumber:header.split('\n').length-1,format:'inline'}, fieldValues:{parentTask:'task001'} };
+  f.main.indexer.getTask = (id: string) => id === 'task001' ? yaml : inline;
+  f.main.indexer.reindexFilesBatch = () => undefined;
+  const child = { operonId:'child01',fieldValues:{parentTask:'task002'} };
+  const time = '2026-02-02T09:00:00';
+  await f.main.writer.touchTaskAncestorsModified(child, child, time);
+  assert.ok(f.disk().startsWith(header.replace('2026-01-01T10:00:00',time)));
+  assert.match(f.disk(), /\{\{datetimeModified:: 2026-02-02T09:00:00\}\}/);
+  assert.equal(f.counts().writes, 1);
  }
 });
 
