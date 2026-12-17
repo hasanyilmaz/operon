@@ -19185,7 +19185,7 @@ export default class OperonPlugin extends Plugin {
 		task: IndexedTask,
 		payload: Record<string, string>,
 		changedKeys: string[],
-	): Promise<boolean> {
+	): Promise<boolean | null> {
 		await this.ensureSeriesBaseTemporalTemplate(task);
 		const occurrenceDate = getTaskRepeatOccurrenceDate(task);
 		const currentSnapshot = buildRepeatTemporalSnapshotFromFieldValues(occurrenceDate, task.fieldValues);
@@ -19194,7 +19194,7 @@ export default class OperonPlugin extends Plugin {
 			...payload,
 		});
 		if (!currentSnapshot || !nextSnapshot || !hasRepeatTemporalChange(currentSnapshot, nextSnapshot)) {
-			return false;
+			return null;
 		}
 		const scope = await this.promptRepeatScopeForTemporalChange(
 			t('modals', 'editRecurringTaskOccurrence'),
@@ -19245,6 +19245,7 @@ export default class OperonPlugin extends Plugin {
 		const pendingFollowingOverride = scope === 'thisAndFollowingTasks' && seriesId
 			? buildFollowingOverride(followingSnapshot, now)
 			: null;
+		let wrote = false;
 		const taskCommitted = await this.persistTaskMutationWithFollowingOverride(
 			seriesId,
 			pendingFollowingOverride,
@@ -19252,9 +19253,9 @@ export default class OperonPlugin extends Plugin {
 			() => this.updateDirectTaskFieldsAndRefresh(
 				task.operonId,
 				persistedPayload,
-				{ changedKeys: persistedChangedKeys },
+				{ changedKeys: persistedChangedKeys, onTaskCommitted: () => { wrote = true; } },
 			),
-			() => this.isPendingRepeatIdentityCommitted(
+			() => wrote && this.isPendingRepeatIdentityCommitted(
 				this.indexer.getTask(task.operonId),
 				followingSnapshot,
 				pendingFollowingOverride,
@@ -19588,7 +19589,7 @@ export default class OperonPlugin extends Plugin {
 		const changedKeys = Object.keys(payload);
 		if (this.isLatestMaterializedRecurringTask(task)) {
 			const handled = await this.applyLatestMaterializedCalendarTemporalEdit(task, payload, changedKeys);
-			if (handled) return;
+			if (handled !== null) return;
 		}
 
 		await this.updateDirectTaskFieldsAndRefresh(task.operonId, payload, {
@@ -19625,7 +19626,7 @@ export default class OperonPlugin extends Plugin {
 
 		if (this.isLatestMaterializedRecurringTask(task)) {
 			const handled = await this.applyLatestMaterializedCalendarTemporalEdit(task, payload, ['dateDue']);
-			if (handled) return true;
+			if (handled !== null) return handled;
 		}
 
 		const updated = await this.updateDirectTaskFieldsAndRefresh(task.operonId, payload, {
@@ -19702,7 +19703,7 @@ export default class OperonPlugin extends Plugin {
 		const changedKeys = Object.keys(payload);
 		if (this.isLatestMaterializedRecurringTask(task)) {
 			const handled = await this.applyLatestMaterializedCalendarTemporalEdit(task, payload, changedKeys);
-			if (handled) return true;
+			if (handled !== null) return handled;
 		}
 
 		const updated = await this.updateDirectTaskFieldsAndRefresh(task.operonId, payload, {
@@ -19733,7 +19734,7 @@ export default class OperonPlugin extends Plugin {
 		const changedKeys = Object.keys(payload);
 		if (this.isLatestMaterializedRecurringTask(task)) {
 			const handled = await this.applyLatestMaterializedCalendarTemporalEdit(task, payload, changedKeys);
-			if (handled) return true;
+			if (handled !== null) return handled;
 		}
 
 		const updated = await this.updateDirectTaskFieldsAndRefresh(task.operonId, payload, {
@@ -19894,7 +19895,7 @@ export default class OperonPlugin extends Plugin {
 		const changedKeys = Object.keys(payload);
 		if (this.isLatestMaterializedRecurringTask(task)) {
 			const handled = await this.applyLatestMaterializedCalendarTemporalEdit(task, payload, changedKeys);
-			if (handled) return;
+			if (handled !== null) return;
 		}
 
 		await this.updateDirectTaskFieldsAndRefresh(task.operonId, payload, {
@@ -19930,7 +19931,7 @@ export default class OperonPlugin extends Plugin {
 		const changedKeys = Object.keys(payload);
 		if (this.isLatestMaterializedRecurringTask(task)) {
 			const handled = await this.applyLatestMaterializedCalendarTemporalEdit(task, payload, changedKeys);
-			if (handled) return true;
+			if (handled !== null) return handled;
 		}
 
 		const updated = await this.updateDirectTaskFieldsAndRefresh(task.operonId, payload, {
@@ -19956,7 +19957,7 @@ export default class OperonPlugin extends Plugin {
 		const changedKeys = Object.keys(payload);
 		if (this.isLatestMaterializedRecurringTask(task)) {
 			const handled = await this.applyLatestMaterializedCalendarTemporalEdit(task, payload, changedKeys);
-			if (handled) return;
+			if (handled !== null) return;
 		}
 
 		await this.updateDirectTaskFieldsAndRefresh(task.operonId, payload, {
@@ -37378,7 +37379,7 @@ export default class OperonPlugin extends Plugin {
 			const { payload: guardedPayload, changedKeys } = guardedUpdate;
 			if (this.isLatestMaterializedRecurringTask(task)) {
 				const handled = await this.applyLatestMaterializedCalendarTemporalEdit(task, guardedPayload, changedKeys);
-				if (handled) return true;
+				if (handled !== null) return handled;
 			}
 			return await this.updateDirectTaskFieldsAndRefresh(operonId, guardedPayload, { changedKeys });
 		} finally {

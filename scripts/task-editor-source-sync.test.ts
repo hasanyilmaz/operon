@@ -8,6 +8,9 @@ import { normalizeRepeatIdentityPayload } from '../src/core/repeat-identity';
 import { parseRepeatRule } from '../src/core/repeat-rule';
 import { normalizeTableTaskFieldKey, isEditableTableTaskFieldKey } from '../src/ui/table/table-field-catalog';
 import { writeTableNativeProperty } from '../src/ui/table/table-native-property';
+import { getTaskRepeatOccurrenceDate } from '../src/systems/recurrence-domain';
+import { buildFollowingOverride, buildRepeatTemporalSnapshotFromFieldValues, hasRepeatTemporalChange, reanchorRepeatTemporalSnapshotToScheduledDate } from '../src/systems/recurrence-edit-scope';
+import { buildDueDateMovePayload } from '../src/ui/calendar/all-day-drag';
 import { TaskWriter } from '../src/core/task-writer';
 import { editorMappedProperties, type FileTaskPropertyChange } from '../src/core/file-task-property-draft';
 import assert from 'node:assert/strict';
@@ -305,9 +308,10 @@ const Main = methods('main.ts', ['applyTaskEditorMutationWithFeedback', 'getTask
  'getParentLinkExpectedFields', 'parentLinkReplacementPayload', 'inheritFieldsOnParentLink', 'persistTaskMutationWithFollowingOverride',
  'maybeApplyPeriodicNoteParentRealignmentToPayload', 'applyFieldRulesToTaskPayload', 'updateDirectTaskFieldsAndRefresh', 'updateTaskFieldsAndRefresh', 'updateTaskFieldAndRefresh', 'buildNormalizedTaskFieldUpdate',
  'commitTableTaskFieldsAndRefresh', 'normalizeTableTaskFieldsWritebackPayload', 'commitTableFilePropertyAndRefresh', 'ensureRepeatSeriesIdPayload',
- 'applyDerivedRepeatFieldsToPayload', 'deriveCountModeRepeatEnd', 'isPendingRepeatIdentityCommitted'], {
+ 'applyDerivedRepeatFieldsToPayload', 'deriveCountModeRepeatEnd', 'handleCalendarDueMove', 'applyLatestMaterializedCalendarTemporalEdit', 'isPendingRepeatIdentityCommitted'], {
  resolvePeriodicParentRealignment, TABLE_REPEAT_AUXILIARY_WRITEBACK_KEYS: new Set(['repeatSeriesId', 'repeatOccurrenceDate']),
  applyFieldRules, normalizeRepeatIdentityPayload, parseRepeatRule, normalizeTableTaskFieldKey, isEditableTableTaskFieldKey, writeTableNativeProperty,
+ getTaskRepeatOccurrenceDate, buildFollowingOverride, buildRepeatTemporalSnapshotFromFieldValues, hasRepeatTemporalChange, reanchorRepeatTemporalSnapshotToScheduledDate, buildDueDateMovePayload, t,
  TFile, findInlinePropertyTask, mergeInlineEditorSource, scanFileWithMappings, isPluginUiMutationCommitted, readTaskEditorMarkdown, readTaskEditorSnapshot, readFileTaskPropertyDocument, fileTaskPropertyIdentityMatches, editorMappedProperties, getNativePropertyIndex: () => ({getTypes: () => ({})}),
  isManagedYamlCanonicalKey, resolveWorkflowStatus, createTaskEditorMarkdownSource, MarkdownSourceBusy, PropertyEditorSourceConflict, editorFieldValue, planTaskEditorSave, mergeTaskEditorSource, taskEditorChangedKeys, serializeTask,
  localNow: () => '2026-01-01T10:00:00', localToday: () => '2026-01-01',
@@ -1421,5 +1425,21 @@ test('direct date changes reject ambiguous or stale values without side effects'
  assert.equal(await f.main.commitTableTaskFieldsAndRefresh('task001',{dateDue:'2026-12-18'}), false);
  assert.equal(f.disk(),latest);
  assert.equal(f.counts().writes,0);
+ assert.deepEqual(f.timestamps,[]);
+});
+
+test('a rejected recurring Due move rolls back once even when the occurrence day already matches', async () => {
+ const content = yamlTask('scheduled: 2026-12-05\ndateDue: 2026-12-08\nrepeat: mode=schedule|freq=day|interval=1\nrepeatSeriesId: seriesA\nrepeatOccurrenceDate: 2026-12-05');
+ const f = await directFixture(content), m = f.main;
+ const latest = content.replace('2026-12-08', '[2026-12-08]');
+ f.changeDisk(latest);
+ let attempts = 0, rollbacks = 0;
+ Object.assign(m, { isLatestMaterializedRecurringTask: () => true, ensureSeriesBaseTemporalTemplate: () => {}, getRepeatRuleForSeries: () => null,
+  promptRepeatScopeForTemporalChange: () => 'thisAndFollowingTasks', redirectDuplicateOperonIdAction: () => { attempts++; return false; },
+  storage: { repeatSeries: { beginFollowingOverrideTransaction: () => ({}), rollbackFollowingOverrideTransaction: () => ++rollbacks } } });
+ assert.equal(await m.handleCalendarDueMove('task001','2026-12-12'),false);
+ assert.equal(attempts,1);
+ assert.equal(rollbacks,1);
+ assert.equal(f.disk(),latest);
  assert.deepEqual(f.timestamps,[]);
 });
