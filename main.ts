@@ -23065,7 +23065,10 @@ export default class OperonPlugin extends Plugin {
 		return replacement;
 	}
 
-	private async inheritFieldsOnParentLink(task: IndexedTask, payload: Record<string, string>, parsed?: ParsedTask): Promise<Record<string, string>> {
+	private async inheritFieldsOnParentLink(
+		task: IndexedTask, payload: Record<string, string>, parsed?: ParsedTask,
+		inline?: { baseline: readonly OperonField[]; changes: InlinePropertyChange[] },
+	): Promise<Record<string, string>> {
 		const parentId = payload.parentTask?.trim();
 		if (!this.settings.inheritPropertiesOnParentLink || !parentId || parentId === task.operonId
 			|| parentId === (task.fieldValues.parentTask ?? '').trim()) return payload;
@@ -23091,6 +23094,23 @@ export default class OperonPlugin extends Plugin {
 			// another filled child field (for example its existing scheduled day).
 			if (Object.entries(prepared).some(([derivedKey, derivedValue]) => derivedKey !== key
 				&& current[derivedKey]?.trim() && current[derivedKey] !== derivedValue)) continue;
+			const mappings = this.settings.keyMappings;
+			const mapping = inline && mappings.find(item => item.canonicalKey === key && item.isSystem === false && item.type === 'text');
+			if (inline && mapping && prepared[key]?.trim()) {
+				const aliases = [key.toLowerCase(), mapping.visiblePropertyName.toLowerCase()];
+				if (inline.changes.some(change => change.mappedKey === key || aliases.includes(change.sourceName.toLowerCase()))) continue;
+				const definition = resolveInlinePropertyDefinition(mapping.visiblePropertyName, 'text', mappings, this.storage.getCommittedInlinePropertyDefinitions());
+				if (definition.encoding === 'vault-v1') {
+					const before = inline.baseline.filter(field => field.key === key || aliases.includes(field.sourceKey.toLowerCase()));
+					if (before.length > 1 || before[0]?.value.trim()) continue;
+					inline.changes.push({
+						sourceName: mapping.visiblePropertyName, type: 'text',
+						expected: before.length ? { present: true, rawValue: before[0].rawValue } : { present: false },
+						mutation: { kind: 'set', value: prepared[key] },
+					});
+					continue;
+				}
+			}
 			Object.assign(payload, prepared);
 		}
 		this.ensureRepeatSeriesIdPayload(task, payload);
@@ -26990,7 +27010,10 @@ export default class OperonPlugin extends Plugin {
 		this.applyTaskEditorTimerPayloadToParsedTask(parsed, timerPayload);
 		const payload = this.buildFieldPayload(parsed);
 		this.applyTaskEditorSaveIntentToPayload(payload, request);
-		await this.inheritFieldsOnParentLink(task, payload, parsed);
+		const inlineProperties = [...(request.inlineProperties ?? [])];
+		await this.inheritFieldsOnParentLink(task, payload, parsed,
+			task.primary.format === 'inline' && request.inlineSourceFields
+				? { baseline: request.inlineSourceFields, changes: inlineProperties } : undefined);
 		const parentLinkExpected = this.getParentLinkExpectedFields(task, this.parentLinkReplacementPayload(task, payload));
 		if (!this.validateDependencyPayloadChanges(task, payload, 'replace')) return null;
 		if (!await this.guardTaskStatusChangeOrShow(task, payload, { mode: 'replace' })) return null;
@@ -27015,13 +27038,14 @@ export default class OperonPlugin extends Plugin {
 				const currentContent = await this.app.vault.cachedRead(file);
 				const { frontmatter, body } = splitFrontmatterDocument(currentContent);
                 if (request.fileBody.filePath !== file.path || body !== request.fileBody.expectedContent) return false;
+				const mappingState = inlineProperties.length && JSON.stringify([this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions()]);
 				const mergedBody = this.replaceInlineTaskLineInContent(
 					request.fileBody.content,
 					task.primary.filePath,
 					task.operonId,
 					normalizedTaskLine,
 					task.primary.lineNumber,
-                    request.inlineSourceFields,
+					request.inlineSourceFields, inlineProperties,
 				);
 				if (mergedBody == null) return false;
 				request.fileBody.content = mergedBody;
@@ -27031,16 +27055,21 @@ export default class OperonPlugin extends Plugin {
 				this.markInternalTaskWrite(file.path);
 				{
 					let committed = false;
-					await this.app.vault.process(file, current => {
-						if (current !== currentContent || parentLinkExpected && !this.parentLinkSourceMatches(task, parentLinkExpected, current)) return current;
-						committed = true;
-						return nextContent;
-					});
+					const apply = async (): Promise<void> => {
+						await this.app.vault.process(file, current => {
+							if (mappingState && mappingState !== JSON.stringify([this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions()])) return current;
+							if (current !== currentContent || parentLinkExpected && !this.parentLinkSourceMatches(task, parentLinkExpected, current)) return current;
+							committed = true;
+							return nextContent;
+						});
+					};
+					if (inlineProperties.length) await this.writer.runExclusiveTaskMutation(apply);
+					else await apply();
 					if (!committed) return false;
 				}
 			} else {
 				const updated = parentLinkExpected
-					? await this.writeParentLinkInlineEditorTask(task, normalizedTaskLine, parentLinkExpected, request.inlineSourceFields)
+					? await this.writeParentLinkInlineEditorTask(task, normalizedTaskLine, parentLinkExpected, request.inlineSourceFields, inlineProperties)
 					: await this.replaceInlineTaskById(
 					task.primary.filePath,
 					task.operonId,
@@ -34935,7 +34964,10 @@ export default class OperonPlugin extends Plugin {
 			this.applyTaskEditorTimerPayloadToParsedTask(parsed, timerPayload);
 			const payload = this.buildFieldPayload(parsed);
 			this.applyTaskEditorSaveIntentToPayload(payload, request);
-		await this.inheritFieldsOnParentLink(freshTask, payload, parsed);
+		const inlineProperties = [...(request.inlineProperties ?? [])];
+		await this.inheritFieldsOnParentLink(freshTask, payload, parsed,
+			freshTask.primary.format === 'inline' && request.inlineSourceFields
+				? { baseline: request.inlineSourceFields, changes: inlineProperties } : undefined);
 		const parentLinkExpected = this.getParentLinkExpectedFields(freshTask, this.parentLinkReplacementPayload(freshTask, payload));
 			this.preserveAuthoritativeRepeatOccurrenceDate(freshTask, parsed, payload);
 			if (!this.validateDependencyPayloadChanges(freshTask, payload, 'replace')) return null;
@@ -34995,10 +35027,10 @@ export default class OperonPlugin extends Plugin {
 						const { frontmatter, body } = splitFrontmatterDocument(content);
 						if (request.fileBody.filePath !== freshTask.primary.filePath || body !== request.fileBody.expectedContent) return null;
 						const merged = this.replaceInlineTaskLineInContent(request.fileBody.content, freshTask.primary.filePath,
-							freshTask.operonId, normalizedTaskLine, request.fileBody.targetLine ?? freshTask.primary.lineNumber, request.inlineSourceFields, request.inlineProperties);
+							freshTask.operonId, normalizedTaskLine, request.fileBody.targetLine ?? freshTask.primary.lineNumber, request.inlineSourceFields, inlineProperties);
 						return merged === null ? null : frontmatter === null ? merged : `---\n${frontmatter}\n---\n${merged}`;
 					}
-					return this.replaceInlineTaskLineInContent(content, freshTask.primary.filePath, freshTask.operonId, normalizedTaskLine, freshTask.primary.lineNumber, request.inlineSourceFields, request.inlineProperties);
+					return this.replaceInlineTaskLineInContent(content, freshTask.primary.filePath, freshTask.operonId, normalizedTaskLine, freshTask.primary.lineNumber, request.inlineSourceFields, inlineProperties);
 				};
 				const updated = await this.persistTaskMutationWithFollowingOverride(pendingRepeatSeriesId, pendingRepeatOverride, pendingRepeatOverrideNow, async () => {
 					recurrence.result = await this.commitInlineTerminalRecurrenceMutation(freshTask, payload, undefined,
@@ -35049,7 +35081,7 @@ export default class OperonPlugin extends Plugin {
 					freshTask.operonId,
 					normalizedTaskLine,
 					request.fileBody.targetLine ?? freshTask.primary.lineNumber,
-                    request.inlineSourceFields, request.inlineProperties,
+                    request.inlineSourceFields, inlineProperties,
 				);
 				if (mergedBody == null) return false;
 
@@ -35066,11 +35098,11 @@ export default class OperonPlugin extends Plugin {
 							{
 							let committed = false;
        const apply = async (): Promise<void> => { await this.app.vault.process(file, current => {
-								if (current !== currentContent || request.inlineProperties?.length && propertyMappingState !== JSON.stringify([this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions()]) || parentLinkExpected && !this.parentLinkSourceMatches(freshTask, parentLinkExpected, current)) return current;
+								if (current !== currentContent || inlineProperties.length && propertyMappingState !== JSON.stringify([this.settings.keyMappings, this.storage.getCommittedInlinePropertyDefinitions()]) || parentLinkExpected && !this.parentLinkSourceMatches(freshTask, parentLinkExpected, current)) return current;
 								committed = true;
 								return nextContent;
 							}); };
-       if (request.inlineProperties?.length) await this.writer.runExclusiveTaskMutation(apply); else await apply();
+       if (inlineProperties.length) await this.writer.runExclusiveTaskMutation(apply); else await apply();
 							if (!committed) return false;
 						}
 							return true;
@@ -35082,12 +35114,12 @@ export default class OperonPlugin extends Plugin {
 						pendingRepeatSeriesId,
 						pendingRepeatOverride,
 						pendingRepeatOverrideNow,
-						() => parentLinkExpected ? this.writeParentLinkInlineEditorTask(freshTask, normalizedTaskLine, parentLinkExpected, request.inlineSourceFields, request.inlineProperties, false, request.markdownSource) : this.replaceInlineTaskById(
+						() => parentLinkExpected ? this.writeParentLinkInlineEditorTask(freshTask, normalizedTaskLine, parentLinkExpected, request.inlineSourceFields, inlineProperties, false, request.markdownSource) : this.replaceInlineTaskById(
 							freshTask.primary.filePath,
 							freshTask.operonId,
 							normalizedTaskLine,
 							freshTask.primary.lineNumber,
-                            { inlineSourceFields: request.inlineSourceFields, inlineProperties: request.inlineProperties, source: request.markdownSource },
+                            { inlineSourceFields: request.inlineSourceFields, inlineProperties, source: request.markdownSource },
 						),
 					);
 					if (!updated) return false;

@@ -129,9 +129,6 @@ export function mergeInlineEditorSource(
  const submitted = parseTaskLine(submittedLine, 0, '', mappings);
  if (!current || !submitted || current.operonId !== submitted.operonId) return null;
  const keys = new Set([...baseline, ...current.fields, ...submitted.fields].map(field => field.key).filter(key => !CANONICAL_KEY_MAP.has(key)));
- const pending = [...changes];
- const parent = submitted.fields.find(field => field.key === 'parentTask')?.value.trim();
- const linkingParent = parent && parent !== baseline.find(field => field.key === 'parentTask')?.value.trim();
  const preserved = new Set<string>();
  for (const key of keys) {
   const before = baseline.filter(field => field.key === key);
@@ -145,16 +142,8 @@ export function mergeInlineEditorSource(
    preserved.add(key);
   } else {
    if (tokens(before) !== tokens(fresh) || before.length > 1 || fresh.length > 1) return null;
-   if (resolveInlinePropertyDefinition(mapping.visiblePropertyName, mapping.type, mappings, definitions).encoding === 'vault-v1') {
-    // Linking a parent can add missing text fields after the editor has prepared its native changes.
-    // Never infer typed list members or overwrite existing tokens from a string payload.
-    if (!linkingParent || mapping.type !== 'text' || before.length || after.length !== 1) return null;
-    preserved.add(key);
-    pending.push({
-     sourceName: mapping.visiblePropertyName, type: 'text', expected: { present: false },
-     mutation: { kind: 'set', value: after[0].value },
-    });
-   }
+   // Legacy UI string payloads cannot express native list members without losing type or position.
+   if (resolveInlinePropertyDefinition(mapping.visiblePropertyName, mapping.type, mappings, definitions).encoding === 'vault-v1') return null;
   }
  }
  submitted.fields = [...submitted.fields.filter(field => !preserved.has(field.key)), ...current.fields.filter(field => preserved.has(field.key))];
@@ -164,7 +153,7 @@ export function mergeInlineEditorSource(
   submitted.fields = submitted.fields.filter(field => field.key !== change.mappedKey);
   submitted.fields.push(fresh[0]);
  }
- try { return pending.length ? patchInlineProperties(serializeTask(submitted, mappings), '', submitted.operonId!, pending, mappings, definitions) : serializeTask(submitted, mappings); }
+ try { return changes.length ? patchInlineProperties(serializeTask(submitted, mappings), '', submitted.operonId!, changes, mappings, definitions) : serializeTask(submitted, mappings); }
  catch { return null; }
 }
 /** Prepare typed changes from the row whose task identity the caller has checked. */
