@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### New
+
+- In **Kanban** presets, add **Pinned** as the first sort rule to show pinned tasks first or last across the board or in individual pipeline columns. Your other rules sort tasks within each group.
+
 ### Improved
 
 - The **Task Editor** can save your changes alongside unsaved edits in an open Markdown note. If changes conflict, you can resolve them in the editor while unrelated fields still save. Unresolved edits stay available when you reopen the task during the same session.
@@ -22,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,350/5,350** local regression tests and **185/185** Task Editor tests.
+- Passed **5,350/5,350** local regression tests, **185/185** Task Editor tests, and **237/237** Kanban tests.
 
 ## [4.11.0] - 2026-12-16
 
