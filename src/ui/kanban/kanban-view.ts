@@ -1010,7 +1010,8 @@ export class KanbanView extends ItemView {
 			includeTrackerFields,
 			this.indexer.getGeneration(),
 		);
-		const includePinnedGeneration = this.filterSetUsesField(filterSet, 'pinned');
+		const includePinnedGeneration = this.filterSetUsesField(filterSet, 'pinned')
+			|| (preset && (usesPinnedSorting(preset) || preset.columnSortOverrides?.some(usesPinnedSorting)));
 		const includePinnedActionState = settings.kanbanTaskShowPinAction;
 		const pinnedGeneration = includePinnedGeneration || includePinnedActionState
 			? (this.getPinnedCache()?.getGeneration() ?? 0)
@@ -3174,6 +3175,7 @@ export class KanbanView extends ItemView {
 	private getPreviewChildren(parentId: string): IndexedTask[] {
 		const comparator = buildKanbanTaskComparator({
 			preset: this.resolveCurrentPreset(),
+			pinnedCache: this.getPinnedCache(),
 			priorities: this.getSettings().priorities,
 			keyMappings: this.getSettings().keyMappings,
 		});
@@ -4049,7 +4051,7 @@ export class KanbanView extends ItemView {
 		const task = this.indexer.getTask(context.taskId);
 		const projected = this.optimisticMoves.get(context.taskId)?.nextTask;
 		if (!task || !projected) return null;
-		const compare = buildKanbanTaskComparator({ preset, sorting, priorities: this.getSettings().priorities, keyMappings: this.getSettings().keyMappings, getProjectSerialDisplay: this.callbacks.getProjectSerialDisplay });
+		const compare = buildKanbanTaskComparator({ preset, sorting, pinnedCache: this.getPinnedCache(), priorities: this.getSettings().priorities, keyMappings: this.getSettings().keyMappings, getProjectSerialDisplay: this.callbacks.getProjectSerialDisplay });
 		for (const card of Array.from(targetCell.querySelectorAll<HTMLElement>(':scope > .operon-kanban-card'))) {
 			const candidate = this.indexer.getTask(card.dataset.operonTaskId ?? '');
 			if (candidate && candidate.operonId !== task.operonId && compare(projected, this.optimisticMoves.get(candidate.operonId)?.nextTask ?? candidate) < 0) return candidate.operonId;
@@ -6334,4 +6336,8 @@ export class KanbanView extends ItemView {
 
 	}
 
+}
+
+function usesPinnedSorting(policy: Pick<KanbanPreset, 'sortMode' | 'sortRules'>): boolean {
+	return policy.sortMode !== 'manual' && policy.sortRules.some(rule => rule.field === '@pinned');
 }

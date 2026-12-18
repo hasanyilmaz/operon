@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "pt-BR",
-  "keyCount": 3980,
-  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
+  "keyCount": 3981,
+  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
   "translations": {
     "buttons": {
       "addFileSubtask": "Adicionar subtarefa em arquivo",
@@ -1987,6 +1987,7 @@
       "kanbanNoPipeline": "Nenhum pipeline",
       "kanbanNoSwimlane": "Sem raia",
       "kanbanNoSwimlanes": "Sem raias",
+      "kanbanPinnedFirst": "Fixadas primeiro",
       "kanbanPipeline": "Pipeline",
       "kanbanPipelineColumnSorting": "Ordenação de colunas do pipeline",
       "kanbanPipelineDesc": "As colunas são geradas a partir dos status do pipeline selecionado.",
@@ -2017,7 +2018,6 @@
       "kanbanSortEmptyAria": "Valores vazios da regra de classificação {{index}}: {{placement}}",
       "kanbanSortEmptyFirst": "Primeiro",
       "kanbanSortEmptyLast": "Último",
-      "kanbanSortEmptyTooltip": "Valores vazios no final ou no início",
       "kanbanSortFieldAria": "Campo da regra de classificação {{index}}",
       "kanbanSortField_alphabetical": "Alfabético",
       "kanbanSortField_dateCancelled": "Data de cancelamento",
@@ -2078,6 +2078,7 @@
       "kanbanTaskShowSubtaskProgressDesc": "Mostra uma faixa de progresso discreta entre o título da tarefa e os chips para as subtarefas descendentes em cartões Kanban.",
       "kanbanTaskSubtaskActionDesc": "Mostrar o chip de ação 'adicionar subtarefa' nos cartões Kanban.",
       "kanbanTitle": "Kanban",
+      "kanbanUnpinnedFirst": "Não fixadas primeiro",
       "keepInlineTasksWithParent": "Manter tarefas em linha existentes junto à tarefa pai",
       "keepInlineTasksWithParentDesc": "Move uma tarefa em linha existente quando você altera a tarefa pai ou a edita em um arquivo diferente. Inclui as próprias caixas de seleção; as subtarefas permanecem no lugar.",
       "keyMappings": "Mapeamento de Propriedades da Tarefa",
@@ -4025,5 +4026,5 @@
       "toggleDescendantPreview": "Alternar visualização descendente"
     }
   },
-  "sourceVersion": "0825072348b1737198e31a401775fd121bfcb34c9ecba74d19cea19723278305"
+  "sourceVersion": "e257042d9101d9b5fd4a442b90c4c9c324869e45909204c7b308efc16e49d96c"
 }

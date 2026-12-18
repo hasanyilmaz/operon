@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3980,
-  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
+  "keyCount": 3981,
+  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -1987,6 +1987,7 @@
       "kanbanNoPipeline": "Akış yok",
       "kanbanNoSwimlane": "Kulvar yok",
       "kanbanNoSwimlanes": "Swimlane yok",
+      "kanbanPinnedFirst": "Önce sabitlenenler",
       "kanbanPipeline": "Akış",
       "kanbanPipelineColumnSorting": "Pipeline kolon sıralaması",
       "kanbanPipelineDesc": "Sütunlar seçilen akış durumlarından oluşturulur.",
@@ -2017,7 +2018,6 @@
       "kanbanSortEmptyAria": "{{index}}. sıralama kuralı boş değerleri: {{placement}}",
       "kanbanSortEmptyFirst": "İlk",
       "kanbanSortEmptyLast": "Son",
-      "kanbanSortEmptyTooltip": "Boş değerler sonda veya başta",
       "kanbanSortFieldAria": "{{index}}. sıralama kuralı alanı",
       "kanbanSortField_alphabetical": "Alfabetik",
       "kanbanSortField_dateCancelled": "İptal tarihi",
@@ -2078,6 +2078,7 @@
       "kanbanTaskShowSubtaskProgressDesc": "Kanban kartlarında alt görev ağacı için görev başlığı ile chipler arasında ince bir ilerleme çizgisi gösterir.",
       "kanbanTaskSubtaskActionDesc": "Kanban kartlarında alt görev ekleme eylem simgesini gösterir.",
       "kanbanTitle": "Kanban",
+      "kanbanUnpinnedFirst": "Önce sabitlenmeyenler",
       "keepInlineTasksWithParent": "Mevcut satır içi görevleri üst görevleriyle aynı yerde tut",
       "keepInlineTasksWithParentDesc": "Üst görevini değiştirdiğinizde veya üst görevinden farklı bir dosyadayken düzenlediğinizde mevcut satır içi görevi taşıyın. Görevin kendi onay kutuları dahildir; alt görevler yerinde kalır.",
       "keyMappings": "Görev Özelliği Haritalaması",
@@ -4025,5 +4026,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "7384d8e532c73d9a38880ff136a0e4a41df2d295c73217d520f41fa85d0c9678"
+  "sourceVersion": "2deb3ef3ca0b6c06c6b1d5f5d8e1e3df595a220152db475adafc4ae6d3982ccc"
 }

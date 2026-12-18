@@ -1,7 +1,7 @@
 import { getTimeScopeSignature } from '../core/time-scope-values';
 import type { IndexedTask } from '../types/fields';
 import type { FilterSet, OperonSettings } from '../types/settings';
-import type { KanbanPreset } from '../types/kanban';
+import type { KanbanEffectiveSorting, KanbanPreset } from '../types/kanban';
 import { resolveKanbanEffectiveSorting } from '../types/kanban';
 import { filterTasksForDisplay, type FilterEvaluationOptions } from '../core/filter-display';
 import { resolveKanbanAxes, normalizeKanbanAxisValue, kanbanAxisValueKey, type KanbanAxis, type KanbanAxisValue, type KanbanPropertyReference } from '../core/kanban-axis-model';
@@ -246,7 +246,7 @@ export function buildKanbanGroupingSnapshot(options: KanbanGroupingOptions): Kan
 	const priorities = options.settings.priorities.map(priority => ({ ...priority }));
 	const keyMappings = options.settings.keyMappings.map(mapping => ({ ...mapping }));
 	const sorting = new Map(headers[0].map(header => [header.key, resolveKanbanEffectiveSorting(preset, column.status && header.value?.kind === 'status' ? header.value.id : '')]));
-	const comparators = new Map<string, (left: IndexedTask, right: IndexedTask) => number>();
+	const comparators = new Map<KanbanEffectiveSorting, (left: IndexedTask, right: IndexedTask) => number>();
 	const visitCell = (columnKey: string, rowKey: string, visit: (id: string) => void): void => {
 		const columns = memberships[0].get(columnKey), rows = memberships[1].get(rowKey);
 		if (!columns || !rows) return;
@@ -266,14 +266,17 @@ export function buildKanbanGroupingSnapshot(options: KanbanGroupingOptions): Kan
 		getCellTaskIds: (columnKey, rowKey, manualOrderIds = []) => {
 			const result: IndexedTask[] = [];
 			visitCell(columnKey, rowKey, id => result.push(displayed.get(id)!));
-			{
-				const policy = sorting.get(columnKey);
-				const key = JSON.stringify(policy?.sortRules ?? preset.sortRules);
-				let comparator = comparators.get(key);
-				if (!comparator) { comparator = buildKanbanTaskComparator({ preset, sorting: policy, priorities, keyMappings, getProjectSerialDisplay: options.getProjectSerialDisplay }); comparators.set(key, comparator); }
-				result.sort(comparator);
+			const policy = sorting.get(columnKey) ?? preset;
+			let comparator = comparators.get(policy);
+			if (!comparator) {
+				comparator = buildKanbanTaskComparator({
+					preset, sorting: policy, priorities, keyMappings,
+					pinnedCache: options.pinnedCache, getProjectSerialDisplay: options.getProjectSerialDisplay,
+				});
+				comparators.set(policy, comparator);
 			}
-			if (sorting.get(columnKey)?.sortMode === 'manual') applyManualKanbanTaskOrder(result, [...manualOrderIds]);
+			result.sort(comparator);
+			if (policy.sortMode === 'manual') applyManualKanbanTaskOrder(result, [...manualOrderIds]);
 			return result.map(task => task.operonId);
 		},
 	};

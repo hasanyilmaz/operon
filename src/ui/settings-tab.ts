@@ -94,12 +94,8 @@ import {
 	type ContextualMenuSurface,
 } from '../core/contextual-menu-engine';
 import {
-	KANBAN_SORT_FIELD_OPTIONS,
 	KanbanPreset,
-	KanbanSortDirection,
-	KanbanSortEmptyPlacement,
 	KanbanSortMode,
-	KanbanSortRule,
 	KanbanSwimlaneBy,
 	createDefaultKanbanSortRules,
 	createKanbanPresetId,
@@ -149,6 +145,7 @@ import {
 	resolveTableParentSearchVisibleTaskIds,
 	resolveTableSearchScopedTasks,
 } from './table/table-search-scope';
+import { getKanbanSortFieldOptions, renderKanbanSortControls } from './kanban/kanban-sort-controls';
 import { KanbanPresetQuickSettingsModal } from './kanban/kanban-preset-quick-settings-modal';
 import { OperonIndexer } from '../indexer/indexer';
 import { ConfirmActionModal } from './confirm-action-modal';
@@ -9663,74 +9660,16 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 			? 'operon-kanban-sort-rules operon-kanban-column-sort-rules'
 			: 'operon-kanban-sort-rules operon-kanban-board-sort-rules');
 
+		const fields = getKanbanSortFieldOptions(getManagedCustomFieldOptions(this.settings.keyMappings));
 		configuration.sortRules.forEach((rule, index) => {
 			const row = section.createDiv('operon-kanban-sort-row');
 			const ruleIndex = String(index + 1);
-
-			row.createSpan({ text: t('settings', 'kanbanSortBy'), cls: 'operon-kanban-sort-label' });
-
-			const fieldSelect = row.createEl('select', {
-				cls: 'operon-kanban-sort-select',
-			});
-			setAccessibleLabelWithoutTooltip(
-				fieldSelect,
-				t('settings', 'kanbanSortFieldAria', { index: ruleIndex }),
-			);
-			for (const option of this.getKanbanSortFieldOptions()) {
-				fieldSelect.add(new Option(option.label, option.value));
-			}
-			fieldSelect.value = rule.field;
-			fieldSelect.addEventListener('change', settingsAsyncHandler('settings kanban sort field change failed', async () => {
+			renderKanbanSortControls(row, rule, ruleIndex, fields, async (edit, redraw) => {
 				await this.updateKanbanPreset(preset.id, current => {
-					this.updateKanbanSortConfiguration(current, statusId, target => {
-						target.sortRules[index].field = fieldSelect.value;
-					});
+					this.updateKanbanSortConfiguration(current, statusId, target => edit(target.sortRules[index]));
 				});
-			}));
-
-			const directionLabel = t('settings', 'kanbanSortDirectionAria', {
-				index: ruleIndex,
-				direction: this.formatKanbanSortDirection(rule.direction),
+				if (redraw) this.redisplayPreservingScroll();
 			});
-			const directionButton = row.createEl('button', {
-				cls: 'operon-kanban-sort-toggle operon-kanban-sort-direction-toggle',
-				attr: {
-					type: 'button',
-				},
-			});
-			setAccessibleLabelWithoutTooltip(directionButton, directionLabel);
-			setIcon(directionButton, rule.direction === 'asc' ? 'arrow-down-a-z' : 'arrow-down-z-a');
-			applyOperonTooltip(directionButton, directionLabel);
-			directionButton.addEventListener('click', settingsAsyncHandler('settings kanban sort direction change failed', async () => {
-				await this.updateKanbanPreset(preset.id, current => {
-					this.updateKanbanSortConfiguration(current, statusId, target => {
-						target.sortRules[index].direction = target.sortRules[index].direction === 'asc' ? 'desc' : 'asc';
-					});
-				});
-				this.redisplayPreservingScroll();
-			}));
-
-			const emptyLabel = t('settings', 'kanbanSortEmptyAria', {
-				index: ruleIndex,
-				placement: this.formatKanbanSortEmpty(rule.empty),
-			});
-			const emptyButton = row.createEl('button', {
-				text: this.formatKanbanSortEmpty(rule.empty),
-				cls: 'operon-kanban-sort-toggle',
-				attr: {
-					type: 'button',
-				},
-			});
-			setAccessibleLabelWithoutTooltip(emptyButton, emptyLabel);
-			applyOperonTooltip(emptyButton, emptyLabel);
-			emptyButton.addEventListener('click', settingsAsyncHandler('settings kanban sort empty placement change failed', async () => {
-				await this.updateKanbanPreset(preset.id, current => {
-					this.updateKanbanSortConfiguration(current, statusId, target => {
-						target.sortRules[index].empty = target.sortRules[index].empty === 'last' ? 'first' : 'last';
-					});
-				});
-				this.redisplayPreservingScroll();
-			}));
 
 			const upLabel = t('settings', 'kanbanSortMoveUpAria', { index: ruleIndex });
 			const upButton = row.createEl('button', {
@@ -9951,14 +9890,6 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 		const message = container.createDiv('operon-kanban-manual-sort-message');
 		message.createDiv({ text: t('settings', 'kanbanManualOrderingActive') });
 		message.createDiv({ text: t('settings', 'kanbanManualOrderingDesc') });
-	}
-
-	private formatKanbanSortDirection(direction: KanbanSortDirection): string {
-		return direction === 'desc' ? t('settings', 'kanbanSortDesc') : t('settings', 'kanbanSortAsc');
-	}
-
-	private formatKanbanSortEmpty(empty: KanbanSortEmptyPlacement): string {
-		return empty === 'first' ? t('settings', 'kanbanSortEmptyFirst') : t('settings', 'kanbanSortEmptyLast');
 	}
 
 	private renderCalendarPresetRow(
@@ -10592,27 +10523,6 @@ private statusDockSectionLabel(id: StatusDockSectionId): string {
 		const key = `kanbanSwimlane_${value}`;
 		const localized = t('settings', key);
 		return localized === key ? value : localized;
-	}
-
-	private getKanbanSortFieldOptions(): Array<{ value: KanbanSortRule['field']; label: string }> {
-		return [
-			...KANBAN_SORT_FIELD_OPTIONS.map(option => ({
-				value: option.value,
-				label: this.getKanbanSortFieldLabel(option),
-			})),
-			...getManagedCustomFieldOptions(this.settings.keyMappings).map(option => ({
-				value: option.field,
-				label: option.label,
-			})),
-		];
-	}
-
-	private getKanbanSortFieldLabel(option: typeof KANBAN_SORT_FIELD_OPTIONS[number]): string {
-		const key = option.value === 'projectSerial'
-			? 'projectSerials'
-			: `kanbanSortField_${option.value}`;
-		const localized = t('settings', key);
-		return localized === key ? option.label : localized;
 	}
 
 	private parseKanbanSwimlaneBy(value: string): KanbanSwimlaneBy | null {

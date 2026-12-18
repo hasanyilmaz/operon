@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3980,
-  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
+  "keyCount": 3981,
+  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -1987,6 +1987,7 @@
       "kanbanNoPipeline": "Nessuna pipeline",
       "kanbanNoSwimlane": "Nessuna corsia",
       "kanbanNoSwimlanes": "Nessuna corsia",
+      "kanbanPinnedFirst": "Prima le fissate",
       "kanbanPipeline": "Pipeline",
       "kanbanPipelineColumnSorting": "Ordinamento colonne pipeline",
       "kanbanPipelineDesc": "Le colonne vengono generate dagli stati della pipeline selezionata.",
@@ -2017,7 +2018,6 @@
       "kanbanSortEmptyAria": "Valori vuoti regola di ordinamento {{index}}: {{placement}}",
       "kanbanSortEmptyFirst": "Prima",
       "kanbanSortEmptyLast": "Ultimo",
-      "kanbanSortEmptyTooltip": "Valori vuoti per ultimi o per primi",
       "kanbanSortFieldAria": "Campo regola di ordinamento {{index}}",
       "kanbanSortField_alphabetical": "Alfabetico",
       "kanbanSortField_dateCancelled": "Data di annullamento",
@@ -2078,6 +2078,7 @@
       "kanbanTaskShowSubtaskProgressDesc": "Mostra una sottile barra di avanzamento tra il titolo dell'attività e i chip per le sotto-attività discendenti sulle schede Kanban.",
       "kanbanTaskSubtaskActionDesc": "Mostra il chip azione aggiungi sotto-attività sulle schede Kanban.",
       "kanbanTitle": "Kanban",
+      "kanbanUnpinnedFirst": "Prima le non fissate",
       "keepInlineTasksWithParent": "Mantieni le attività inline esistenti accanto alla loro attività padre",
       "keepInlineTasksWithParentDesc": "Sposta un’attività inline esistente quando ne cambi il padre o la modifichi in un file diverso da quello del padre. Include le sue caselle di controllo; le sottoattività restano al loro posto.",
       "keyMappings": "Mappatura proprietà attività",
@@ -4025,5 +4026,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "d57de892785a5e3a31189910111080859bc65e73182053fd0b62be3115853155"
+  "sourceVersion": "aa82b0c79bcd1cf751216a713340947f1817536dd7d4af1759a7cf935b39c17e"
 }

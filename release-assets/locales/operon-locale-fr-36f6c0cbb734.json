@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3980,
-  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
+  "keyCount": 3981,
+  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -1987,6 +1987,7 @@
       "kanbanNoPipeline": "Aucun pipeline",
       "kanbanNoSwimlane": "Aucun couloir",
       "kanbanNoSwimlanes": "Aucun couloir",
+      "kanbanPinnedFirst": "Épinglées en premier",
       "kanbanPipeline": "Pipeline",
       "kanbanPipelineColumnSorting": "Tri des colonnes du pipeline",
       "kanbanPipelineDesc": "Les colonnes sont générées à partir des statuts du pipeline sélectionné.",
@@ -2017,7 +2018,6 @@
       "kanbanSortEmptyAria": "Valeurs vides de la règle de tri {{index}} : {{placement}}",
       "kanbanSortEmptyFirst": "En premier",
       "kanbanSortEmptyLast": "En dernier",
-      "kanbanSortEmptyTooltip": "Valeurs vides en dernier ou en premier",
       "kanbanSortFieldAria": "Champ de la règle de tri {{index}}",
       "kanbanSortField_alphabetical": "Alphabétique",
       "kanbanSortField_dateCancelled": "Date d'annulation",
@@ -2078,6 +2078,7 @@
       "kanbanTaskShowSubtaskProgressDesc": "Affiche une fine barre de progression entre le titre de la tâche et les badges pour les sous-tâches descendantes sur les cartes Kanban.",
       "kanbanTaskSubtaskActionDesc": "Affiche la puce d'action d'ajout de sous-tâche sur les cartes Kanban.",
       "kanbanTitle": "Kanban",
+      "kanbanUnpinnedFirst": "Non épinglées en premier",
       "keepInlineTasksWithParent": "Garder les tâches en ligne existantes auprès de leur parent",
       "keepInlineTasksWithParentDesc": "Déplace une tâche en ligne existante lorsque vous changez son parent ou la modifiez dans un autre fichier que celui du parent. Ses propres cases à cocher sont incluses ; les sous-tâches restent en place.",
       "keyMappings": "Correspondance des propriétés de tâche",
@@ -4025,5 +4026,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "8e64da3d31dbbaf00e54fcfc37f1a5b44f37ac91ed6ba6496cafcf41fbd6ecfe"
+  "sourceVersion": "f916982658276da670cab7ab83ce62bfe27572d0162550b92f828232982e56a0"
 }

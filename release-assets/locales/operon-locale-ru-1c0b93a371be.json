@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3980,
-  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
+  "keyCount": 3981,
+  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -1987,6 +1987,7 @@
       "kanbanNoPipeline": "Нет конвейера",
       "kanbanNoSwimlane": "Без дорожки",
       "kanbanNoSwimlanes": "Без дорожек",
+      "kanbanPinnedFirst": "Сначала закреплённые",
       "kanbanPipeline": "Конвейер",
       "kanbanPipelineColumnSorting": "Сортировка колонок процесса",
       "kanbanPipelineDesc": "Столбцы создаются на основе статусов выбранного конвейера.",
@@ -2017,7 +2018,6 @@
       "kanbanSortEmptyAria": "Пустые значения правила сортировки {{index}}: {{placement}}",
       "kanbanSortEmptyFirst": "Сначала",
       "kanbanSortEmptyLast": "В конце",
-      "kanbanSortEmptyTooltip": "Пустые значения в конце или в начале",
       "kanbanSortFieldAria": "Поле правила сортировки {{index}}",
       "kanbanSortField_alphabetical": "По алфавиту",
       "kanbanSortField_dateCancelled": "Дата отмены",
@@ -2078,6 +2078,7 @@
       "kanbanTaskShowSubtaskProgressDesc": "Показывает тонкую полосу прогресса между заголовком задачи и чипами для вложенных подзадач на карточках канбана.",
       "kanbanTaskSubtaskActionDesc": "Показывать чип действия добавления подзадачи на карточках канбана.",
       "kanbanTitle": "Канбан",
+      "kanbanUnpinnedFirst": "Сначала незакреплённые",
       "keepInlineTasksWithParent": "Хранить существующие встроенные задачи рядом с родительской",
       "keepInlineTasksWithParentDesc": "Перемещает существующую встроенную задачу при смене родителя или редактировании в другом файле. Собственные флажки задачи переносятся вместе с ней; подзадачи остаются на месте.",
       "keyMappings": "Сопоставление полей задачи",
@@ -4025,5 +4026,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "99c35cacc4337f6921ea5ebd796470db5ca0253b7713026f0e618948a63805b2"
+  "sourceVersion": "b9b01934ef3fd4a5e1b9d2ce31264d31e10ab4f8cd1d6a99f06cb59a0df6ddd3"
 }

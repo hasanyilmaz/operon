@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3980,
-  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
+  "keyCount": 3981,
+  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -1987,6 +1987,7 @@
       "kanbanNoPipeline": "Sin flujo de trabajo",
       "kanbanNoSwimlane": "Sin carril",
       "kanbanNoSwimlanes": "Sin carriles",
+      "kanbanPinnedFirst": "Fijadas primero",
       "kanbanPipeline": "Flujo de trabajo",
       "kanbanPipelineColumnSorting": "Orden de columnas del pipeline",
       "kanbanPipelineDesc": "Las columnas se generan a partir de los estados del flujo de trabajo seleccionado.",
@@ -2017,7 +2018,6 @@
       "kanbanSortEmptyAria": "Valores vacíos de la regla de orden {{index}}: {{placement}}",
       "kanbanSortEmptyFirst": "Primero",
       "kanbanSortEmptyLast": "Último",
-      "kanbanSortEmptyTooltip": "Valores vacíos al final o al principio",
       "kanbanSortFieldAria": "Campo de la regla de orden {{index}}",
       "kanbanSortField_alphabetical": "Alfabético",
       "kanbanSortField_dateCancelled": "Fecha de cancelación",
@@ -2078,6 +2078,7 @@
       "kanbanTaskShowSubtaskProgressDesc": "Muestra una barra fina de progreso entre el título de la tarea y los chips para subtareas descendientes en tarjetas Kanban.",
       "kanbanTaskSubtaskActionDesc": "Mostrar el chip de acción para añadir subtarea en las tarjetas Kanban.",
       "kanbanTitle": "Kanban",
+      "kanbanUnpinnedFirst": "Sin fijar primero",
       "keepInlineTasksWithParent": "Mantener las tareas en línea existentes junto a su tarea principal",
       "keepInlineTasksWithParentDesc": "Mueve una tarea en línea existente cuando cambias su tarea principal o la editas desde un archivo diferente. Incluye sus propias casillas; las subtareas permanecen en su lugar.",
       "keyMappings": "Asignación de propiedades de tareas",
@@ -4025,5 +4026,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "3f0ffab1a44254a2c8921cf15c68986cc4176f4ee9c97faa42f58bf99bc63adc"
+  "sourceVersion": "1cffad69513d48bbb3ef5697a258b81b12bf510673b8d26685ef25168bed8ae7"
 }

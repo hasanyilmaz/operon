@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3980,
-  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
+  "keyCount": 3981,
+  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -1987,6 +1987,7 @@
       "kanbanNoPipeline": "無工作流",
       "kanbanNoSwimlane": "無泳道",
       "kanbanNoSwimlanes": "無泳道",
+      "kanbanPinnedFirst": "已釘選優先",
       "kanbanPipeline": "工作流",
       "kanbanPipelineColumnSorting": "流程欄排序",
       "kanbanPipelineDesc": "列由所選工作流的狀態生成。",
@@ -2017,7 +2018,6 @@
       "kanbanSortEmptyAria": "排序規則 {{index}} 空值：{{placement}}",
       "kanbanSortEmptyFirst": "置前",
       "kanbanSortEmptyLast": "置後",
-      "kanbanSortEmptyTooltip": "空值置後或置前",
       "kanbanSortFieldAria": "排序規則 {{index}} 欄位",
       "kanbanSortField_alphabetical": "按字母",
       "kanbanSortField_dateCancelled": "取消日期",
@@ -2078,6 +2078,7 @@
       "kanbanTaskShowSubtaskProgressDesc": "在看板卡片的任務標題和資訊標籤之間，為後代子任務顯示一條細進度軌道。",
       "kanbanTaskSubtaskActionDesc": "在看板卡片上顯示新增子任務操作標籤。",
       "kanbanTitle": "看板",
+      "kanbanUnpinnedFirst": "未釘選優先",
       "keepInlineTasksWithParent": "將現有行內任務保留在父任務旁",
       "keepInlineTasksWithParentDesc": "變更父任務時，或編輯與父任務不在同一檔案中的現有行內任務時，移動該任務。包含任務本身的核取方塊；子任務保留在原處。",
       "keyMappings": "任務屬性對映",
@@ -4025,5 +4026,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "ebf6227d8944325a65a7f4409c2727c978abdec386abf9626556548fbf1607c9"
+  "sourceVersion": "47ca4442460eebbac231744a556a26b3e4d8bedc78a5859012887d819424fa78"
 }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3980,
-  "keyFingerprint": "17c7673abc20d8619d764ddb467c34d63c0bad9442ff227fac022bc325f4e119",
+  "keyCount": 3981,
+  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -1987,6 +1987,7 @@
       "kanbanNoPipeline": "Kein Arbeitsablauf",
       "kanbanNoSwimlane": "Keine Swimlane",
       "kanbanNoSwimlanes": "Keine Swimlanes",
+      "kanbanPinnedFirst": "Angeheftete zuerst",
       "kanbanPipeline": "Arbeitsablauf",
       "kanbanPipelineColumnSorting": "Sortierung nach Pipeline-Spalte",
       "kanbanPipelineDesc": "Die Spalten werden aus den ausgewählten Arbeitsablaufstatus erzeugt.",
@@ -2017,7 +2018,6 @@
       "kanbanSortEmptyAria": "Leere Werte der Sortierregel {{index}}: {{placement}}",
       "kanbanSortEmptyFirst": "Zuerst",
       "kanbanSortEmptyLast": "Zuletzt",
-      "kanbanSortEmptyTooltip": "Leere Werte zuletzt oder zuerst",
       "kanbanSortFieldAria": "Feld der Sortierregel {{index}}",
       "kanbanSortField_alphabetical": "Alphabetisch",
       "kanbanSortField_dateCancelled": "Abbruchdatum",
@@ -2078,6 +2078,7 @@
       "kanbanTaskShowSubtaskProgressDesc": "Zeigt auf Kanban-Karten eine schmale Fortschrittsleiste zwischen Aufgabentitel und Chips für Unteraufgaben-Bäume.",
       "kanbanTaskSubtaskActionDesc": "Zeigt den Unteraufgabe-hinzufügen-Aktions-Chip auf Kanban-Karten.",
       "kanbanTitle": "Kanban",
+      "kanbanUnpinnedFirst": "Nicht angeheftete zuerst",
       "keepInlineTasksWithParent": "Bestehende Inline-Aufgaben beim übergeordneten Task behalten",
       "keepInlineTasksWithParentDesc": "Verschiebt eine bestehende Inline-Aufgabe, wenn Sie ihre übergeordnete Aufgabe ändern oder sie in einer anderen Datei bearbeiten. Eigene Kontrollkästchen werden mitgenommen; Unteraufgaben bleiben an ihrem Ort.",
       "keyMappings": "Aufgabeneigenschaften-Zuordnung",
@@ -4025,5 +4026,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "a43db030115faa15913ccb5040bbe2c761982d51bac6a467a634dca0d6ed62a4"
+  "sourceVersion": "1b5c267fef8f3d94f71604a6087b8dd139f8104b66103b8243043eb71c0062d5"
 }

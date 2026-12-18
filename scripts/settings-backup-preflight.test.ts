@@ -372,6 +372,24 @@ test('vault references require field-level decisions without discarding other Ge
 	assert.ok(skipped.preview.summary.skippedGroups > 0);
 });
 
+test('Kanban pin sorting survives settings backup without a custom key', () => {
+	const target = representativeSettings();
+	const source = clone(target);
+	const preset = source.kanbanPresets[0];
+	preset.sortRules = [{ field: '@pinned', direction: 'desc', empty: 'last' }];
+	preset.columnSortOverrides = [{
+		statusId: source.pipelines.find(p => p.id === preset.pipelineId)!.statuses[0].id,
+		sortMode: 'automatic', sortRules: [{ field: '@pinned', direction: 'asc', empty: 'last' }],
+	}];
+	const result = preflightOperonSettingsBackupRestoreV1({
+		sourceJson: exportJson(source), targetSnapshot: targetSnapshot(target), selectedGroups: ['kanban'],
+	});
+	assert.ok(result.ok);
+	const restored = result.restorePlan?.candidateSettings.kanbanPresets[0];
+	assert.deepEqual(restored?.sortRules, preset.sortRules);
+	assert.deepEqual(restored?.columnSortOverrides, preset.columnSortOverrides);
+});
+
 test('selection preserves target groups and reverse dependency breakage blocks the plan', () => {
 	const source = representativeSettings();
 	const target = migrateSettings({

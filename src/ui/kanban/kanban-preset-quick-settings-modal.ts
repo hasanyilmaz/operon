@@ -1,5 +1,6 @@
 import { localWeekNumbering } from '../../core/periodic-note-path';
 import { KANBAN_COLUMN_WIDTH_OPTIONS, KANBAN_CELL_HEIGHT_OPTIONS, resolveKanbanPresetLayout } from '../../types/settings';
+import { getKanbanSortFieldOptions, renderKanbanSortControls } from './kanban-sort-controls';
 import { renderKanbanAxisSettings, renderKanbanTaskCounts } from './kanban-axis-settings';
 import { createKanbanPropertyAccess } from '../../core/kanban-axis-properties';
 import { buildKanbanGroupingSnapshot } from '../../systems/kanban-grouping';
@@ -7,21 +8,16 @@ import { getNativePropertyIndex } from '../../indexer/native-property-index';
 import { KanbanPickerSession } from './kanban-picker-session';
 import type { IndexedTask } from '../../types/fields';
 import { cloneKanbanAxesPayload, resolveKanbanAxes } from '../../core/kanban-axis-model';
-import { App, DropdownComponent, Modal, Notice, Setting, setIcon } from 'obsidian';
+import { App, DropdownComponent, Modal, Notice, Setting } from 'obsidian';
 import { APPEARANCE_SCHEME_LIGHT_OPTIONS, APPEARANCE_SCHEME_DARK_OPTIONS, addAppearanceSchemeOptions } from '../appearance-schemes';
 import {
-	KANBAN_SORT_FIELD_OPTIONS,
 	KanbanAppearanceMode,
 	cloneKanbanColumnSortOverrides,
 	KanbanPreset,
-	KanbanSortDirection,
-	KanbanSortEmptyPlacement,
 	KanbanSortMode,
-	KanbanSortRule,
 	normalizeKanbanCardImageSource,
 } from '../../types/kanban';
 import type { FilterSet, OperonSettings } from '../../types/settings';
-import { bindOperonHoverTooltip } from '../operon-hover-tooltip';
 import {
 	KANBAN_TASK_COLOR_SOURCES,
 	addTaskColorSourceOptions,
@@ -422,50 +418,16 @@ export class KanbanPresetQuickSettingsModal extends Modal {
 			? 'operon-kanban-sort-rules operon-kanban-column-sort-rules'
 			: 'operon-kanban-sort-rules operon-kanban-board-sort-rules');
 
+		const fields = getKanbanSortFieldOptions(getManagedCustomFieldOptions(this.options.getSettings().keyMappings));
 		configuration.sortRules.forEach((rule, index) => {
 			const row = section.createDiv('operon-kanban-sort-row');
-
-			row.createSpan({ cls: 'operon-kanban-sort-label', text: t('settings', 'kanbanSortBy') });
-
-			const fieldSelect = row.createEl('select', { cls: 'operon-kanban-sort-select' });
-			for (const option of this.getKanbanSortFieldOptions()) {
-				fieldSelect.add(new Option(option.label, option.value));
-			}
-			fieldSelect.value = rule.field;
-			fieldSelect.addEventListener('change', settingsAsyncHandler('kanban preset sort field change failed', async () => {
+			const ruleIndex = String(index + 1);
+			renderKanbanSortControls(row, rule, ruleIndex, fields, async (edit, redraw) => {
 				await this.updatePreset(current => {
-					this.updateSortConfiguration(current, statusId, target => {
-						target.sortRules[index].field = fieldSelect.value;
-					});
+					this.updateSortConfiguration(current, statusId, target => edit(target.sortRules[index]));
 				});
-			}));
-
-			const directionLabel = this.formatSortDirection(rule.direction);
-			const directionButton = row.createEl('button', {
-				cls: 'operon-kanban-sort-toggle operon-kanban-sort-direction-toggle',
-				attr: { type: 'button', 'aria-label': directionLabel },
+				if (redraw) this.renderPreservingScroll();
 			});
-			setIcon(directionButton, rule.direction === 'asc' ? 'arrow-down-a-z' : 'arrow-down-z-a');
-			bindOperonHoverTooltip(directionButton, { content: directionLabel, taskColor: null });
-			directionButton.addEventListener('click', settingsAsyncHandler('kanban preset sort direction change failed', async () => {
-				await this.updatePreset(current => {
-					this.updateSortConfiguration(current, statusId, target => {
-						target.sortRules[index].direction = target.sortRules[index].direction === 'asc' ? 'desc' : 'asc';
-					});
-				});
-				this.renderPreservingScroll();
-			}));
-
-			const emptyButton = row.createEl('button', { cls: 'operon-kanban-sort-toggle', text: this.formatSortEmpty(rule.empty) });
-			bindOperonHoverTooltip(emptyButton, { content: t('settings', 'kanbanSortEmptyTooltip'), taskColor: null });
-			emptyButton.addEventListener('click', settingsAsyncHandler('kanban preset sort empty placement change failed', async () => {
-				await this.updatePreset(current => {
-					this.updateSortConfiguration(current, statusId, target => {
-						target.sortRules[index].empty = target.sortRules[index].empty === 'last' ? 'first' : 'last';
-					});
-				});
-				this.renderPreservingScroll();
-			}));
 
 			const upButton = row.createEl('button', { cls: 'operon-kanban-sort-icon-button', text: '↑' });
 			upButton.disabled = index === 0;
@@ -696,35 +658,6 @@ export class KanbanPresetQuickSettingsModal extends Modal {
 					});
 				});
 			});
-	}
-
-	private getKanbanSortFieldOptions(): Array<{ value: KanbanSortRule['field']; label: string }> {
-		return [
-			...KANBAN_SORT_FIELD_OPTIONS.map(option => ({
-				value: option.value,
-				label: this.getKanbanSortFieldLabel(option),
-			})),
-			...getManagedCustomFieldOptions(this.options.getSettings().keyMappings).map(option => ({
-				value: option.field,
-				label: option.label,
-			})),
-		];
-	}
-
-	private getKanbanSortFieldLabel(option: typeof KANBAN_SORT_FIELD_OPTIONS[number]): string {
-		const key = option.value === 'projectSerial'
-			? 'projectSerials'
-			: `kanbanSortField_${option.value}`;
-		const localized = t('settings', key);
-		return localized === key ? option.label : localized;
-	}
-
-	private formatSortDirection(direction: KanbanSortDirection): string {
-		return direction === 'desc' ? t('settings', 'kanbanSortDesc') : t('settings', 'kanbanSortAsc');
-	}
-
-	private formatSortEmpty(empty: KanbanSortEmptyPlacement): string {
-		return empty === 'first' ? t('settings', 'kanbanSortEmptyFirst') : t('settings', 'kanbanSortEmptyLast');
 	}
 
 	private getPreset(): KanbanPreset | null {

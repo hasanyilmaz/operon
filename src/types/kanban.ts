@@ -22,8 +22,10 @@ export type KanbanSwimlaneBy = BuiltInKanbanSwimlaneBy | KanbanCustomFieldKey;
 export type KanbanColorSource = KanbanTaskColorSource;
 export type KanbanCardImageSource = 'none' | 'taskImage' | 'taskGalleryFirst' | 'taskGalleryLast';
 export type KanbanAppearanceMode = 'theme' | 'anupuccin-light' | 'anupuccin-dark' | 'catppuccin-dark' | 'atom-light' | 'atom-dark' | 'flexoki-light' | 'flexoki-dark';
+// The @ prefix keeps pin state distinct from custom properties named pinned.
 export type BuiltInKanbanSortField =
 	| 'alphabetical'
+	| '@pinned'
 	| 'priority'
 	| 'dateDue'
 	| 'dateScheduled'
@@ -312,6 +314,7 @@ export function isBuiltInKanbanSwimlaneBy(value: string | null | undefined): val
 export const KANBAN_BUILT_IN_SORT_FIELDS: BuiltInKanbanSortField[] = [
 	'alphabetical',
 	'priority',
+	'@pinned',
 	'dateDue',
 	'dateScheduled',
 	'dateStarted',
@@ -408,6 +411,7 @@ function isLegacyDefaultKanbanPreset(preset: KanbanPreset): boolean {
 export const KANBAN_SORT_FIELD_OPTIONS: Array<{ value: BuiltInKanbanSortField; label: string }> = [
 	{ value: 'alphabetical', label: 'Alphabetical' },
 	{ value: 'priority', label: 'Priority' },
+	{ value: '@pinned', label: 'Pinned' },
 	{ value: 'dateDue', label: 'Due date' },
 	{ value: 'dateScheduled', label: 'Scheduled date' },
 	{ value: 'dateStarted', label: 'Started date' },
