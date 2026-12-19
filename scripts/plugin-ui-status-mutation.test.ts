@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DEFAULT_PIPELINES, getCheckboxToggleWorkflowStatus, getNextWorkflowStatus, resolveWorkflowStatus } from '../src/types/pipeline';
 import { readFileSync } from 'node:fs';
 import { executeFileRecurrenceTerminalTransaction } from '../src/systems/file-recurrence-terminal-transaction';
 
@@ -17,6 +18,40 @@ function includes(source: string, expected: string, message: string): void {
 function excludes(source: string, expected: string, message: string): void {
 	assert.ok(!source.includes(expected), message);
 	assertions += 1;
+}
+
+// #370: the index derives the next checkbox from the saved status, even after reloading.
+const tasks = {
+	...DEFAULT_PIPELINES[0], name: 'Tasks',
+	statuses: ['Open', 'Done'].map(label => ({
+		...DEFAULT_PIPELINES[0].statuses[0], id: label, label, isFinished: label === 'Done',
+	})),
+};
+let status = 'Tasks.Open';
+for (const expected of ['done', 'open', 'done', 'open'] as const) {
+	const current = resolveWorkflowStatus([tasks], status)!;
+	const next = getCheckboxToggleWorkflowStatus([tasks], status, current.checkbox, 'completion');
+	equal(next.checkbox, expected, 'Completion toggles without cancelling.');
+	equal(next.workflow?.checkbox, expected, 'Reindexing resolves the same state.');
+	status = next.workflow!.value;
+}
+const toggle = (value: string, checkbox: 'open' | 'done' | 'cancelled') =>
+	getCheckboxToggleWorkflowStatus(DEFAULT_PIPELINES, value, checkbox, 'completion');
+equal(toggle('Project.InProgress', 'open').workflow?.value, 'Project.Finished', 'Complete skips intermediate statuses.');
+equal(toggle('Project.Finished', 'done').workflow?.value, 'Project.Brainstorming', 'Reopen skips cancellation.');
+equal(toggle('Project.Dropped', 'cancelled').checkbox, 'open', 'Cancelled tasks reopen.');
+equal(toggle('Project.Retired', 'open').workflow, null, 'Preserve an unknown status even if its pipeline exists.');
+equal(toggle('', 'done').checkbox, 'open', 'Tasks without a status reopen directly.');
+equal(getNextWorkflowStatus(DEFAULT_PIPELINES, 'Project.Brainstorming')?.value, 'Project.Planned', 'Follow pipeline keeps its order.');
+equal(getCheckboxToggleWorkflowStatus(DEFAULT_PIPELINES, 'Project.Finished', 'done').checkbox, 'cancelled', 'State cycling retains cancellation.');
+equal(getCheckboxToggleWorkflowStatus([tasks], 'Tasks.Done', 'done').checkbox, 'open', 'State cycling skips an absent cancellation status.');
+const [open, done] = tasks.statuses;
+for (const statuses of [[open], [done], [open, done, done]]) {
+	const current = statuses[0];
+	const checkbox = current.isFinished ? 'done' : 'open';
+	const next = getCheckboxToggleWorkflowStatus([{ ...tasks, statuses }], 'Tasks.' + current.label, checkbox, 'completion');
+	equal(next.checkbox, checkbox, 'A missing or ambiguous target cannot change task state.');
+	equal(next.workflow, null, 'No status is written for an invalid target.');
 }
 
 function extractFunctionBlock(source: string, signature: string): string {
@@ -57,6 +92,12 @@ const markDoneBody = extractFunctionBlock(mainSource, 'private async markTaskDon
 const cancelBody = extractFunctionBlock(mainSource, 'private async cancelTaskById(');
 const cycleBody = extractFunctionBlock(mainSource, 'async cycleTaskStatusById(');
 const toggleBody = extractFunctionBlock(mainSource, 'async toggleTaskById(');
+includes(toggleBody, "indexed.checkbox, 'completion'", 'Indexed completion uses the binary toggle.');
+const completion = mainSource.slice(mainSource.indexOf("id: 'toggle-completion'"), mainSource.indexOf("id: 'toggle-global-timer'"));
+includes(completion, "parsed.checkbox, 'completion'", 'Inline fallback uses the same binary toggle.');
+includes(completion, 'if (statuses.length > 1)', 'Ambiguous status fields stop the command.');
+includes(completion, 'if (parsed.operonId)', 'An index miss cannot bypass the guarded task writer.');
+includes(completion, 'this.toggleTaskById(operonId, filePath)', 'An index miss refreshes only the current file.');
 const kanbanBody = extractFunctionBlock(mainSource, 'private async handleKanbanCardDrop(');
 const editorTimerBody = extractFunctionBlock(mainSource, 'private async applyTaskEditorSaveWithActiveTimer(');
 const editorTimerMergeBody = extractFunctionBlock(mainSource, 'private applyTaskEditorTimerPayloadToParsedTask(');

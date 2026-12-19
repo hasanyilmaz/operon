@@ -21076,7 +21076,10 @@ export default class OperonPlugin extends Plugin {
 		const today = now.substring(0, 10);
 		const statusVal = task.fieldValues['status'] ?? '';
 		const toggleResolution = getCheckboxToggleWorkflowStatus(this.settings.pipelines, statusVal, task.checkbox);
-		if (toggleResolution.checkbox !== 'done') return false;
+		if (toggleResolution.checkbox !== 'done') {
+			this.showPluginUiMutationOutcome('failed-before-commit');
+			return false;
+		}
 
 		const payload: Record<string, string> = {
 			datetimeModified: now,
@@ -29078,7 +29081,10 @@ export default class OperonPlugin extends Plugin {
 				return;
 			}
 			const next = resolveTaskIconAction(this.settings, task.fieldValues['status'], task.checkbox);
-			if (!next) return;
+			if (!next) {
+				this.showPluginUiMutationOutcome('failed-before-commit');
+				return;
+			}
 			const now = localNow();
 			const payload: Record<string, string> = { datetimeModified: now };
 			if (next.status) payload['status'] = next.status;
@@ -29152,22 +29158,24 @@ export default class OperonPlugin extends Plugin {
 	 * Toggle the checkbox of a task identified by operonId.
 	 * Inline and File Tasks share the same Plugin-native persistence path.
 	 */
-	async toggleTaskById(operonId: string): Promise<void> {
+	async toggleTaskById(operonId: string, filePath?: string): Promise<void> {
 		if (this.redirectDuplicateOperonIdAction(operonId)) return;
 		const indexed = this.indexer.getTask(operonId);
 		if (!indexed) {
-			this.schedulePluginUiTaskIndexRefresh();
+			if (filePath !== '') this.schedulePluginUiTaskIndexRefresh(filePath);
 			this.showPluginUiMutationOutcome('source-missing');
+			return;
+		}
+		const statusVal = indexed.fieldValues['status'];
+		const toggleResolution = getCheckboxToggleWorkflowStatus(
+			this.settings.pipelines, statusVal, indexed.checkbox, 'completion',
+		);
+		if (toggleResolution.checkbox === indexed.checkbox) {
+			this.showPluginUiMutationOutcome('failed-before-commit');
 			return;
 		}
 		const now = localNow();
 		const today = now.substring(0, 10);
-		const statusVal = indexed.fieldValues['status'] ?? '';
-		const toggleResolution = getCheckboxToggleWorkflowStatus(
-			this.settings.pipelines,
-			statusVal,
-			indexed.checkbox,
-		);
 		const payload: Record<string, string> = { datetimeModified: now };
 		if (statusVal && toggleResolution.workflow) {
 			payload['status'] = toggleResolution.workflow.value;
@@ -39516,31 +39524,31 @@ export default class OperonPlugin extends Plugin {
 					return;
 				}
 
-				if (parsed.operonId && this.indexer.getTask(parsed.operonId)) {
+				const statuses = parsed.fields.filter(field => field.key === 'status');
+				if (statuses.length > 1) {
+					this.showPluginUiMutationOutcome('invalid-task-data');
+					return;
+				}
+				// An ID-bearing task must pass the normal dependency, timer and recurrence guards.
+				if (parsed.operonId) {
 					const operonId = parsed.operonId;
-					runAsyncAction('toggle completion command failed', () => this.toggleTaskById(operonId));
+					runAsyncAction('toggle completion command failed', () => this.toggleTaskById(operonId, filePath));
 					return;
 				}
 
-				const now = localNow();
-				const today = now.substring(0, 10);
-
-				if (parsed.checkbox === 'open') {
-					parsed.checkbox = 'done';
-					const existing = parsed.fields.find(f => f.key === 'dateCompleted');
-					if (existing) {
-						existing.value = today;
-						existing.rawValue = today;
-					} else {
-						parsed.fields.push(this.createInlineField('dateCompleted', today, 'date'));
-					}
-					parsed.fields = parsed.fields.filter(f => f.key !== 'dateCancelled');
-				} else {
-					parsed.checkbox = 'open';
-					parsed.fields = parsed.fields.filter(
-						f => f.key !== 'dateCompleted' && f.key !== 'dateCancelled'
-					);
+				const next = getCheckboxToggleWorkflowStatus(
+					this.settings.pipelines, statuses[0]?.value, parsed.checkbox, 'completion',
+				);
+				if (next.checkbox === parsed.checkbox) {
+					this.showPluginUiMutationOutcome('failed-before-commit');
+					return;
 				}
+				const now = localNow();
+				parsed.checkbox = next.checkbox;
+				if (next.workflow) this.setParsedTaskField(parsed, 'status', next.workflow.value, 'text');
+				if (next.checkbox === 'done') this.setParsedTaskField(parsed, 'dateCompleted', now.slice(0, 10), 'date');
+				parsed.fields = parsed.fields.filter(field =>
+					field.key !== 'dateCancelled' && (next.checkbox === 'done' || field.key !== 'dateCompleted'));
 
 				this.normalizeParsedTaskCreatedTimestamp(parsed);
 				this.touchParsedTaskModifiedTimestamp(parsed, now);
