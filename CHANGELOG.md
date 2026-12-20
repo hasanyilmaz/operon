@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed **Toggle task completion** getting stuck on Done or recording a cancellation when reopening a task. **Cycle task state** now skips cancellation when the pipeline has no Cancelled status. ([#370](https://github.com/hasanyilmaz/operon/issues/370))
+- Fixed text sitting too close to the bottom of the **Task Editor**’s Description and Notes fields and the **Property Editor**’s Notes field.
 - Fixed **Scheduled** appearing read-only in the **Task Editor** when a mapped text property held a valid date. If two properties map to Scheduled, the editor asks which one to keep.
 - Fixed clicks on **Due** and **Scheduled** sometimes failing to open the date picker when the task refreshed.
 - Fixed rapid edits in the **Task Editor** triggering false conflict warnings or overwriting newer property values.
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Validation
 
 - Passed **5,350/5,350** local regression tests, **185/185** Task Editor tests, **237/237** Kanban tests, and **205/205** task status checks.
+- Passed **216/216** text layout checks with the default Obsidian theme and Iridium.
 
 ## [4.11.0] - 2026-12-16
 
