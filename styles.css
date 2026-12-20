@@ -11680,7 +11680,7 @@ body .operon-task-editor button.operon-editor-tracking-session-action.is-danger:
 }
 
 .operon-task-editor-compact-text-host:is(.is-description, .is-notes)
-	.operon-compact-markdown-editor .cm-content,
+	.operon-compact-markdown-editor .cm-editor .cm-scroller .cm-content,
 .operon-task-editor-compact-text-host:is(.is-description, .is-notes)
 	.operon-compact-markdown-editor-fallback {
 	padding: 8px 16px;
