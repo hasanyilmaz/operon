@@ -4669,7 +4669,7 @@ export default class OperonPlugin extends Plugin {
 		this.agentRuntimeContextBridge = new ContextBridgeV1(
 			provider,
 			() => this.requireAgentRuntimeCatalogProjection(),
-			new RuntimeContextCursorCodecV1(getActiveWindow().crypto),
+			new RuntimeContextCursorCodecV1(window.crypto),
 			(request, contiguous) => this.evaluateAgentRuntimeSavedFilter(request, contiguous),
 		);
 	}
