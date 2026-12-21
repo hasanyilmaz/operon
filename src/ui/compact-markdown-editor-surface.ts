@@ -7,6 +7,7 @@ import type {
 	CompactTaskTextDraft,
 	CompactTaskTextPolicy,
 } from '../core/compact-task-text';
+import { iterateMarkdownFencedBlocks } from '../core/markdown-fenced-lines';
 import { getOwnerWindow } from '../core/dom-compat';
 import {
 	CompactMarkdownEditorController,
@@ -36,7 +37,7 @@ export interface CompactMarkdownEditorSurfaceOptions {
 	onUserChange?: (draft: CompactTaskTextDraft) => void;
 	onSelectionChange?: () => void;
 	/** Lets an owning surface handle local navigation before compact key intents run. */
-	onKeyDown?: (event: KeyboardEvent) => boolean;
+	onKeyDown?: (event: KeyboardEvent, view?: EditorView) => boolean;
 	/** Keeps a host-owned textarea fallback sized without coupling this shared surface to host CSS. */
 	onTextareaLayout?: (textarea: HTMLTextAreaElement) => void;
 	onIntent: (intent: Exclude<CompactEditorKeyIntent, 'none' | 'insert-line-break'>) => void;
@@ -74,7 +75,7 @@ interface CompactEditorBackendCallbacks {
 	onSelectionChange(): void;
 	onCompositionStart(): void;
 	onCompositionEnd(value: string, selection: CompactTextSelection): void;
-	onKeyDown(event: KeyboardEvent): boolean;
+	onKeyDown(event: KeyboardEvent, view?: EditorView): boolean;
 }
 
 interface CompactEditorBackendInput {
@@ -138,7 +139,7 @@ export function createCompactMarkdownEditorSurface(
 		onSelectionChange: () => {
 			if (!destroyed) options.onSelectionChange?.();
 		},
-		onKeyDown: event => {
+		onKeyDown: (event, view) => {
 			if (destroyed) return false;
 			if (
 				event.isComposing
@@ -147,7 +148,7 @@ export function createCompactMarkdownEditorSurface(
 			) {
 				return false;
 			}
-			if (options.onKeyDown?.(event)) return true;
+			if (options.onKeyDown?.(event, view)) return true;
 			const intent = resolveCompactEditorKeyIntent({
 				key: event.key,
 				shiftKey: event.shiftKey,
@@ -357,7 +358,7 @@ function createEmbeddedEventExtension(
 	setCompositionEndTimer: (timer: number) => void,
 ): Extension {
 	return Prec.highest(EditorView.domEventHandlers({
-		keydown: event => callbacks.onKeyDown(event),
+		keydown: (event, view) => callbacks.onKeyDown(event, view),
 		keyup: () => {
 			callbacks.onSelectionChange();
 			return false;
@@ -386,6 +387,45 @@ function createEmbeddedEventExtension(
 			return false;
 		},
 	}));
+}
+
+export function continueNoteBullet(event: KeyboardEvent, view?: EditorView): boolean {
+	if (event.key !== 'Enter' || !event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false;
+	const textarea = event.currentTarget as HTMLTextAreaElement;
+	let line: string, from: number;
+	if (view) {
+		const { selection, doc } = view.state;
+		if (selection.ranges.length !== 1 || !selection.main.empty) return false;
+		const current = doc.lineAt(selection.main.head);
+		if (current.to !== selection.main.head) return false;
+		line = current.text;
+		from = current.from;
+	} else {
+		const { value, selectionStart: pos, selectionEnd } = textarea;
+		if (pos !== selectionEnd || (pos < value.length && value[pos] !== '\n')) return false;
+		from = value.lastIndexOf('\n', pos - 1) + 1;
+		line = value.slice(from, pos);
+	}
+	const prefix = /^[ \t]*[-+*][ \t]+(?=\S)(?!\[[^\]]\](?:\s|$))/u.exec(line)?.[0];
+	if (!prefix || /^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,})$/u.test(line)) return false;
+	// The persisted note trims leading whitespace, so its first bullet is always top-level.
+	const insert = '\n' + (from ? prefix : prefix.trimStart());
+	if (view) {
+		const { node } = view.domAtPos(view.state.selection.main.head - 1);
+		if (node.parentElement?.closest('.HyperMD-codeblock')) return false;
+		view.dispatch(view.state.replaceSelection(insert), { scrollIntoView: true, userEvent: 'input' });
+	} else {
+		const before = textarea.value.slice(0, textarea.selectionStart);
+		if (/```|~~~/u.test(before)) {
+			const end = before.split('\n').length;
+			for (const block of iterateMarkdownFencedBlocks(before)) if (block.contentEndLine === end) return false;
+		}
+		textarea.setRangeText(insert, textarea.selectionStart, textarea.selectionEnd, 'end');
+		textarea.dispatchEvent(new Event('input', { bubbles: true }));
+	}
+	event.preventDefault();
+	event.stopPropagation();
+	return true;
 }
 
 function createTextareaBackend(input: CompactEditorBackendInput): CompactEditorBackend {

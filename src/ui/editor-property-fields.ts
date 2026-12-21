@@ -44,6 +44,7 @@ import { setAccessibleLabelWithoutTooltip } from './accessibility-label';
 import { bindAssigneeChipImage } from './assignee-chip-image';
 import { TASK_EDITOR_ESCAPE_INTENT_EVENT, type CompactEditorKeyIntent } from './compact-editor-key-intent';
 import {
+	continueNoteBullet,
 	createCompactMarkdownEditorSurface,
 	type CompactMarkdownEditorSurface,
 } from './compact-markdown-editor-surface';
@@ -536,6 +537,7 @@ export abstract class EditorPropertyFields {
 			placeholder: t('taskEditor', 'notesPlaceholder'),
 			ariaLabel: t('taskEditor', 'notes'),
 			textPolicy: 'task-note',
+			onKeyDown: continueNoteBullet,
 			onTextareaLayout: textarea => this.autoSizeCompactTextarea(textarea),
 			onUserChange: draft => {
 				const value = draft.persistableValue;

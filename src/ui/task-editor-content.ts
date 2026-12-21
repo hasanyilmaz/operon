@@ -105,6 +105,7 @@ import { TrackerSession } from '../types/tracker';
 import { setAccessibleLabelWithoutTooltip } from './accessibility-label';
 export { TASK_EDITOR_ESCAPE_INTENT_EVENT } from './compact-editor-key-intent';
 import {
+continueNoteBullet,
 createCompactMarkdownEditorSurface,
 type CompactMarkdownEditorSurface,
 } from './compact-markdown-editor-surface';
@@ -1048,6 +1049,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		textarea.addEventListener('keydown', event => {
 			const legacyKeyCode = (event as unknown as { keyCode?: number }).keyCode;
 			if (event.isComposing || legacyKeyCode === 229) return;
+			if (continueNoteBullet(event)) return;
 			if (event.key !== 'Enter' || event.shiftKey) return;
 			event.preventDefault();
 			const start = textarea.selectionStart ?? textarea.value.length;
