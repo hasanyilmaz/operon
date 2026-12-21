@@ -7004,7 +7004,7 @@
       "Choose whether clicking or tapping a task icon follows the pipeline or cycles its task state.",
       "Complete task",
       "Cycle task state",
-      "Cycle through Open, Finished, and Cancelled. Returning to Open uses the pipeline’s initial status.",
+      "Open → Finished → Cancelled → Open. If the pipeline has no Cancelled status, the cycle skips it. Tasks reopen at the first open status.",
       "Follow pipeline",
       "Move to the next status in the task’s pipeline.",
       "Reopen task",

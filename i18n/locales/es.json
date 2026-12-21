@@ -966,7 +966,7 @@
 		"taskIconFollowPipeline": "Seguir el pipeline",
 		"taskIconCycleState": "Alternar estado de tarea",
 		"taskIconFollowPipelineDesc": "Pasar al siguiente estado del pipeline de la tarea.",
-		"taskIconCycleStateDesc": "Alternar entre Abierta, Completada y Cancelada. Al reabrir se usa el estado inicial del pipeline.",
+		"taskIconCycleStateDesc": "Abierta → Completada → Cancelada → Abierta. Si el pipeline no incluye el estado Cancelada, se omite ese paso. Al reabrir la tarea, vuelve al primer estado abierto.",
 		"taskIconComplete": "Completar tarea",
 		"taskIconCancel": "Cancelar tarea",
 		"taskIconReopen": "Reabrir tarea",

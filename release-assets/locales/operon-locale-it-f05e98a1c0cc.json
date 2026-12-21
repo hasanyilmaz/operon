@@ -3012,7 +3012,7 @@
       "taskIconClickActionDesc": "Scegli se un clic o un tocco sull’icona segue la pipeline o alterna lo stato dell’attività.",
       "taskIconComplete": "Completa attività",
       "taskIconCycleState": "Alterna stato attività",
-      "taskIconCycleStateDesc": "Alterna tra Aperta, Completata e Annullata. La riapertura usa lo stato iniziale della pipeline.",
+      "taskIconCycleStateDesc": "Aperta → Completata → Annullata → Aperta. Se la pipeline non prevede lo stato Annullata, il ciclo lo salta. Alla riapertura, l’attività torna al primo stato aperto.",
       "taskIconFollowPipeline": "Segui la pipeline",
       "taskIconFollowPipelineDesc": "Passa allo stato successivo nella pipeline dell’attività.",
       "taskIconReopen": "Riapri attività",
@@ -4026,5 +4026,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "aa82b0c79bcd1cf751216a713340947f1817536dd7d4af1759a7cf935b39c17e"
+  "sourceVersion": "bc12c3ed0a63d4250375ad8e3c0a33f7741073ded866aca75c0ff293b5281faf"
 }

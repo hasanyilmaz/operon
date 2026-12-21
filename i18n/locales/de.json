@@ -964,7 +964,7 @@
 		"taskIconFollowPipeline": "Pipeline folgen",
 		"taskIconCycleState": "Aufgabenzustand wechseln",
 		"taskIconFollowPipelineDesc": "Zum nächsten Status in der Pipeline der Aufgabe wechseln.",
-		"taskIconCycleStateDesc": "Zwischen Offen, Erledigt und Abgebrochen wechseln. Beim Öffnen wird der Anfangsstatus der Pipeline verwendet.",
+		"taskIconCycleStateDesc": "Offen → Erledigt → Abgebrochen → Offen. Fehlt der Status „Abgebrochen“ in der Pipeline, wird er übersprungen. Beim erneuten Öffnen erhält die Aufgabe den ersten offenen Status.",
 		"taskIconComplete": "Aufgabe abschließen",
 		"taskIconCancel": "Aufgabe abbrechen",
 		"taskIconReopen": "Aufgabe wieder öffnen",

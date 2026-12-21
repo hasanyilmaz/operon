@@ -966,7 +966,7 @@
 		"taskIconFollowPipeline": "遵循流程",
 		"taskIconCycleState": "循环切换任务状态",
 		"taskIconFollowPipelineDesc": "切换到任务流程中的下一个状态。",
-		"taskIconCycleStateDesc": "在未完成、已完成和已取消之间循环。重新打开时使用流程的初始状态。",
+		"taskIconCycleStateDesc": "未完成 → 已完成 → 已取消 → 未完成。如果流程中没有“已取消”状态，则跳过这一步。重新打开任务时，任务会回到第一个未完成状态。",
 		"taskIconComplete": "完成任务",
 		"taskIconCancel": "取消任务",
 		"taskIconReopen": "重新打开任务",

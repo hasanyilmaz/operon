@@ -966,7 +966,7 @@
 		"taskIconFollowPipeline": "パイプラインに従う",
 		"taskIconCycleState": "タスク状態を切り替える",
 		"taskIconFollowPipelineDesc": "タスクのパイプラインの次のステータスに進みます。",
-		"taskIconCycleStateDesc": "未完了、完了、キャンセルの順に切り替えます。再開時はパイプラインの初期ステータスを使います。",
+		"taskIconCycleStateDesc": "未完了 → 完了 → キャンセル → 未完了。パイプラインに「キャンセル」がない場合は、そのステップを飛ばします。タスクを再開すると、最初の未完了ステータスに戻ります。",
 		"taskIconComplete": "タスクを完了",
 		"taskIconCancel": "タスクをキャンセル",
 		"taskIconReopen": "タスクを再開",

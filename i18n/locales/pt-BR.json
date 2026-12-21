@@ -966,7 +966,7 @@
 		"taskIconFollowPipeline": "Seguir o pipeline",
 		"taskIconCycleState": "Alternar estado da tarefa",
 		"taskIconFollowPipelineDesc": "Avançar para o próximo status no pipeline da tarefa.",
-		"taskIconCycleStateDesc": "Alternar entre Aberta, Concluída e Cancelada. Reabrir usa o status inicial do pipeline.",
+		"taskIconCycleStateDesc": "Aberta → Concluída → Cancelada → Aberta. Se o pipeline não tiver o status Cancelada, o ciclo pula essa etapa. Ao ser reaberta, a tarefa volta ao primeiro status aberto.",
 		"taskIconComplete": "Concluir tarefa",
 		"taskIconCancel": "Cancelar tarefa",
 		"taskIconReopen": "Reabrir tarefa",

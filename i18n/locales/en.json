@@ -966,7 +966,7 @@
 		"taskIconFollowPipeline": "Follow pipeline",
 		"taskIconCycleState": "Cycle task state",
 		"taskIconFollowPipelineDesc": "Move to the next status in the task’s pipeline.",
-		"taskIconCycleStateDesc": "Cycle through Open, Finished, and Cancelled. Returning to Open uses the pipeline’s initial status.",
+		"taskIconCycleStateDesc": "Open → Finished → Cancelled → Open. If the pipeline has no Cancelled status, the cycle skips it. Tasks reopen at the first open status.",
 		"taskIconComplete": "Complete task",
 		"taskIconCancel": "Cancel task",
 		"taskIconReopen": "Reopen task",

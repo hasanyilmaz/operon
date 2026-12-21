@@ -3012,7 +3012,7 @@
       "taskIconClickActionDesc": "Görev ikonuna tıklamanın veya dokunmanın pipeline sırasını mı yoksa görev state döngüsünü mü izleyeceğini seçin.",
       "taskIconComplete": "Görevi tamamla",
       "taskIconCycleState": "Görev state döngüsü",
-      "taskIconCycleStateDesc": "Open, Finished ve Cancelled arasında geçiş yapar. Open durumuna dönüşte pipeline başlangıç durumu kullanılır.",
+      "taskIconCycleStateDesc": "Open → Finished → Cancelled → Open. Pipeline’da Cancelled durumu yoksa bu adım atlanır. Görev yeniden açıldığında ilk açık duruma döner.",
       "taskIconFollowPipeline": "Pipeline sırasını izle",
       "taskIconFollowPipelineDesc": "Görevin pipeline sırasındaki sonraki duruma geçer.",
       "taskIconReopen": "Görevi yeniden aç",
@@ -4026,5 +4026,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "2deb3ef3ca0b6c06c6b1d5f5d8e1e3df595a220152db475adafc4ae6d3982ccc"
+  "sourceVersion": "3b3825b61a29b446eaffffdd2f04c7b2eb0e29d4722ce26d10c08aa8f17d887a"
 }

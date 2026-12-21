@@ -3012,7 +3012,7 @@
       "taskIconClickActionDesc": "アイコンのクリックまたはタップでパイプラインに従うか、タスク状態を切り替えるかを選択します。",
       "taskIconComplete": "タスクを完了",
       "taskIconCycleState": "タスク状態を切り替える",
-      "taskIconCycleStateDesc": "未完了、完了、キャンセルの順に切り替えます。再開時はパイプラインの初期ステータスを使います。",
+      "taskIconCycleStateDesc": "未完了 → 完了 → キャンセル → 未完了。パイプラインに「キャンセル」がない場合は、そのステップを飛ばします。タスクを再開すると、最初の未完了ステータスに戻ります。",
       "taskIconFollowPipeline": "パイプラインに従う",
       "taskIconFollowPipelineDesc": "タスクのパイプラインの次のステータスに進みます。",
       "taskIconReopen": "タスクを再開",
@@ -4026,5 +4026,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "0c5daac8bb4b436646885d657cd440a52cf67b4c6498802135846d7829f87938"
+  "sourceVersion": "7924909e5c7f830027d0e26eac1b4e92789ac86a1cdecb9bf16ef1729bdb7a06"
 }

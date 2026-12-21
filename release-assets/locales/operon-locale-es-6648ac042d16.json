@@ -3012,7 +3012,7 @@
       "taskIconClickActionDesc": "Elige si pulsar o tocar el icono sigue el pipeline o cambia el estado de la tarea.",
       "taskIconComplete": "Completar tarea",
       "taskIconCycleState": "Alternar estado de tarea",
-      "taskIconCycleStateDesc": "Alternar entre Abierta, Completada y Cancelada. Al reabrir se usa el estado inicial del pipeline.",
+      "taskIconCycleStateDesc": "Abierta → Completada → Cancelada → Abierta. Si el pipeline no incluye el estado Cancelada, se omite ese paso. Al reabrir la tarea, vuelve al primer estado abierto.",
       "taskIconFollowPipeline": "Seguir el pipeline",
       "taskIconFollowPipelineDesc": "Pasar al siguiente estado del pipeline de la tarea.",
       "taskIconReopen": "Reabrir tarea",
@@ -4026,5 +4026,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "1cffad69513d48bbb3ef5697a258b81b12bf510673b8d26685ef25168bed8ae7"
+  "sourceVersion": "ee482918f83f610dc61d081eb03310342e872e608e86119655774b5d19966ab5"
 }

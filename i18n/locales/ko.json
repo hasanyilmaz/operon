@@ -980,7 +980,7 @@
 		"taskIconFollowPipeline": "파이프라인 따르기",
 		"taskIconCycleState": "작업 상태 순환",
 		"taskIconFollowPipelineDesc": "작업 파이프라인의 다음 상태로 이동합니다.",
-		"taskIconCycleStateDesc": "미완료, 완료, 취소 상태를 순환합니다. 미완료로 돌아갈 때 파이프라인의 초기 상태를 사용합니다.",
+		"taskIconCycleStateDesc": "미완료 → 완료 → 취소 → 미완료. 파이프라인에 취소 상태가 없으면 이 단계를 건너뜁니다. 작업을 다시 열면 첫 번째 미완료 상태로 돌아갑니다.",
 		"taskIconComplete": "작업 완료",
 		"taskIconCancel": "작업 취소",
 		"taskIconReopen": "작업 다시 열기",

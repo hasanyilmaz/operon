@@ -966,7 +966,7 @@
 		"taskIconFollowPipeline": "Segui la pipeline",
 		"taskIconCycleState": "Alterna stato attività",
 		"taskIconFollowPipelineDesc": "Passa allo stato successivo nella pipeline dell’attività.",
-		"taskIconCycleStateDesc": "Alterna tra Aperta, Completata e Annullata. La riapertura usa lo stato iniziale della pipeline.",
+		"taskIconCycleStateDesc": "Aperta → Completata → Annullata → Aperta. Se la pipeline non prevede lo stato Annullata, il ciclo lo salta. Alla riapertura, l’attività torna al primo stato aperto.",
 		"taskIconComplete": "Completa attività",
 		"taskIconCancel": "Annulla attività",
 		"taskIconReopen": "Riapri attività",

@@ -3012,7 +3012,7 @@
       "taskIconClickActionDesc": "选择点击或轻触任务图标时遵循流程还是循环切换任务状态。",
       "taskIconComplete": "完成任务",
       "taskIconCycleState": "循环切换任务状态",
-      "taskIconCycleStateDesc": "在未完成、已完成和已取消之间循环。重新打开时使用流程的初始状态。",
+      "taskIconCycleStateDesc": "未完成 → 已完成 → 已取消 → 未完成。如果流程中没有“已取消”状态，则跳过这一步。重新打开任务时，任务会回到第一个未完成状态。",
       "taskIconFollowPipeline": "遵循流程",
       "taskIconFollowPipelineDesc": "切换到任务流程中的下一个状态。",
       "taskIconReopen": "重新打开任务",
@@ -4026,5 +4026,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "749ca235e513524e1ee2384f4973b160bf44dcc5943343b3fa78e66f277a7c64"
+  "sourceVersion": "535cceee2108e17bc8b9287b60da68e4b056924bfda2b313af9e5d10ea1431a4"
 }

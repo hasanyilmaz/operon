@@ -966,7 +966,7 @@
 		"taskIconFollowPipeline": "Pipeline sırasını izle",
 		"taskIconCycleState": "Görev state döngüsü",
 		"taskIconFollowPipelineDesc": "Görevin pipeline sırasındaki sonraki duruma geçer.",
-		"taskIconCycleStateDesc": "Open, Finished ve Cancelled arasında geçiş yapar. Open durumuna dönüşte pipeline başlangıç durumu kullanılır.",
+		"taskIconCycleStateDesc": "Open → Finished → Cancelled → Open. Pipeline’da Cancelled durumu yoksa bu adım atlanır. Görev yeniden açıldığında ilk açık duruma döner.",
 		"taskIconComplete": "Görevi tamamla",
 		"taskIconCancel": "Görevi iptal et",
 		"taskIconReopen": "Görevi yeniden aç",

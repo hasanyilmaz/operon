@@ -3012,7 +3012,7 @@
       "taskIconClickActionDesc": "Wähle, ob ein Klick oder Tippen auf das Aufgabensymbol der Pipeline folgt oder den Aufgabenzustand wechselt.",
       "taskIconComplete": "Aufgabe abschließen",
       "taskIconCycleState": "Aufgabenzustand wechseln",
-      "taskIconCycleStateDesc": "Zwischen Offen, Erledigt und Abgebrochen wechseln. Beim Öffnen wird der Anfangsstatus der Pipeline verwendet.",
+      "taskIconCycleStateDesc": "Offen → Erledigt → Abgebrochen → Offen. Fehlt der Status „Abgebrochen“ in der Pipeline, wird er übersprungen. Beim erneuten Öffnen erhält die Aufgabe den ersten offenen Status.",
       "taskIconFollowPipeline": "Pipeline folgen",
       "taskIconFollowPipelineDesc": "Zum nächsten Status in der Pipeline der Aufgabe wechseln.",
       "taskIconReopen": "Aufgabe wieder öffnen",
@@ -4026,5 +4026,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "1b5c267fef8f3d94f71604a6087b8dd139f8104b66103b8243043eb71c0062d5"
+  "sourceVersion": "aaf5a350839cefa84a150e484c6bf0ac26386bdc7da4d1b72e0b812a8f2aeff4"
 }

@@ -966,7 +966,7 @@
 		"taskIconFollowPipeline": "Suivre le pipeline",
 		"taskIconCycleState": "Faire défiler les états",
 		"taskIconFollowPipelineDesc": "Passer au statut suivant dans le pipeline de la tâche.",
-		"taskIconCycleStateDesc": "Passer entre Ouverte, Terminée et Annulée. La réouverture utilise le statut initial du pipeline.",
+		"taskIconCycleStateDesc": "Ouverte → Terminée → Annulée → Ouverte. Si le pipeline ne prévoit pas le statut « Annulée », cette étape est ignorée. À la réouverture, la tâche reprend le premier statut ouvert.",
 		"taskIconComplete": "Terminer la tâche",
 		"taskIconCancel": "Annuler la tâche",
 		"taskIconReopen": "Rouvrir la tâche",
