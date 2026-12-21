@@ -2,7 +2,7 @@
 Notes: Task fields, native Markdown alongside the editor, and automatic saving
 Icon: square-pen
 Color: "#ea580c"
-Updated: 2026-12-11T15:24:54+01:00
+Updated: 2026-12-21T12:43:09+01:00
 ---
 
 # Task Editor
@@ -95,6 +95,8 @@ For a Vault Property left on **Auto**, Task Editor can choose the appropriate co
 
 An assigned property icon appears in the search result, property row, and header shortcut. The property type supplies the default icon. For a native Checkbox header shortcut, the default icon shows a checked box for **true**, an empty box for **false**, and a dashed box for an unset value.
 
+For a File Task, **Scheduled** can open the date picker even when Obsidian lists the mapped property as Text. If the note contains two names for the field, review both values before choosing which property to keep. See [[DOCS-063 Date and time picker#Reviewing Scheduled in Task Editor|Reviewing Scheduled in Task Editor]].
+
 ## Finish the current task
 
 In the desktop-style layout, the action immediately before the Description copy controls completes the current task. Its icon follows the current pipeline status icon when one is configured, otherwise the task-state fallback; it uses the editor's action styling. The tooltip says **Click to finish** until completion. Clicking a completed task again does nothing—it does not reopen it or cycle statuses.
@@ -162,21 +164,35 @@ Reminders get their own rows, one for **ReminderDatetimes** and one for **Remind
 - **Edit or remove** one by clicking its chip, which reopens the same picker loaded with that reminder.
 - The **ReminderRules** control is **disabled when the task has no date a rule could attach to**, since there would be nothing for an offset to count back from. Give the task a due, scheduled, or start date, or a timed block, and it becomes available.
 
-Both rows are **hidden by default.** Turn them on in **Settings → Operon → Interface → Task Editor**, under **Property Visibility & Order**, which is also where you set the order of the editor's picker rows. Hiding a row never changes the reminders stored on a task. See [[DOCS-116 Reminders|Reminders]].
+Both reminder rows are **visible by default on a fresh setup**. Older setups or saved visibility preferences can keep them hidden. To show, hide, or reorder the rows, go to **Settings → Operon → Interface → Task Editor → Property Visibility & Order**. Hiding a row never changes the reminders stored on a task. See [[DOCS-116 Reminders|Reminders]].
 
 ## Saving is automatic
 
-The Task Editor autosaves your changes two seconds after your last edit, so you do not press a save button while working through a task's fields. Closing the editor, with its close control, a keyboard shortcut, or the backdrop, saves any pending change immediately rather than waiting out that two seconds. This timing is fixed and not a setting.
+Task Editor autosaves two seconds after your last edit. Closing the editor immediately tries to save pending changes. This timing is fixed.
 
-For the same task, source changes refresh fields you have not edited. If the same field changes in the source while you have an unsaved Task Editor edit, your local draft is kept and the next normal save applies it. Changes to other source fields are preserved. Refreshing from the source does not itself mark the editor as changed or start another save.
+If you edit the open Markdown note too, Operon can save compatible changes together, even before Obsidian writes the note to disk. For example, you can add a paragraph to the note while changing the task's priority in Task Editor. Fields you haven't edited refresh from the source without triggering another save.
 
-The desktop workspace also saves pending Task Editor changes before navigating to a different note or transferring the source to a tab or split. Hidden panels participate in that save. A failed save or a new edit made during the save keeps the current context and draft available rather than silently discarding it. Native source edits continue through Obsidian's own save path, including content not yet written to disk.
+### Resolving conflicting edits
 
-Task identity is checked when saving, including after a file moves or is renamed. If the task is missing or its identity is ambiguous, Operon keeps the draft instead of writing to an old location or recreating the task.
+If you choose one priority in Task Editor and a different one in the source before the save, Operon pauses the priority change. Independent edits, such as a change to **Notes**, can still save. Fields that depend on each other may need to be resolved together.
+
+Compare **Source** (the current value in the note) with **Draft** (your edit). Choose **Use source** to drop your edit or **Use draft** to apply it. If Operon can't safely apply the draft, that option is unavailable. For a date that needs another review, open **Scheduled** again.
+
+### Reopening an unsaved draft
+
+If you close the editor with unresolved edits, reopen the same task in the same session. When Operon can identify the task, it can restore the draft from memory. Review any conflicts, then choose **Save** to retry or **Discard** to drop the remaining edits. Resolve or copy anything you want to keep before reloading Operon or restarting Obsidian.
+
+On desktop, Task Editor also tries to save pending edits in hidden panels before you navigate to another note or move the source to a tab or split. If saving fails or you edit again during the save, the workspace stays open with your draft.
+
+Operon checks the task's identity even after a move or rename. If the task is missing, the match is ambiguous, or open copies disagree, Operon stops the write to protect the source.
 
 ## Description and Notes
 
-The **Description** is the task's one-line title. **Notes** are a separate multiline field for the detail that belongs with the task but does not belong in its title. In the Notes control, use **Shift+Enter** to insert a line break; pasted multiline text and intentional blank lines are kept. Normal **Enter** keeps the existing action for the surface instead of becoming a second line-break command. On phones, normal Enter keeps its one-line behavior by inserting a space, while Shift+Enter inserts a note line break.
+**Description** is the task's one-line title. Use **Notes** for multiline details. While you type, autosave keeps the cursor in place and leaves temporary spaces and a new blank line intact.
+
+In **Notes**, press **Shift+Enter** for a line break. At the end of a nonempty bullet starting with `-`, `*`, or `+`, the shortcut starts another bullet with the same marker and indentation, including in nested lists. For example, after `- Pack lunch`, the next line starts with a dash and a space.
+
+In the middle of a line, with text selected, or on an empty bullet, a numbered item, or a checkbox, **Shift+Enter** adds no bullet. Pasting preserves multiple lines and intentional blank lines. **Enter** keeps its usual action for the editor. On phones, it inserts a space.
 
 For a File Task with display titles enabled, editing the title saves the mapped frontmatter property. The **When the display title changes** setting controls whether the filename stays as it is, Operon offers a rename, or the file is renamed automatically. See [[DOCS-013 File tasks#Display title and filename|File Task display settings]].
 
@@ -194,7 +210,7 @@ You can always edit the raw `{{key:: value}}` text, and Operon will read it. But
 
 **Will editing here change my Markdown?** Yes. The Task Editor writes back to the task's Markdown, inline line or file frontmatter, so your notes stay the source of truth.
 
-**Do I need to save before closing the Task Editor?** No. It autosaves two seconds after your last edit, and closing it saves any pending change right away.
+**Do I need to save before closing the Task Editor?** Normally, no. Closing triggers an immediate save attempt. If you see a conflict, review the unsaved edits before ending your session.
 
 **Why can I not add a reminder rule to this task?** A rule counts back from one of the task's dates, and this task has none yet. Add a due, scheduled, or start date, or a timed block, first.
 

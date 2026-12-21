@@ -2,7 +2,7 @@
 Notes: Edit properties of regular Markdown notes in the shared editor
 Icon: list-checks
 Color: "#ea580c"
-Updated: 2026-12-03T23:18:26+03:00
+Updated: 2026-12-21T12:41:11+01:00
 ---
 
 # Property Editor
@@ -32,7 +32,9 @@ A regular note's fields save back to that note's YAML. Task-only sections such a
 
 Assigned property icons appear in search results, rows, and header shortcuts. With no icon assigned, a native Checkbox header shows whether the checkbox is checked, unchecked, or unset.
 
-Use **Shift+Enter** for a line break in **Notes**. See [[DOCS-063 Date and time picker|Date and time picker]] for date controls.
+In **Notes**, press **Shift+Enter** for a line break. At the end of a nonempty `-`, `*`, or `+` bullet, it starts another bullet at the same level, even in a nested list. For examples and exceptions, see [[DOCS-021 Task Editor#Description and Notes|Description and Notes]].
+
+See [[DOCS-063 Date and time picker|Date and time picker]] for date controls.
 
 ## Convert a note to a File Task
 

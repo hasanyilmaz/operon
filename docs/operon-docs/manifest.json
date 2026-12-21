@@ -109,8 +109,8 @@
     },
     {
       "path": "DOCS-021 Task Editor.md",
-      "sha256": "55b32d58956ad0f18149a88feb4b9a5f4b3ab7a4c98f4b6278f084f784b4fa46",
-      "bytes": 23823
+      "sha256": "56254b3f428c1c2dce65ffa039134f5bca05ac7729b17f252de44b1137b2c2dc",
+      "bytes": 24962
     },
     {
       "path": "DOCS-022 Command palette reference.md",
@@ -154,13 +154,13 @@
     },
     {
       "path": "DOCS-030 Kanban overview.md",
-      "sha256": "ff7841e71deead01547c31b15e5c6f3da528e894c0bdda395ac4ae50ee622ee1",
-      "bytes": 14295
+      "sha256": "f984eb4cdad5db17c55985a812e42303bca76e8022acacf6babbb93512f2fd7b",
+      "bytes": 14514
     },
     {
       "path": "DOCS-031 Kanban manual order.md",
-      "sha256": "4cf6a69ff0721b319f1be3f702ec681dd7f21b8c2319088c287235fb67df9a0f",
-      "bytes": 4608
+      "sha256": "00126578f01e70636585721a8e09805637be5f67d21a4d47e6dc17576353c451",
+      "bytes": 5028
     },
     {
       "path": "DOCS-032 Pinned Task Dock.md",
@@ -199,8 +199,8 @@
     },
     {
       "path": "DOCS-039 Key mappings.md",
-      "sha256": "620755501fdd6189221fe9b2247168e6b768719baf0605c6f8055501f224740d",
-      "bytes": 10815
+      "sha256": "178f874675dfe17710b5096a0b7edce9d66648f0cef466d6a874073b39ddacdd",
+      "bytes": 11513
     },
     {
       "path": "DOCS-040 Custom keys.md",
@@ -319,8 +319,8 @@
     },
     {
       "path": "DOCS-063 Date and time picker.md",
-      "sha256": "d184334cab7973213136fe33ac91843c92c11501ad0abb91b491482094bd4b50",
-      "bytes": 10354
+      "sha256": "3d20cf2a0af0298a88d6ba4020c4246ab15ace73eca492a0632839aa384f813c",
+      "bytes": 11550
     },
     {
       "path": "DOCS-064 Recurrence picker.md",
@@ -454,8 +454,8 @@
     },
     {
       "path": "DOCS-090 Toggle task completion.md",
-      "sha256": "cad8116375529dc1a04eaaf2bdf19c0927507f8c19387194e693d78e0a44fbd8",
-      "bytes": 1885
+      "sha256": "4cbdadec11b2d4f3acf7660b9a72081ce757b9f50ca4a405fbba14c1a036592d",
+      "bytes": 1927
     },
     {
       "path": "DOCS-091 Rebuild full index.md",
@@ -499,8 +499,8 @@
     },
     {
       "path": "DOCS-099 State Icons.md",
-      "sha256": "b47e8ca38abf4af6731a048a0a089f42139e27f96f0dc255294a77d4f4ecf6fd",
-      "bytes": 10060
+      "sha256": "320c2c85dac8ce982f5235ea707b7755ced08db68f23d9c8166f64cbc202d9a4",
+      "bytes": 9994
     },
     {
       "path": "DOCS-100 Mobile Kanban.md",
@@ -519,8 +519,8 @@
     },
     {
       "path": "DOCS-103 Task Wikilink Overlay.md",
-      "sha256": "b0c892cda4676910d1ced69c8d3b720abfeac36640346c38a125e922688fb763",
-      "bytes": 9294
+      "sha256": "0fd90f14f87dedab02b6d551a92ac669ce3527fe5a71c0ae665286c2fc9085ba",
+      "bytes": 9351
     },
     {
       "path": "DOCS-104 Add Task Wikilink Overlay.md",
@@ -769,13 +769,13 @@
     },
     {
       "path": "DOCS-153 Kanban presets.md",
-      "sha256": "811806acb5432eafedd7d1d5be9300b12f55794af026c65b8191a8507e8106cb",
-      "bytes": 10330
+      "sha256": "b052755ce2bc6e9bccae7e1bb014a579511021ae8c894195231f4e8ce72ff8dd",
+      "bytes": 10772
     },
     {
       "path": "DOCS-154 Property Editor.md",
-      "sha256": "18bf7587f7343170dba30b768dbdb4aea2db21f820c0e736a7417d7788a7a161",
-      "bytes": 4904
+      "sha256": "5e2382f5a3e5bf5da7f7a652f15a42fe0aec07a06143fc7f54e328ed547bff63",
+      "bytes": 5128
     },
     {
       "path": "DOCS-155 Mini Calendar.md",
@@ -793,5 +793,5 @@
       "bytes": 4059
     }
   ],
-  "generatedAt": "2026-12-16T10:16:37.868Z"
+  "generatedAt": "2026-12-21T11:45:59.737Z"
 }

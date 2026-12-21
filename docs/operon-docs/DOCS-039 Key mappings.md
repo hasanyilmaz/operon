@@ -2,7 +2,7 @@
 Notes: Rename property names without changing what a field means
 Icon: key-round
 Color: "#ca8a04"
-Updated: 2026-11-18T16:26:34+03:00
+Updated: 2026-12-21T12:41:11+01:00
 ---
 
 # Key mappings
@@ -91,11 +91,17 @@ You can rename a visible property name at any time, but when you do it matters. 
 
 - The **canonical key never changes**, so views, filters, Calendar, Kanban, automation, and recurrence keep working without interruption. They track the field by its canonical key, not its visible name.
 - **Inline tasks are unaffected**, because they store the canonical key directly in `{{key:: value}}`, and that key never changes.
-- **File tasks** written with the old frontmatter name keep it until you update them. Operon no longer matches that old property to the field, since the mapping now points at the new name.
+- **File tasks** keep the old frontmatter name. Operon generally stops matching a previous custom name once you change the mapping. Task Editor can still recognize the canonical key for **Scheduled**, as described below.
 
 The safe path is to set your names **early**, before you create many tasks, which is why this is part of the [[DOCS-008 Essential settings to configure first|essential settings]]. If you must rename after file tasks already exist, plan to update their frontmatter to the new property name, since Operon does not rewrite them for a visible-name change.
 
 **Tip: let Obsidian rename the property for file tasks.** Obsidian can rename a frontmatter property across your whole vault. In the Properties view, right-click the old property name and choose **Rename property**, then enter the new name. Every file task's frontmatter updates to the new name in one step, lining them up with the new mapping. This is exactly what a key-mapping rename affects, so it brings your file tasks back in line. Inline tasks need nothing, since they already store the canonical key.
+
+## Scheduled in Task Editor
+
+Suppose you map `dateScheduled` to `scheduled`. On a File Task, Task Editor recognizes either the mapped name `scheduled` or the canonical key `dateScheduled` when the mapping is unambiguous. A single empty value or a date such as `2026-12-05` can use the date picker even if Obsidian classifies the property as Text.
+
+If both names occur in one note, compare their values first. Confirming your choice keeps the selected property and removes the other. If another field uses the same name, correct the mapping before editing. See [[DOCS-063 Date and time picker#Reviewing Scheduled in Task Editor|Reviewing Scheduled in Task Editor]].
 
 ## Why this matters
 

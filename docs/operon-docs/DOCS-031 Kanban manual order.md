@@ -2,7 +2,7 @@
 Notes: Set board-wide fallback sorting and per-column Kanban order
 Icon: list-ordered
 Color: "#0284c7"
-Updated: 2026-11-05T01:08:45+01:00
+Updated: 2026-12-21T12:41:11+01:00
 ---
 
 # Kanban manual order
@@ -18,7 +18,9 @@ At either level, the order mode is:
 - **Automatic**: Operon sorts the cards by rules you define, such as priority then due date. The order updates itself as tasks change.
 - **Manual**: cards follow the saved order for that cell. A cell you have not arranged yet uses its effective sorting rules. Tasks not in a saved order appear after the saved cards, ordered by those rules.
 
-Automatic rules can use task fields such as priority, dates, text, or **Project Serial**. Each column resolves its own effective mode and rules, so an Automatic source column and a Manual target column behave independently during a drag.
+Automatic rules can use priority, dates, text, **Project Serial**, or **Pinned**. Each column uses its own mode and rules, so an Automatic source column and a Manual target column behave independently during a drag.
+
+For example, set **Pinned** to **Pinned first** as the first rule and **Priority** as the second. In a cell you haven't arranged, pinned cards appear first and each group sorts by priority. In a cell with a saved order, pinning a saved card leaves it in place. A new pinned card comes before other new, unpinned cards but stays below the saved cards unless you place it yourself. See [[DOCS-153 Kanban presets#Board sorting|Board sorting]].
 
 ## Setting a manual order
 

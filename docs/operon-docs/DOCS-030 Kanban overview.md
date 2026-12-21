@@ -2,7 +2,7 @@
 Notes: Plan tasks in property-based columns and swimlanes
 Icon: columns-3
 Color: "#0284c7"
-Updated: 2026-11-25T15:56:12+03:00
+Updated: 2026-12-21T12:41:11+01:00
 ---
 
 # Kanban overview
@@ -101,7 +101,11 @@ If your work is mostly date-driven rather than stage-driven, the [[DOCS-028 Cale
 
 ## Card order
 
-Each cell uses **Board sorting**, unless its Status column has a **Pipeline column sorting** override. Overrides apply only when columns use Status. Automatic rules can sort by fields such as priority, dates, or **Project Serial**; Manual mode stores the order you set within each cell. See [[DOCS-031 Kanban manual order|Kanban manual order]].
+Each cell uses **Board sorting** unless its Status column has a **Pipeline column sorting** override. Overrides apply only when columns use Status.
+
+In **Automatic** mode, put **Pinned** first in the rules and leave **Pinned first** selected to show pinned cards at the top of each cell. A second rule, such as **Due date**, sorts cards within each group. See [[DOCS-153 Kanban presets#Board sorting|Board sorting in Kanban presets]].
+
+In **Manual** mode, the order you save in each cell takes precedence. See [[DOCS-031 Kanban manual order|Kanban manual order]].
 
 ## Searching the board
 

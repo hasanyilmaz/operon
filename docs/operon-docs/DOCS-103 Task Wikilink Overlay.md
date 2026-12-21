@@ -2,7 +2,7 @@
 Notes: Render task chips and actions on a task wikilink, for file and inline tasks
 Icon: link
 Color: "#ca8a04"
-Updated: 2026-12-03T23:21:21+03:00
+Updated: 2026-12-21T12:41:11+01:00
 ---
 
 # Task Wikilink Overlay
@@ -78,7 +78,7 @@ Each of these links renders with the task's progress, chips, and actions inline,
 
 On a decorated link, Operon shows, in order:
 
-- A **task icon** before the label, which follows the global **Task icon click action** preference: **Follow pipeline** by default, or **Cycle task state** through Open, Finished, and Cancelled. It also exposes the overlay’s contextual actions. See [[DOCS-099 State Icons|State Icons]] for the behavior and fallback rules.
+- A **task icon** before the label follows the global [[DOCS-099 State Icons#Task icon click action|Task icon click action]] preference. **Follow pipeline** is the default. **Cycle task state** moves through Open, Finished, and Cancelled. If the pipeline has no Cancelled status, the next click after Finished reopens the task. The icon also opens the overlay's contextual actions.
 - The task **label** uses your explicit link alias first. Otherwise it shows the task description or the [[DOCS-013 File tasks#Display title and filename|File Task display title]] when enabled and available.
 - A **progress** indicator for a parent task, summarizing its subtasks.
 - The **Open checkboxes** action, when enabled, for regular Markdown checkboxes associated with the task.

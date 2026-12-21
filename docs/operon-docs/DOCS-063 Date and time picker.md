@@ -2,7 +2,7 @@
 Notes: Set dates and times by typing them in words or picking from a calendar
 Icon: calendar-days
 Color: "#db2777"
-Updated: 2026-11-25T15:54:08+03:00
+Updated: 2026-12-21T12:41:11+01:00
 ---
 
 # Date and time picker
@@ -85,6 +85,18 @@ These desktop-style touch adaptations are separate from the existing compact mob
 ## Removing a date
 
 A date field can be emptied. When a field already has a value, the picker offers to remove it, which clears the field rather than setting a new date. This is how you unschedule or drop a deadline from the editor.
+
+## Reviewing Scheduled in Task Editor
+
+Open **Scheduled** to pick a day. An empty field or a single date such as `2026-12-05` opens directly when the mapping is clear, even if Obsidian lists the property as Text.
+
+- **A value includes a time or other text.** Review the original value before confirming. Choosing a day replaces the entire value, including the time or text. Clearing it removes the whole value.
+- **Two property names appear.** For example, a File Task may contain both `scheduled` and `dateScheduled`. Select the property to keep and check which one will be removed. Confirming keeps the selected name and its exact value. Open **Scheduled** again to change the date.
+- **The date or mapping changed during review.** Reopen **Scheduled** to check the latest value before trying again.
+
+If Operon reports an ambiguous mapping, check [[DOCS-039 Key mappings#Scheduled in Task Editor|Key mappings]]. If Operon can't safely edit the source, inspect the note for duplicate keys or unsupported values such as a list.
+
+These review options apply to **Scheduled**. If **Due** has two property names or contains a time or other text, review the source note before using the date picker.
 
 ## FAQ
 
