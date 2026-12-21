@@ -2,7 +2,7 @@
 Notes: Task fields, native Markdown alongside the editor, and automatic saving
 Icon: square-pen
 Color: "#ea580c"
-Updated: 2026-12-21T12:43:09+01:00
+Updated: 2026-12-21T13:27:34+01:00
 ---
 
 # Task Editor
@@ -168,7 +168,7 @@ Both reminder rows are **visible by default on a fresh setup**. Older setups or 
 
 ## Saving is automatic
 
-Task Editor autosaves two seconds after your last edit. Closing the editor immediately tries to save pending changes. This timing is fixed.
+Task Editor autosaves two seconds after your last edit. Closing the editor normally triggers an immediate save attempt. If you reopen a draft and close it again without making changes, Operon keeps the draft in memory without retrying the save.
 
 If you edit the open Markdown note too, Operon can save compatible changes together, even before Obsidian writes the note to disk. For example, you can add a paragraph to the note while changing the task's priority in Task Editor. Fields you haven't edited refresh from the source without triggering another save.
 
@@ -180,9 +180,9 @@ Compare **Source** (the current value in the note) with **Draft** (your edit). C
 
 ### Reopening an unsaved draft
 
-If you close the editor with unresolved edits, reopen the same task in the same session. When Operon can identify the task, it can restore the draft from memory. Review any conflicts, then choose **Save** to retry or **Discard** to drop the remaining edits. Resolve or copy anything you want to keep before reloading Operon or restarting Obsidian.
+On desktop, Operon checks for pending edits before you navigate to another note or move the source to a tab or split, even if the Task Editor panel is hidden. You can continue with unsaved task edits if Operon can keep them in memory. The workspace stays open if Operon can neither save nor retain those edits, or if it can't confirm that the Markdown note was saved.
 
-On desktop, Task Editor also tries to save pending edits in hidden panels before you navigate to another note or move the source to a tab or split. If saving fails or you edit again during the save, the workspace stays open with your draft.
+After closing the editor or navigating away, reopen the same task in the same session to recover a draft. Operon restores the draft if it can match the task to the same file and task ID. Review any conflicts, then choose **Save** to retry or **Discard** to drop the remaining edits. Resolve or copy anything you want to keep before reloading Operon or restarting Obsidian.
 
 Operon checks the task's identity even after a move or rename. If the task is missing, the match is ambiguous, or open copies disagree, Operon stops the write to protect the source.
 
@@ -210,7 +210,7 @@ You can always edit the raw `{{key:: value}}` text, and Operon will read it. But
 
 **Will editing here change my Markdown?** Yes. The Task Editor writes back to the task's Markdown, inline line or file frontmatter, so your notes stay the source of truth.
 
-**Do I need to save before closing the Task Editor?** Normally, no. Closing triggers an immediate save attempt. If you see a conflict, review the unsaved edits before ending your session.
+**Do I need to save before closing the Task Editor?** Normally, no. If you return to an unsaved draft, choose **Save** to retry. Closing it again without making changes keeps it only for the current session.
 
 **Why can I not add a reminder rule to this task?** A rule counts back from one of the task's dates, and this task has none yet. Add a due, scheduled, or start date, or a timed block, first.
 

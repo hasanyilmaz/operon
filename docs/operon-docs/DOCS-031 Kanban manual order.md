@@ -2,7 +2,7 @@
 Notes: Set board-wide fallback sorting and per-column Kanban order
 Icon: list-ordered
 Color: "#0284c7"
-Updated: 2026-12-21T12:41:11+01:00
+Updated: 2026-12-21T13:27:34+01:00
 ---
 
 # Kanban manual order
@@ -16,15 +16,15 @@ Inside a [[DOCS-030 Kanban overview|Kanban]] cell, cards can follow automatic ru
 At either level, the order mode is:
 
 - **Automatic**: Operon sorts the cards by rules you define, such as priority then due date. The order updates itself as tasks change.
-- **Manual**: cards follow the saved order for that cell. A cell you have not arranged yet uses its effective sorting rules. Tasks not in a saved order appear after the saved cards, ordered by those rules.
+- **Manual** keeps the order you save in each cell and ignores **Pinned**. In a cell you haven't arranged, the other sorting rules apply to all cards. In a cell you've arranged, those rules sort only the new cards that appear after the saved cards.
 
-Automatic rules can use priority, dates, text, **Project Serial**, or **Pinned**. Each column uses its own mode and rules, so an Automatic source column and a Manual target column behave independently during a drag.
+Automatic rules can use priority, dates, text, **Project Serial**, or **Pinned**. Each column uses its own mode and rules.
 
-For example, set **Pinned** to **Pinned first** as the first rule and **Priority** as the second. In a cell you haven't arranged, pinned cards appear first and each group sorts by priority. In a cell with a saved order, pinning a saved card leaves it in place. A new pinned card comes before other new, unpinned cards but stays below the saved cards unless you place it yourself. See [[DOCS-153 Kanban presets#Board sorting|Board sorting]].
+For example, set **Pinned** to **Pinned first** as the first rule and **Priority** as the second. In **Automatic** mode, pinned cards appear first and each group sorts by priority. In **Manual** mode, pinning a card never moves it. Cards you haven't placed sort by priority regardless of pin state. See [[DOCS-153 Kanban presets#Board sorting|Board sorting]].
 
 ## Setting a manual order
 
-With Manual mode effective for a column, drag a card up or down within a cell. Operon saves that cell's order. Switching to Manual alone does not create saved orders for every cell; cells you have not arranged continue to follow the sorting rules.
+In a Manual column, drag a card up or down within a cell to save that cell's order. Switching to Manual alone doesn't create a saved order.
 
 Moving to another cell applies its column and row property values. A Manual target keeps the insertion position you chose; an Automatic target re-sorts by its rules. With list properties, the source card can remain because the move adds membership. Its source order is retained while it still belongs there. See [[DOCS-074 Kanban swimlanes|Kanban swimlanes]].
 
