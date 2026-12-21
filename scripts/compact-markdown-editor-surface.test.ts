@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { EditorState, EditorSelection, type TransactionSpec } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 import type { App } from 'obsidian';
 import {
+	continueNoteBullet,
 	createCompactMarkdownEditorSurface,
 	type CompactMarkdownEditorSurfaceDependencies,
 } from '../src/ui/compact-markdown-editor-surface';
@@ -305,6 +308,25 @@ async function run(): Promise<void> {
 		anchor: taskNoteValue.length,
 		head: taskNoteValue.length,
 	});
+	// The draft can end in whitespace that is deliberately absent from the saved note.
+	for (const tail of ['\n', '\n  ', '\n  - ', ' ']) {
+		const text = '- First row' + tail;
+		taskNoteValue = text;
+		taskNoteInput.current.callbacks.onInput(text, { anchor: text.length, head: text.length });
+		taskNoteSurface.acceptCommittedValue(text.trim());
+		equal(taskNoteValue, text);
+		deepEqual(taskNoteSurface.getCommit(), { shouldCommit: false, value: text.trim() });
+		equal(taskNoteSurface.setSourceValue(text.trim()), 'applied');
+		equal(taskNoteValue, text);
+	}
+	taskNoteInput.current.callbacks.onCompositionStart();
+	taskNoteValue += '仮';
+	taskNoteSurface.acceptCommittedValue('- First row');
+	equal(taskNoteValue, '- First row 仮');
+	taskNoteInput.current.callbacks.onCompositionEnd(taskNoteValue, { anchor: 13, head: 13 });
+	equal(taskNoteSurface.setSourceValue('External'), 'conflict');
+	taskNoteSurface.acceptCommittedValue('External');
+	equal(taskNoteValue, 'External');
 	taskNoteSurface.destroy();
 
 	let embeddedTaskNoteValue = '';
@@ -315,6 +337,7 @@ async function run(): Promise<void> {
 	const embeddedTaskNoteSurface = createCompactMarkdownEditorSurface(container, {
 		app: {} as App,
 		sourceValue: 'Embedded\nNote',
+		onKeyDown: continueNoteBullet,
 		ariaLabel: 'Notes',
 		textPolicy: 'task-note',
 		onIntent: () => undefined,
@@ -346,6 +369,7 @@ async function run(): Promise<void> {
 	equal(embeddedTaskNoteInput.current.displayValue, 'Embedded\nNote');
 	equal(embeddedTextareaCalls, 0);
 	let embeddedSoftBreakPrevented = false;
+	const plainView = { state: EditorState.create({ doc: 'Plain', selection: { anchor: 5 } }) } as EditorView;
 	equal(embeddedTaskNoteInput.current.callbacks.onKeyDown({
 		key: 'Enter',
 		shiftKey: true,
@@ -354,8 +378,22 @@ async function run(): Promise<void> {
 		isComposing: false,
 		preventDefault: () => { embeddedSoftBreakPrevented = true; },
 		stopPropagation: () => undefined,
-	} as unknown as KeyboardEvent), false);
+	} as unknown as KeyboardEvent, plainView), false);
 	equal(embeddedSoftBreakPrevented, false);
+	for (const [text, expected] of [
+		['- First row', '\n- '], ['- Parent\n  * Child', '\n  * '], ['- Parent\n\t+ Child', '\n\t+ '], ['  - First', '\n- '],
+		['Plain text', ''], ['- ', ''], ['- [ ] Task', ''], ['- - -', ''], ['1. Ordered', ''],
+	]) {
+		let state = EditorState.create({ doc: text, selection: EditorSelection.cursor(text.length) });
+		const view = {
+			state, domAtPos: () => ({ node: {} }),
+			dispatch: (...specs: TransactionSpec[]) => { state = state.update(...specs).state; },
+		} as unknown as EditorView;
+		const key = { key: 'Enter', shiftKey: true, preventDefault() {}, stopPropagation() {} } as KeyboardEvent;
+		equal(embeddedTaskNoteInput.current.callbacks.onKeyDown(key, view), !!expected, text);
+		equal(state.doc.toString(), text + expected, text);
+		equal(state.selection.main.head, text.length + expected.length, text);
+	}
 	embeddedTaskNoteSurface.destroy();
 
 	console.log(`Compact Markdown editor surface tests passed: ${assertions} assertions`);

@@ -7,7 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### New
+
+- In **Kanban** presets, use **Pinned** as the first rule in **Automatic** sorting to show pinned tasks first or last across the board or in individual pipeline columns. Other rules sort tasks within each group.
+
+### Improved
+
+- In all 12 languages, the **Cycle task state** setting now explains when the cycle skips Cancelled and how tasks return to the first open status.
+- In **Task Editor** and **Property Editor** notes, press **Shift+Enter** at the end of a bullet to start another at the same level, including in nested lists. ([#377](https://github.com/hasanyilmaz/operon/issues/377))
+- The **Task Editor** can save your changes alongside unsaved edits in an open Markdown note. If changes conflict, you can resolve them in the editor while unrelated fields still save. Unresolved edits stay available when you reopen the task during the same session.
+- The **Task Editor** skips a vault-wide property scan when you remove only mapped properties.
+
+### Fixed
+
+- Fixed **Property Editor** saves getting stuck if you closed a Markdown pop-out while Obsidian was saving the note. The **Task Editor** also handles this case.
+- Fixed a bug that could retry a rejected date change on a **recurring task** or leave future occurrences on the wrong schedule.
+- Fixed **Task Editor** autosave removing a new line or trailing spaces while you were typing, which could move the cursor back to the previous line. ([#377](https://github.com/hasanyilmaz/operon/issues/377))
+- Fixed **Agent Runtime** task queries and searches timing out after an Obsidian pop-out window closed when results spanned multiple pages. ([#374](https://github.com/hasanyilmaz/operon/issues/374))
+- Fixed **Toggle task completion** getting stuck on Done or recording a cancellation when reopening a task. **Cycle task state** now skips cancellation when the pipeline has no Cancelled status. ([#370](https://github.com/hasanyilmaz/operon/issues/370))
+- Fixed text sitting too close to the bottom of the **Task Editor**’s Description and Notes fields and the **Property Editor**’s Notes field.
+- Fixed **Scheduled** appearing read-only in the **Task Editor** when a mapped text property held a valid date. If two properties map to Scheduled, the editor asks which one to keep.
+- Fixed clicks on **Due** and **Scheduled** sometimes failing to open the date picker when the task refreshed.
+- Fixed rapid edits in the **Task Editor** triggering false conflict warnings or overwriting newer property values.
+- Fixed **File Task** edits and parent task updates that could change unrelated properties, comments, or line endings.
+- Fixed **Tables** overwriting newer start or end times when moving a scheduled date. Editing a property also preserves multiline values in other fields.
+
 ### Validation
+
+- Passed **5,353/5,353** local regression tests, **186/186** Task Editor tests, **672/672** Kanban tests, and **205/205** task status checks.
+- Passed **216/216** text layout checks with the default Obsidian theme and Iridium, plus **24/24** task icon setting checks across 12 languages.
 
 ## [4.11.0] - 2026-12-16
 

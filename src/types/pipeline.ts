@@ -308,64 +308,33 @@ export function getCheckboxToggleWorkflowStatus(
 	pipelines: Pipeline[],
 	statusValue: string | undefined,
 	currentCheckbox: CheckboxState,
+	mode: 'cycle' | 'completion' = 'cycle',
 ): CheckboxToggleWorkflowResolution {
-	if (!statusValue) {
-		return { checkbox: getNextCheckboxState(currentCheckbox), workflow: null };
-	}
+	let checkbox: CheckboxState = currentCheckbox === 'open' ? 'done'
+		: currentCheckbox === 'done' && mode === 'cycle' ? 'cancelled' : 'open';
+	if (!statusValue) return { checkbox, workflow: null };
 
 	const identityIndex = buildWorkflowStatusIdentityIndex(pipelines);
-	const identity = resolveConfiguredStatusIdentity(
-		statusValue,
-		identityIndex,
-	);
-	if (identity.kind === 'ambiguous') {
-		return { checkbox: currentCheckbox, workflow: null };
-	}
+	const identity = resolveConfiguredStatusIdentity(statusValue, identityIndex);
+	// A retired status can still share a prefix with a live pipeline.
+	if (identity.kind === 'unknown' && mode === 'completion') return { checkbox, workflow: null };
 	const legacy = identity.kind === 'unknown' ? parseStatusValue(identity.value) : null;
-	if (identity.kind === 'unknown' && !legacy) {
-		return { checkbox: getNextCheckboxState(currentCheckbox), workflow: null };
-	}
+	const legacyPipeline = legacy && resolveConfiguredPipelineNameIdentity(legacy.pipeline, identityIndex);
+	const unchanged = { checkbox: currentCheckbox, workflow: null };
+	if (identity.kind === 'ambiguous' || legacyPipeline?.kind === 'ambiguous') return unchanged;
+	const pipeline = identity.kind === 'configured' ? identity.pipeline
+		: legacyPipeline?.kind === 'configured' ? legacyPipeline.pipeline : null;
+	if (!pipeline) return { checkbox, workflow: null };
 
-	const legacyPipeline = legacy
-		? resolveConfiguredPipelineNameIdentity(legacy.pipeline, identityIndex)
-		: null;
-	if (legacyPipeline?.kind === 'ambiguous') {
-		return { checkbox: currentCheckbox, workflow: null };
-	}
-	const pipeline = identity.kind === 'configured'
-		? identity.pipeline
-		: legacyPipeline?.kind === 'configured' ? legacyPipeline.pipeline : undefined;
-	if (!pipeline || pipeline.statuses.length === 0) {
-		return { checkbox: getNextCheckboxState(currentCheckbox), workflow: null };
-	}
-
-	const currentWorkflow = resolveWorkflowStatus(pipelines, statusValue);
-	const firstStatus = pipeline.statuses[0];
-	const finishedStatus = pipeline.statuses.find(status => status.isFinished) ?? null;
-	const cancelledStatus = pipeline.statuses.find(status => status.isCancelled) ?? null;
-
-	if (currentCheckbox === 'open') {
-		return {
-			checkbox: 'done',
-			workflow: finishedStatus
-				? resolveWorkflowStatus(pipelines, composeStatusValue(pipeline.name, finishedStatus.label))
-				: currentWorkflow,
-		};
-	}
-
-	if (currentCheckbox === 'done') {
-		return {
-			checkbox: 'cancelled',
-			workflow: cancelledStatus
-				? resolveWorkflowStatus(pipelines, composeStatusValue(pipeline.name, cancelledStatus.label))
-				: currentWorkflow,
-		};
-	}
-
-	return {
-		checkbox: 'open',
-		workflow: resolveWorkflowStatus(pipelines, composeStatusValue(pipeline.name, firstStatus.label)) ?? currentWorkflow,
-	};
+	// The index derives the checkbox from the status. Never retain a conflicting status.
+	const { statuses } = pipeline;
+	let target = checkbox === 'cancelled' ? statuses.find(status => status.isCancelled) : undefined;
+	if (checkbox === 'cancelled' && !target) checkbox = 'open';
+	if (checkbox === 'open') target = statuses.find(canStatusBeAutomationTarget);
+	if (checkbox === 'done') target = statuses.find(status => status.isFinished);
+	if (!target) return unchanged;
+	const workflow = resolveWorkflowStatus(pipelines, composeStatusValue(pipeline.name, target.label), identityIndex);
+	return workflow?.checkbox === checkbox ? { checkbox, workflow } : unchanged;
 }
 
 export function resolveReverseWorkflowFromTerminalDate(
@@ -470,10 +439,4 @@ function getCurrentOrDefaultPipeline(
 	if (explicitDefault.kind === 'configured') return explicitDefault.pipeline;
 	if (explicitDefault.kind === 'ambiguous') return null;
 	return pipelines[0] ?? null;
-}
-
-function getNextCheckboxState(currentCheckbox: CheckboxState): CheckboxState {
-	if (currentCheckbox === 'open') return 'done';
-	if (currentCheckbox === 'done') return 'cancelled';
-	return 'open';
 }

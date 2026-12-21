@@ -188,7 +188,7 @@ export function readRawYamlPropertyExpectation(
 	frontmatter: Record<string, unknown>,
 	propertyName: string,
 ): RawYamlPropertyExpectation | null {
-	const present = Object.keys(frontmatter).includes(propertyName);
+	const present = Object.prototype.propertyIsEnumerable.call(frontmatter, propertyName) === true;
 	if (!present) return { present: false, value: undefined };
 	const value = frontmatter[propertyName];
 	return isSupportedRawYamlPropertyValue(value) ? { present: true, value } : null;
@@ -203,7 +203,7 @@ export function rawYamlPropertyExpectationsEqual(
 	return rawYamlPropertyValuesEqual(left.value, right.value);
 }
 
-function rawYamlPropertyValuesEqual(left: RawYamlPropertyValue | undefined, right: RawYamlPropertyValue | undefined): boolean {
+export function rawYamlPropertyValuesEqual(left: unknown, right: RawYamlPropertyValue | undefined): boolean {
 	if (Array.isArray(left) || Array.isArray(right)) {
 		if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
 		return left.every((value, index) => Object.is(value, right[index]));

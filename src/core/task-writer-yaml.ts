@@ -1,3 +1,4 @@
+import { parseIsoDate } from './ui-date-format';
 import { TASK_STATS_CANONICAL_KEYS } from '../types/keys';
 import { isRetiredKeyMapping, KeyMapping } from '../types/settings';
 import { buildForwardMapping, buildReverseMapping, getManagedYamlAliases, isManagedYamlCanonicalKey, readYamlFields } from './yaml-fields';
@@ -76,6 +77,10 @@ function findYamlAliasLines(
 			}
 			continue;
 		}
+		// Appending an unquoted alias beside its quoted spelling creates a duplicate key.
+		if (/^['"]/u.test(parsed.key) && (aliases.has(parsed.key.slice(1, -1)) || parsed.key.includes('\\'))) {
+			return { lineIndexes, fallbackReason: 'unsupported-scalar' };
+		}
 		if (!aliases.has(parsed.key)) continue;
 		if (/^[|>]/.test(parsed.value.trim())) {
 			return { lineIndexes, fallbackReason: 'block-scalar' };
@@ -89,6 +94,13 @@ function findYamlAliasLines(
 		return { lineIndexes, fallbackReason: 'duplicate-alias' };
 	}
 	return { lineIndexes, fallbackReason: null };
+}
+
+// Date.parse also accepts numbers and prose such as "project 2027".
+function isModifiedTimestamp(value: string): boolean {
+	const text = value.trim();
+	return !!parseIsoDate(text.slice(0, 10))
+		&& /^(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/u.test(text.slice(10));
 }
 
 function serializeAggregateYamlValue(canonicalKey: string, value: string): string | null {
@@ -150,10 +162,12 @@ export function tryPatchAggregateYamlFrontmatter(
 		}
 
 		const existingIndex = aliasMatch.lineIndexes[0];
-		const preferredYamlKey = forwardMap.get(canonicalKey) ?? canonicalKey;
-		const yamlKey = existingIndex !== undefined
-			? parseTopLevelYamlLine(nextLines[existingIndex])?.key ?? preferredYamlKey
-			: preferredYamlKey;
+		const existing = existingIndex === undefined ? null : parseTopLevelYamlLine(nextLines[existingIndex]);
+		// An empty header can own a nested sequence. Let the lossless writer inspect it.
+		if (canonicalKey === 'datetimeModified' && existing && !isModifiedTimestamp(existing.value)) {
+			return { ok: false, content, fallbackReason: 'unsupported-scalar' };
+		}
+		const yamlKey = existing?.key ?? forwardMap.get(canonicalKey) ?? canonicalKey;
 		const nextLine = serialized ? `${yamlKey}: ${serialized}` : `${yamlKey}:`;
 		if (existingIndex !== undefined) {
 			nextLines[existingIndex] = nextLine;
@@ -324,7 +338,7 @@ function coerceYamlStoredValue(
 export function applyYamlTaskFieldValues(
 	frontmatter: Record<string, unknown>,
 	fieldValues: Record<string, string>,
-	mode: 'merge' | 'replace',
+	mode: 'merge' | 'replace' | 'patch',
 	keyMappings: KeyMapping[],
 ): YamlFrontmatterFormattingPlan {
 	const forwardMap = buildForwardMapping(keyMappings);
@@ -405,22 +419,30 @@ export function applyYamlTaskFieldValues(
 		existingManagedKeys.get(canonicalKey)?.add(yamlKey);
 	}
 
-	const canonicalKeysToNormalize = new Set<string>([
-		...existingManagedKeys.keys(),
-		...incomingKeys,
-	]);
+	// A patch must not normalize any omitted field, even when aliases appear equivalent.
+	const canonicalKeysToNormalize = mode === 'patch' ? incomingKeys
+		: new Set([...existingManagedKeys.keys(), ...incomingKeys]);
 
 	for (const canonicalKey of canonicalKeysToNormalize) {
-		const existingMediaAliases = ['links', 'taskImage', 'taskGallery'].includes(canonicalKey)
-			? [...(existingManagedKeys.get(canonicalKey) ?? [])] : [];
-		// Keep the sole existing key when updating media; do not leave a conflicting old alias behind.
-		const preferredYamlKey = existingMediaAliases.length === 1 && incomingKeys.has(canonicalKey)
-			? existingMediaAliases[0] : forwardMap.get(canonicalKey) ?? canonicalKey;
+		const existingAliases = [...(existingManagedKeys.get(canonicalKey) ?? [])];
+		const preserveName = mode === 'patch' || ['links', 'taskImage', 'taskGallery'].includes(canonicalKey);
+		const preferredYamlKey = preserveName && existingAliases.length === 1 && incomingKeys.has(canonicalKey)
+			? existingAliases[0] : forwardMap.get(canonicalKey) ?? canonicalKey;
 		const aliasKeys = new Set<string>([
 			...getManagedYamlAliases(canonicalKey, keyMappings),
 			...(existingManagedKeys.get(canonicalKey) ?? []),
 		]);
+		if (mode === 'patch') {
+			const aliases = new Set([...aliasKeys].map(name => name.toLowerCase()));
+			if (resolveManagedCanonicalKey(preferredYamlKey, reverseMap, keyMappings) !== canonicalKey
+				|| Object.keys(frontmatter).some(name => name !== preferredYamlKey && aliases.has(name.toLowerCase()))) {
+				throw new Error('Ambiguous File Task property');
+			}
+		}
 		const existingValue = pickExistingManagedValue(frontmatter, canonicalKey, aliasKeys, preferredYamlKey);
+		// An automatic timestamp is never authorization to replace unrelated user data.
+		if (mode === 'patch' && canonicalKey === 'datetimeModified' && existingValue != null
+			&& (typeof existingValue !== 'string' || (existingValue.trim() && !isModifiedTimestamp(existingValue)))) continue;
 		const hasIncomingValue = Object.prototype.hasOwnProperty.call(managedPayload, canonicalKey) === true;
 		const incomingValue = managedPayload[canonicalKey];
 		const custom = keyMappings.some(mapping => mapping.isSystem === false && mapping.canonicalKey === canonicalKey);

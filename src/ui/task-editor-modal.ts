@@ -245,7 +245,7 @@ export class TaskEditorModal extends Modal {
 		const closeSave = this.content.prepareCloseSave()
 			.then(async outcome => {
 				if (this.closed || generation !== this.closeGeneration) return false;
-				if (outcome.ok && outcome.clean && !this.content.isEdited) {
+				if (this.content.canRetainDraft || outcome.ok && outcome.clean && !this.content.isEdited) {
 					this.forceClose();
 					return true;
 				}

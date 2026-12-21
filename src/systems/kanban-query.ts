@@ -3,6 +3,7 @@ import type { InlinePropertyDefinitions } from '../core/inline-property-definiti
 import { getTimeScopedFieldValues } from '../core/time-scope-values';
 import { parseListValue } from '../core/parser';
 import { matchesTaskSearchQueryText } from './task-search';
+import type { PinnedCache } from '../storage/pinned-cache';
 import { IndexedTask } from '../types/fields';
 import { Pipeline, StatusDefinition } from '../types/pipeline';
 import { KanbanEffectiveSorting, KanbanPreset, KanbanSortField, KanbanSortRule, KanbanSwimlaneBy } from '../types/kanban';
@@ -79,19 +80,28 @@ export function applyManualKanbanTaskOrder(
 export function buildKanbanTaskComparator(options: {
 	preset: KanbanPreset;
 	sorting?: KanbanEffectiveSorting;
+	pinnedCache?: Pick<PinnedCache, 'isPinned'> | null;
 	priorities: { label: string; color?: string }[];
 	keyMappings?: readonly KeyMapping[];
 	getProjectSerialDisplay?: (operonId: string, task?: IndexedTask) => ProjectSerialDisplay | null;
 }): (left: IndexedTask, right: IndexedTask) => number {
 	const priorityRank = buildPriorityRankMap(options.priorities);
 	const keyMappings = options.keyMappings ?? [];
-	const configuredRules = options.sorting?.sortRules ?? options.preset.sortRules;
+	const sorting = options.sorting ?? options.preset;
+	const pins = sorting.sortMode === 'manual' ? null : options.pinnedCache;
+	const configuredRules = sorting.sortRules;
 	const rules = configuredRules.length > 0
 		? configuredRules
 		: [{ field: 'alphabetical', direction: 'asc', empty: 'last' } as KanbanSortRule];
 
 	return (left: IndexedTask, right: IndexedTask): number => {
 		for (const rule of rules) {
+			if (rule.field === '@pinned') {
+				if (!pins) continue;
+				const order = Number(pins.isPinned(left.operonId)) - Number(pins.isPinned(right.operonId));
+				if (order) return rule.direction === 'desc' ? -order : order;
+				continue;
+			}
 			const comparison = compareByKanbanSortRule(
 				left,
 				right,

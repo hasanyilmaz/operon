@@ -483,6 +483,10 @@ test('identity apply refuses unreceipted after-state convergence before creating
 });
 
 
+test('Runtime cursors use the plugin global so closing the active pop-out cannot stall pagination', () => {
+	assert.match(mainSource, /new RuntimeContextCursorCodecV1\(window\.crypto\)/u);
+});
+
 test('task Context reads opt into transient RAM settlement without changing other read channels', () => {
  const contextRead = methodBody(mainSource, '\tprivate async executeAgentRuntimeContextRead<T>', '\n\tprivate async readAgentRuntimeTimer');
  assert.match(contextRead, /isReadSettling: \(\) => this\.agentRuntimeContextBridge\?\.isReadSettling\(\) === true/u);

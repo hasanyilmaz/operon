@@ -14,7 +14,7 @@ export interface SchedulingRuleResult {
 	patch: Record<string, string>;
 }
 
-const SCHEDULING_KEYS = new Set<SchedulingKey>([
+export const SCHEDULING_KEYS = new Set<SchedulingKey>([
 	'dateScheduled',
 	'datetimeStart',
 	'datetimeEnd',

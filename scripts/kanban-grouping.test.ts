@@ -1,3 +1,4 @@
+import { PinnedCache } from '../src/storage/pinned-cache';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
@@ -162,6 +163,37 @@ test('sorts reuse global/Status override/manual behavior without modifying sourc
  const pipeline=f.s.pipelines[0],status=pipeline.statuses[0];f.p.axes={version:1,columns:{kind:'status',pipelineId:pipeline.id},swimlanes:null};f.p.sortMode='automatic';f.p.columnSortOverrides=[{statusId:status.id,sortMode:'manual',sortRules:[]}];f.options.tasks=f.options.tasks.map(t=>({...t,fieldValues:{status:`${pipeline.name}.${status.label}`}}));
  s=ready(f.options);assert.deepEqual(s.getCellTaskIds(s.columns[0].key,s.rows[0].key,['a','z']),['a','z']);
 });
+test('pin state sorts each cell, respects column direction and stays out of manual order', () => {
+ const { s, p, options, refresh } = setup();
+ const pipeline = s.pipelines[0];
+ const [one, two] = pipeline.statuses;
+ p.axes = { version: 1, columns: { kind: 'status', pipelineId: pipeline.id }, swimlanes: axis('tags', 'list') };
+ options.tasks = [one, two].flatMap((status, i) => ['a', 'b', 'c'].map(id =>
+  task(id + i, { status: pipeline.name + '.' + status.label, pinned: id === 'a' ? 'true' : 'false' }, ['x', 'y'])));
+ const pins = new Set(['b0', 'c0', 'b1', 'c1']);
+ let reads = 0;
+ options.pinnedCache = new PinnedCache(null, null);
+ options.pinnedCache.isPinned = id => { reads++; return pins.has(id); };
+ refresh();
+ const ids = (board: KanbanGroupingSnapshot, column = 0, row = 0) =>
+  board.getCellTaskIds(board.columns[column].key, board.rows[row].key);
+ assert.deepEqual(ids(ready(options)), ['a0', 'b0', 'c0']);
+ assert.equal(reads, 0);
+ p.sortRules = [{ field: '@pinned', direction: 'desc', empty: 'first' }, { field: 'alphabetical', direction: 'desc', empty: 'last' }];
+ p.columnSortOverrides = [{ statusId: two.id, sortMode: 'automatic', sortRules: [{field: '@pinned', direction: 'asc', empty: 'last'}] }];
+ const board = ready(options);
+ assert.deepEqual(ids(board), ['c0', 'b0', 'a0']);
+ assert.deepEqual(ids(board, 1, 1), ['a1', 'b1', 'c1']);
+ pins.delete('c0');
+ assert.deepEqual(ids(ready(options)), ['b0', 'c0', 'a0']);
+ p.columnSortOverrides = [{ statusId: two.id, sortMode: 'manual', sortRules: p.sortRules }];
+ const mixed = ready(options);
+ assert.deepEqual(ids(mixed), ['b0', 'c0', 'a0']);
+ const previousReads = reads;
+ assert.deepEqual(ids(mixed, 1), ['c1', 'b1', 'a1']);
+ assert.equal(reads, previousReads);
+});
+
 test('legacy query parity for complete Status × Tags snapshots',()=>{
  const f=setup();delete f.p.axes;f.p.swimlaneBy='tags';const pipeline=f.s.pipelines.find(p=>p.id===f.p.pipelineId)!;
  f.options.tasks=[task('z',{status:`${pipeline.name}.${pipeline.statuses[0].label}`},['x','y']),task('a',{status:`${pipeline.name}.${pipeline.statuses[1].label}`},['x'])];f.refresh();

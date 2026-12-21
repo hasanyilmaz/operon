@@ -186,7 +186,7 @@ const BUILT_IN_FILTER_FIELDS = new Set([
 	'projectSerialScope',
 ]);
 const BUILT_IN_KANBAN_FIELDS = new Set([
-	'alphabetical', 'priority', 'tags', 'contexts', 'assignees', 'dateDue', 'dateScheduled',
+	'alphabetical', 'priority', '@pinned', 'tags', 'contexts', 'assignees', 'dateDue', 'dateScheduled',
 	'dateStarted', 'dateCompleted', 'dateCancelled', 'datetimeCreated', 'datetimeModified',
 	'progress', 'estimate', 'duration', 'totalDuration', 'totalEstimate',
 ]);

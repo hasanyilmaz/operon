@@ -125,7 +125,7 @@ function fixture(sourceIds = ['a', 'b', 'c'], targetIds = ['d'], windowName = 'm
  const settings = { kanbanPresets: [], kanbanMaxVisibleTasksPerCell: 5, pipelines: [] };
  Object.assign(subject, {
   ensureState: () => ({ expandedPreviewParentIds: [] }), buildDescendantSummary: () => ({ done: 0, open: 1, total: 1 }),
-  pendingCellMaterializers: new Map(), virtualDropCells: new Map(), optimisticMoves: new Map(), indexer: { getAllTasks: () => [], secondary: { getChildIds: () => new Set(), getAllDescendantIds: () => new Set() } }, getSettings: () => settings,
+  pendingCellMaterializers: new Map(), virtualDropCells: new Map(), optimisticMoves: new Map(), indexer: { getAllTasks: () => [], secondary: { getChildIds: () => new Set(), getAllDescendantIds: () => new Set() } }, getSettings: () => settings, getPinnedCache: () => null,
   captureCellScrollStates() {}, resolveCollapsedStatusIds: () => new Set(), resolveCollapsedLaneKeys: () => new Set(),
   findKanbanCell: (_board, status) => cells.get(status), findKanbanRow: () => row,
   unobserveKanbanCellContent(cell) { for (const child of [...cell.children]) if (child.kind === 'sentinel') child.remove(); },
@@ -360,6 +360,12 @@ function sortedFixture(field = 'alphabetical', direction = 'asc', override = nul
 for (const direction of ['asc', 'desc']) test(`automatic alphabetical ${direction} resolves the target slot synchronously`, () => {
  const f = sortedFixture('alphabetical', direction);
  assert.equal(f.subject.resolveImmediateKanbanDropBeforeTaskId(f.cells.get('target'), f.context, f.preset), 'last');
+});
+
+test('a pinned card drops before unpinned cards in a column with its own pin rule', () => {
+ const f = sortedFixture('alphabetical', 'asc', { statusId: 'target', sortMode: 'automatic', sortRules: [{ field: '@pinned', direction: 'desc', empty: 'last' }] });
+ f.subject.getPinnedCache = () => ({ isPinned: id => id === 'moved' });
+ assert.equal(f.subject.resolveImmediateKanbanDropBeforeTaskId(f.cells.get('target'), f.context, f.preset), 'first');
 });
 
 test('numeric sorting and a target-column override use the same comparator as the board', () => {
