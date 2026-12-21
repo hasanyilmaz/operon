@@ -1,7 +1,6 @@
 import type { App, MarkdownView, TFile } from 'obsidian';
 import { MarkdownSourceBusy, type TaskMarkdownSource } from '../core/task-markdown-source';
 import { markdownBodyStartLine } from '../core/markdown-body';
-import { getOwnerWindow } from '../core/dom-compat';
 
 export async function readTaskEditorMarkdown(
 	app: App, file: TFile, views: readonly MarkdownView[],
@@ -49,11 +48,11 @@ const normalizedLines = (text: string): string => text.replace(/\r\n/gu, '\n');
 
 async function waitForNativeSave(getViews: () => readonly MarkdownView[], stillOwnsFile: () => boolean, task: boolean): Promise<void> {
  const deadline = Date.now() + (task ? 1500 : 5000);
- for (let savingView = getViews().find((view: NativeSaveView) => view.saving); savingView;
-  savingView = getViews().find((view: NativeSaveView) => view.saving)) {
+ while (getViews().some((view: NativeSaveView) => view.saving)) {
   if (task && Date.now() >= deadline) throw new MarkdownSourceBusy();
   if (!stillOwnsFile() || Date.now() >= deadline) failSourceCheck('Native save is still pending');
-  await new Promise(resolve => getOwnerWindow(savingView.containerEl).setTimeout(resolve, 25));
+  // Closing a Markdown pop-out cancels timers owned by that window.
+  await new Promise(resolve => window.setTimeout(resolve, 25));
  }
 }
 

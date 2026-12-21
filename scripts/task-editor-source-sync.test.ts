@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { editorFieldValue, editorPropertyReceipts, planTaskEditorSave, mergeTaskEditorSource, taskEditorChangedKeys, type TaskEditorSourceState } from '../src/ui/task-editor-source-sync';
 import { MarkdownSourceBusy } from '../src/core/task-markdown-source';
-import { createTaskEditorMarkdownSource, PropertyEditorSourceConflict } from '../src/ui/task-editor-markdown-source';
+import { capturePropertyEditorMarkdown, createTaskEditorMarkdownSource, PropertyEditorSourceConflict } from '../src/ui/task-editor-markdown-source';
 import { TFile, type App, type EditorPosition, type MarkdownView } from 'obsidian';
 import { scanFileWithMappings } from '../src/indexer/file-scanner';
 import { parseTaskLine } from '../src/core/parser';
@@ -40,6 +40,8 @@ import { lightboxBodyStart, nativeLightboxBodyExtension } from '../src/ui/native
 import { DEFAULT_SETTINGS } from '../src/types/settings';
 import { filenameSuggestionAfterTitleEdit } from '../src/core/filename-rule';
 import { t } from '../src/core/i18n';
+
+Object.defineProperty(globalThis, 'window', { configurable: true, value: globalThis });
 
 const state = (fields: Record<string, string> = {}): TaskEditorSourceState => ({ description: 'before', checkbox: 'open', tags: ['one'], fieldValues: { operonId: 'task1', priority: 'A', note: 'old note', ...fields } });
 const baseline = state();
@@ -744,6 +746,27 @@ test('a failed display repair never reverts a confirmed priority on refresh', as
  await editor.refreshTaskSource();
  assert.equal(editor.fieldValues.priority, 'B');
  assert.equal(editor.persistedFieldValues.priority, 'B'); assert.equal(f.counts().writes, 1);
+});
+
+test('Task and Property Editor waits survive a closing Markdown pop-out', async () => {
+ const f = nativeFixture();
+ const peer = { setTimeout: () => assert.fail('A closing pop-out cannot own the save timer') };
+ Object.assign(f.addView().view, { saving: true, containerEl: { ownerDocument: { defaultView: peer } } });
+ const views = () => f.views;
+ const task = createTaskEditorMarkdownSource(f.app, f.file, views);
+ const waiting = task.waitForNativeSave();
+ const properties = capturePropertyEditorMarkdown(f.app, f.file, views);
+ f.views.length = 0;
+ f.changeDisk('last native save');
+ const [, source] = await Promise.all([waiting, properties]);
+ assert.equal(await task.read(), 'last native save');
+ assert.equal(await source.read(), 'last native save');
+ f.changeDisk('newer edit');
+ for (const editor of [task, source]) {
+  await assert.rejects(editor.write('last native save', 'stale edit'), PropertyEditorSourceConflict);
+ }
+ assert.equal(f.disk(), 'newer edit');
+ assert.deepEqual(f.counts(), { writes: 0, transactions: 0, saves: 0 });
 });
 
 test('normal editor waiting on a native save snapshots the completed disk revision', async () => {
