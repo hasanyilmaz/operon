@@ -13,11 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
+- In **Task Editor** and **Property Editor** notes, press **Shift+Enter** at the end of a bullet to start another at the same level, including in nested lists. ([#377](https://github.com/hasanyilmaz/operon/issues/377))
 - The **Task Editor** can save your changes alongside unsaved edits in an open Markdown note. If changes conflict, you can resolve them in the editor while unrelated fields still save. Unresolved edits stay available when you reopen the task during the same session.
 - The **Task Editor** skips a vault-wide property scan when you remove only mapped properties.
 
 ### Fixed
 
+- Fixed **Task Editor** autosave removing a new line or trailing spaces while you were typing, which could move the cursor back to the previous line. ([#377](https://github.com/hasanyilmaz/operon/issues/377))
 - Fixed **Agent Runtime** task queries and searches timing out after an Obsidian pop-out window closed when results spanned multiple pages. ([#374](https://github.com/hasanyilmaz/operon/issues/374))
 - Fixed **Toggle task completion** getting stuck on Done or recording a cancellation when reopening a task. **Cycle task state** now skips cancellation when the pipeline has no Cancelled status. ([#370](https://github.com/hasanyilmaz/operon/issues/370))
 - Fixed text sitting too close to the bottom of the **Task Editor**’s Description and Notes fields and the **Property Editor**’s Notes field.
@@ -29,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,351/5,351** local regression tests, **185/185** Task Editor tests, **237/237** Kanban tests, and **205/205** task status checks.
+- Passed **5,352/5,352** local regression tests, **185/185** Task Editor tests, **237/237** Kanban tests, and **205/205** task status checks.
 - Passed **216/216** text layout checks with the default Obsidian theme and Iridium.
 
 ## [4.11.0] - 2026-12-16
