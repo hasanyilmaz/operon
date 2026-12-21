@@ -161,6 +161,7 @@ import { TablePresetFileConflictResolver } from './src/storage/table-preset-file
 import type { TablePresetFileConflictResolutionResult } from './src/types/table-preset-file-conflict';
 import {
 	buildUniqueOperonTableFilePath,
+	collectVaultTablePaths,
 	deriveOperonTableNameFromPath,
 	discoverOperonTableFiles,
 	getOperonTableFilePathKey,
@@ -16515,12 +16516,16 @@ export default class OperonPlugin extends Plugin {
 		}
 	}
 
-	private resolveTableFilePathForName(file: TFile, name: string): string {
+	private resolveTableFilePathForName(
+		file: TFile,
+		name: string,
+		tablePaths = collectVaultTablePaths(this.app.vault.getFiles()),
+	): string {
 		const folder = file.parent?.path ?? '';
 		return buildUniqueOperonTableFilePath(
 			folder,
 			name,
-			this.app.vault.getFiles().filter(candidate => candidate.path !== file.path).map(candidate => candidate.path),
+			tablePaths.filter(path => path !== file.path),
 		);
 	}
 
@@ -16624,15 +16629,18 @@ export default class OperonPlugin extends Plugin {
 	}
 
 	private async reconcileBoundTableFileNames(): Promise<boolean> {
+		let tablePaths: string[] | undefined;
 		let renamed = false;
 		for (const binding of this.settings.tablePresetFileBindings) {
 			const entry = this.tablePresetRegistry.get(binding.id);
 			if (entry?.status !== 'available' || !entry.preset || entry.source.kind !== 'table-file') continue;
 			const file = this.app.vault.getAbstractFileByPath(binding.path);
 			if (!(file instanceof TFile)) continue;
-			const desiredPath = this.resolveTableFilePathForName(file, entry.preset.name);
+			tablePaths ??= collectVaultTablePaths(this.app.vault.getFiles());
+			const desiredPath = this.resolveTableFilePathForName(file, entry.preset.name, tablePaths);
 			if (desiredPath !== file.path) {
 				await this.renameCanonicalTableFile(file, desiredPath);
+				tablePaths = undefined;
 				renamed = true;
 			}
 		}

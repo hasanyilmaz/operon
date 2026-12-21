@@ -222,6 +222,14 @@ export function resolveOperonTableCreationFolder(configuredFolder: string): stri
 	return folder;
 }
 
+// Vault files already have canonical paths. Keep only possible collisions
+// before doing any locale-sensitive folder and filename comparisons.
+export function collectVaultTablePaths(files: readonly { path: string }[]): string[] {
+	return files
+		.filter(file => file.path.slice(-OPERON_TABLE_FILE_EXTENSION.length).toLowerCase() === OPERON_TABLE_FILE_EXTENSION)
+		.map(file => file.path);
+}
+
 export function buildUniqueOperonTableFilePath(
 	folderPath: string,
 	displayName: string,

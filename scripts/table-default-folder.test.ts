@@ -9,9 +9,22 @@ import {
 } from '../src/storage/operon-data-package';
 import {
 	buildUniqueOperonTableFilePath,
+	collectVaultTablePaths,
 	resolveOperonTableCreationFolder,
 } from '../src/storage/table-file';
 import { DEFAULT_SETTINGS, migrateSettings, type OperonSettings } from '../src/types/settings';
+
+test('vault collision candidates preserve case variants, Unicode and root names', () => {
+	const files = ['demo.md', 'a.table.png', 'DEMO.TABLE', 'Été/Demo.TaBlE', 'Été/Demo.table.bak'];
+	const paths = collectVaultTablePaths(files.map(path => ({ path })));
+	assert.deepEqual(paths, ['DEMO.TABLE', 'Été/Demo.TaBlE']);
+	for (const folder of ['', 'été', 'other']) {
+		assert.equal(
+			buildUniqueOperonTableFilePath(folder, 'Demo', paths),
+			buildUniqueOperonTableFilePath(folder, 'Demo', files),
+		);
+	}
+});
 
 function clone<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
