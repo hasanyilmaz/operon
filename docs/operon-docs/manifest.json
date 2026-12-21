@@ -109,8 +109,8 @@
     },
     {
       "path": "DOCS-021 Task Editor.md",
-      "sha256": "56254b3f428c1c2dce65ffa039134f5bca05ac7729b17f252de44b1137b2c2dc",
-      "bytes": 24962
+      "sha256": "aae5e14e4d9163d323ec3446afba2dcb9417bc26b1efabd99d98d4401f06607c",
+      "bytes": 25239
     },
     {
       "path": "DOCS-022 Command palette reference.md",
@@ -159,8 +159,8 @@
     },
     {
       "path": "DOCS-031 Kanban manual order.md",
-      "sha256": "00126578f01e70636585721a8e09805637be5f67d21a4d47e6dc17576353c451",
-      "bytes": 5028
+      "sha256": "08c9ec69586178db844665a6b8df830a5e2cceb3e38b664c24b3310a5b0c2c6e",
+      "bytes": 4789
     },
     {
       "path": "DOCS-032 Pinned Task Dock.md",
@@ -793,5 +793,5 @@
       "bytes": 4059
     }
   ],
-  "generatedAt": "2026-12-21T11:45:59.737Z"
+  "generatedAt": "2026-12-21T12:31:37.233Z"
 }
