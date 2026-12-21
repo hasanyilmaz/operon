@@ -2,7 +2,7 @@
 Notes: Configure a Kanban board's scope, property axes, value selections, and layout
 Icon: panels-top-left
 Color: "#0284c7"
-Updated: 2026-10-30T10:41:48+01:00
+Updated: 2026-12-21T12:41:11+01:00
 ---
 
 # Kanban presets
@@ -75,6 +75,10 @@ Selecting an unused value keeps an empty heading on the board, so you can plan w
 ## Board sorting
 
 **Board sorting** sets the fallback mode and rules. When columns use Status, **Pipeline column sorting** can override individual status columns. Those overrides do not apply to non-Status columns or to Status rows, and switching axes does not delete them.
+
+To put pinned cards at the top of each cell, choose **Automatic**, select **Pinned** under **Sort by**, and move that rule to the top. It starts as **Pinned first**. Click the direction button to switch to **Unpinned first**.
+
+Use this rule in **Board sorting** or in a **Pipeline column sorting** override. It uses the task's pin state directly. Add **Priority** as the second rule to sort pinned and unpinned cards separately by priority.
 
 In Manual mode, order is saved for the cells you arrange. Other cells still follow their effective sorting rules; tasks newly entering a saved cell appear after its saved cards unless you explicitly place them in that order. See [[DOCS-031 Kanban manual order|Kanban manual order]].
 

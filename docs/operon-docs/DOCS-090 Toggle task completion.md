@@ -2,32 +2,34 @@
 Notes: Command that flips the task at the cursor between open and done
 Icon: circle-check
 Color: "#475569"
-Updated: 2026-07-23T16:45:34
+Updated: 2026-12-21T12:41:11+01:00
 ---
 
 # Toggle task completion
 
-**Toggle task completion** flips the task at your cursor between open and done. It is the keyboard-driven way to complete a task, or to reopen one you closed by mistake, without leaving the line you are on.
+**Toggle task completion** completes an open task or reopens a finished or cancelled task at your cursor.
 
 ## How it works
 
-Put your cursor on a task line and run the command. What happens next depends on how fully Operon recognizes the task:
+Put the cursor on a task line and run **Toggle task completion**. For a task with a recognized [[DOCS-037 Pipelines and statuses|pipeline]] status, the command works in two directions.
 
-- **A task Operon knows from the index** (it has an `operonId` that is indexed) is toggled through your **status workflow**. Completing it advances the status along its [[DOCS-037 Pipelines and statuses|pipeline]] where one is configured, and a running timer is stopped when the task reaches a terminal state.
-- **A task readable only from the current line** is toggled directly on that line: the checkbox flips and the completion date is set or cleared.
+- **Open → Finished** skips intermediate statuses and goes straight to the pipeline's Finished status.
+- **Finished or Cancelled → Open** returns to the first open status in the pipeline. The command never selects Cancelled.
 
-Either way the visible result is the same task, switched between open and done.
+If the task has an `operonId`, Operon checks that it can identify the task before updating it. If the target is missing or ambiguous, the command leaves it unchanged. A readable inline task without an ID can be toggled directly on the current line.
+
+If the status is absent or unrecognized, the command updates the checkbox and dates without assigning a new status. An ambiguous status or a missing required status in a recognized pipeline stops the change.
 
 ## What it changes
 
 - **Completing** marks the checkbox done and sets **dateCompleted** to today. If the task carried a cancelled date, that is removed.
 - **Reopening** returns the checkbox to open and clears both the completion and cancelled dates.
 
-The task's other fields and its `operonId` are left as they are.
+Tasks with an `operonId` keep their ID and follow the usual dependency, timer, and recurrence rules.
 
 ## When to use it
 
-Use it as your quick complete-and-reopen action while you read or write. It works on a normal Operon task to move it through your workflow, and on a plain readable inline task line to update the checkbox and date in place. To toggle from a list view instead of the editor, the same result is available from the task's row and menu in your [[DOCS-025 Filter View|Filter View]].
+Use this command when you want to finish or reopen a task in one step. To advance through intermediate statuses, click the task icon with [[DOCS-099 State Icons#Task icon click action|Follow pipeline]] selected. The icon preference doesn't change the command.
 
 ## Related
 

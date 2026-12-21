@@ -2,7 +2,7 @@
 Notes: The fallback icon a task shows when it has no taskIcon, plus the color source for the main task icon
 Icon: square-check-big
 Color: "#ca8a04"
-Updated: 2026-10-01T13:53:36+02:00
+Updated: 2026-12-21T12:41:11+01:00
 ---
 
 # State Icons
@@ -30,13 +30,15 @@ Choose what clicking or tapping an interactive task icon does. The same preferen
 | Option | Behavior |
 |---|---|
 | Follow pipeline (default) | Move to the next status using the task’s existing pipeline cycle. |
-| Cycle task state | Cycle through **Open → Finished → Cancelled → Open**. Returning to Open uses the pipeline’s initial status. |
+| Cycle task state | Move through **Open → Finished → Cancelled → Open**. If the pipeline has no Cancelled status, go straight from Finished to Open. |
 
-In **Cycle task state**, an open task in an intermediate pipeline status goes straight to Finished on the first click. Operon uses the same pipeline’s Finished and Cancelled statuses when available. If a matching terminal status is missing, the task state changes while its current status is retained. A task without a status does not acquire a pipeline from this action. Ambiguous status identities must be resolved before the action can proceed.
+With **Cycle task state**, clicking an open task skips intermediate statuses and goes straight to Finished. Reopening uses the first open status in the same pipeline. If the pipeline lacks the required Finished or open status, or the status is ambiguous, the task stays unchanged.
+
+A task without a status cycles through the three checkbox states without acquiring a pipeline. The separate [[DOCS-090 Toggle task completion|Toggle task completion]] command always skips the cancellation step.
 
 The preference applies to interactive task icons in lists and embeds, Table, Kanban, Calendar, Pinned Tasks, [[DOCS-140 Upcoming Tasks|Upcoming Tasks]], time-tracking views, Live Preview, Reading View, and [[DOCS-103 Task Wikilink Overlay|Task Wikilink Overlays]]. It does not make read-only or projected Calendar items editable. Explicit contextual menu actions, ordinary Markdown checkboxes, and commands keep their own behavior.
 
-Keyboard activation uses the same action as a click. In state mode, the icon’s accessible label describes the next step: **Complete task**, **Cancel task**, or **Reopen task**. On mobile, a short tap activates the icon; with the mobile touch menu enabled, a long press opens the contextual menu without also changing the task state on release. Repeated icon actions on the same task are ignored while its update is pending. Normal dependency and task-update rules still apply.
+Keyboard activation uses the same action as a click. On mobile, a short tap activates the icon. With the mobile touch menu enabled, a long press opens the contextual menu without changing the task state on release. Operon ignores repeated icon actions on the same task while its update is pending. Normal dependency and task-update rules still apply.
 
 ## The fallback order
 
