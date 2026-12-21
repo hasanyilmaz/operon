@@ -20,5 +20,5 @@ export function resolveTaskIconAction(settings: IconSettings, status: string | u
 
 export function getTaskIconActionLabel(settings: Partial<Pick<OperonSettings, 'taskIconClickAction'>>, checkbox: CheckboxState): string {
 	if (settings.taskIconClickAction !== 'state') return t('tooltips', 'cycleTaskStatus');
-	return t('settings', checkbox === 'open' ? 'taskIconComplete' : checkbox === 'done' ? 'taskIconCancel' : 'taskIconReopen');
+	return t('settings', checkbox === 'open' ? 'taskIconComplete' : checkbox === 'done' ? 'taskIconCycleState' : 'taskIconReopen');
 }

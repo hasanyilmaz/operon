@@ -515,6 +515,7 @@ export class AggregateCoordinator {
 		for (const [filePath, filePending] of pendingByFile) {
 			const fileWriteStartedAt = enginePerfNow();
 			const written = new Set<string>();
+			let failed: Set<string> | undefined;
 			const batched = canBatchSameFile && filePending.length > 1;
 			const usesSameFileWriter = canBatchSameFile
 				&& (batched || filePending.some(pending => pending.format === 'yaml'));
@@ -524,6 +525,7 @@ export class AggregateCoordinator {
 						filePath,
 						filePending.map(({ operonId, payload }) => ({ operonId, fieldValues: payload })),
 					);
+					failed = new Set(batch.failedOperonIds);
 					for (const operonId of batch.wroteOperonIds) {
 						written.add(operonId);
 					}
@@ -537,11 +539,13 @@ export class AggregateCoordinator {
 			for (const pending of filePending) {
 				const entryWriteStartedAt = enginePerfNow();
 				if (!written.has(pending.operonId)) {
+					if (failed && !failed.has(pending.operonId)) continue;
 					try {
 						const retried = await this.writer.writeTaskFields(pending.operonId, pending.payload, {
 							reindex: 'none',
 							touchAncestors: false,
 							yamlAggregateFastPath: true,
+							filePropertyDraft: pending.format === 'yaml' ? { changes: [], patchManagedFields: true } : undefined,
 						});
 						if (retried) {
 							written.add(pending.operonId);

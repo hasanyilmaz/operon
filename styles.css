@@ -8973,6 +8973,34 @@ body.operon-subtasks-filter-modal-open .hover-popover {
 	z-index: 10070;
 }
 
+.operon-task-editor .operon-editor-conflicts {
+	display: grid;
+	gap: var(--size-4-2);
+	justify-items: start;
+	padding: var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-secondary);
+	font-size: var(--font-ui-small);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.operon-editor-conflicts > [role="status"] {
+	color: var(--text-warning);
+}
+
+.operon-editor-conflict-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-2);
+}
+
+.operon-task-editor :is([data-property-key="dateDue"], [data-property-key="dateScheduled"]) .operon-editor-picker-button > * {
+	pointer-events: none;
+}
+
 .operon-task-editor-main-panel {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -11652,7 +11680,7 @@ body .operon-task-editor button.operon-editor-tracking-session-action.is-danger:
 }
 
 .operon-task-editor-compact-text-host:is(.is-description, .is-notes)
-	.operon-compact-markdown-editor .cm-content,
+	.operon-compact-markdown-editor .cm-editor .cm-scroller .cm-content,
 .operon-task-editor-compact-text-host:is(.is-description, .is-notes)
 	.operon-compact-markdown-editor-fallback {
 	padding: 8px 16px;

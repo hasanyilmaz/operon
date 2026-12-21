@@ -186,7 +186,7 @@ export async function writeTableNativeProperty(
    expected: request.inlineExpected, mutation: request.mutation.kind === 'delete' ? { kind: 'remove' }
     : { kind: 'set', value: request.mutation.value as VaultPropertyValue } }];
  } else if (task.primary.format === 'yaml') {
-  options.filePropertyDraft = { changes: [{ propertyName: request.propertyName, expected: request.expected,
+  options.filePropertyDraft = { patchManagedFields: true, changes: [{ propertyName: request.propertyName, expected: request.expected,
    value: request.mutation.kind === 'set' ? request.mutation.value : null, remove: request.mutation.kind === 'delete', nativeType: request.nativeType }] };
  } else return 'unsupported';
  return await writer.writeTaskFields(task.operonId, { datetimeModified: modifiedTimestamp }, options) ? 'updated' : 'conflict';

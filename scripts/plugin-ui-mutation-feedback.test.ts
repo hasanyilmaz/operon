@@ -56,6 +56,7 @@ const noticeCases: readonly [PluginUiMutationOutcome, string | null][] = [
 	['recurrence-blocked', 'recurrenceCompletionBlocked'],
 	['duplicate-task', null],
 	['source-missing', 'taskSourceUnavailable'],
+	['source-busy', 'taskSourceBusy'],
 	['source-changed', 'taskChangedElsewhere'],
 	['invalid-task-data', 'taskFieldsInvalid'],
 	['failed-before-commit', 'taskChangeNotApplied'],

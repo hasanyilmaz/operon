@@ -10,6 +10,7 @@ const quickSettingsSource = await readFile(
 	path.join(rootDir, 'src/ui/kanban/kanban-preset-quick-settings-modal.ts'),
 	'utf8',
 );
+const controlsSource = await readFile(path.join(rootDir, 'src/ui/kanban/kanban-sort-controls.ts'), 'utf8');
 const stylesSource = await readFile(path.join(rootDir, 'styles.css'), 'utf8');
 
 function extractMethod(source, signature) {
@@ -109,11 +110,12 @@ test('retired segmented sort mode button code and styles stay absent', () => {
 
 test('Project Serial is localized in both sort pickers and directions use Table-style A-Z icons', () => {
 	for (const source of [settingsSource, quickSettingsSource]) {
-		assert.match(source, /option\.value === 'projectSerial'[\s\S]*?\? 'projectSerials'/u);
-		assert.match(source, /operon-kanban-sort-direction-toggle/u);
-		assert.match(source, /setIcon\(directionButton, rule\.direction === 'asc' \? 'arrow-down-a-z' : 'arrow-down-z-a'\)/u);
-		assert.doesNotMatch(source, /text: this\.format(?:Kanban)?SortDirection\(rule\.direction\)/u);
+		assert.match(source, /renderKanbanSortControls\(row, rule, ruleIndex, fields,/u);
 	}
+	assert.match(controlsSource, /option\.value === 'projectSerial'[\s\S]*?\? 'projectSerials'/u);
+	assert.match(controlsSource, /operon-kanban-sort-direction-toggle/u);
+	assert.match(controlsSource, /setIcon\(directionButton, rule\.direction === 'asc' \? 'arrow-down-a-z' : 'arrow-down-z-a'\)/u);
+	assert.doesNotMatch(controlsSource, /text: this\.format(?:Kanban)?SortDirection\(rule\.direction\)/u);
 	assert.match(stylesSource, /\.operon-kanban-sort-direction-toggle \{[\s\S]*?width: 32px;[\s\S]*?height: 32px;[\s\S]*?border-radius: 8px;/u);
 	assert.match(stylesSource, /\.operon-kanban-sort-direction-toggle svg \{[\s\S]*?width: 15px;[\s\S]*?height: 15px;/u);
 });

@@ -1,4 +1,3 @@
-import type { DayPickerWeekOptions } from './field-pickers/day-picker';
 import { inferVaultPropertyEditorTypes, editorPropertyCandidateNames } from '../core/property-editor-fields';
 import { editorMappedProperties, type EditorMappedProperty } from '../core/file-task-property-draft';
 import { isWideEditorSourceViewport } from './editor-source-layout';
@@ -6,7 +5,7 @@ import type { FileTaskRenameSuggestion } from '../core/filename-rule';
 import { type InlinePropertyType } from '../core/inline-property-definitions';
 import { type InlinePropertyChange, type InlinePropertySnapshot } from '../core/inline-property-source';
 import { resolveEditorNativeProperty } from '../core/task-editor-native-properties';
-import type { TaskMarkdownSource } from '../core/task-markdown-source';
+import type { TaskEditorMarkdownSource } from './task-editor-markdown-source';
 import { type VaultPropertyValue } from '../core/vault-property-codec';
 import { getNativePropertyIndex } from '../indexer/native-property-index';
 import { normalizeTaskCardSettings } from '../types/task-card';
@@ -20,7 +19,9 @@ import { areStringArraysEqual, formatTaskEditorDatetime, normalizeListValues } f
 import { renderFileTaskRenameControls } from './file-task-rename-callout';
 import type { LightboxOpeningTrace } from './lightbox-opening-perf';
 import { createCompactEditorWorkflow, createEditorPropertyGroup, createEditorSectionHosts, createEditorTextSection, createEditorTitle, editorSectionLabel } from './editor-sections-layout';
-import { mergeTaskEditorSource, TASK_EDITOR_AUTOSAVE_DELAY_MS, taskEditorChangedKeys, type TaskEditorSourceIntent, type TaskEditorSourceSnapshot, type TaskEditorSourceState } from './task-editor-source-sync';
+import { inspectEditorDate, remainingScheduledEdit, dateNeedsConsent, type ScheduledEdit } from '../core/editor-scheduled';
+import { acknowledgeEditorProperties, mergeEditorMappings, type EditorDraft, type TaskEditorDrafts } from './task-editor-recovery';
+import { editorFieldValue, groupEditorFields, mergeTaskEditorSource, TASK_EDITOR_AUTOSAVE_DELAY_MS, taskEditorChangedKeys, type EditorConflict, type TaskEditorSourceIntent, type TaskEditorSourceSnapshot, type TaskEditorSourceState } from './task-editor-source-sync';
 import { buildTaskWikilinkOverlayLink } from './task-wikilink-overlay-insertion';
 export { scheduleTaskEditorReminderFocus } from './editor-property-format';
 /**
@@ -32,7 +33,7 @@ export { scheduleTaskEditorReminderFocus } from './editor-property-format';
 
 import { App, getIcon, Notice, Platform, setIcon, Setting, TFile } from 'obsidian';
 import { type FileTaskPropertyChange } from '../core/file-task-property-draft';
-import { isEmptyFilePropertyValue, isSupportedRawYamlPropertyValue, rawYamlPropertyExpectationsEqual, type RawYamlPropertyExpectation, type RawYamlPropertyValue } from '../core/raw-yaml-property';
+import { isEmptyFilePropertyValue, isSupportedRawYamlPropertyValue, rawYamlPropertyExpectationsEqual, rawYamlPropertyValuesEqual, type RawYamlPropertyExpectation, type RawYamlPropertyValue } from '../core/raw-yaml-property';
 import { OperonIndexer } from '../indexer/indexer';
 import { PinnedCache } from '../storage/pinned-cache';
 import { showSearchableFieldPicker } from './field-pickers/searchable-field-picker';
@@ -104,6 +105,7 @@ import { TrackerSession } from '../types/tracker';
 import { setAccessibleLabelWithoutTooltip } from './accessibility-label';
 export { TASK_EDITOR_ESCAPE_INTENT_EVENT } from './compact-editor-key-intent';
 import {
+continueNoteBullet,
 createCompactMarkdownEditorSurface,
 type CompactMarkdownEditorSurface,
 } from './compact-markdown-editor-surface';
@@ -128,7 +130,7 @@ resolveSurfaceFloatingHostOptions,
 TASK_EDITOR_MOBILE_PICKER_CLOSE_EVENT,
 TASK_EDITOR_MOBILE_PICKER_OPEN_EVENT,
 } from './field-pickers/common';
-import { showDatePicker } from './field-pickers/date-picker';
+import { propertyReadOnlyWarningText } from './property-readonly-warning';
 import { showDatetimePicker } from './field-pickers/datetime-picker';
 import { showDependencyTaskPicker } from './field-pickers/dependency-task-picker';
 import { showEstimatePicker } from './field-pickers/estimate-picker';
@@ -153,7 +155,7 @@ import { formatTrackerDayHeader } from './tracker-time-labels';
 export interface TaskEditorSaveRequest {
 	fileTaskDisplayTitleChange?: string;
  sourceSync?: TaskEditorSourceIntent;
- markdownSource?: TaskMarkdownSource;
+ markdownSource?: TaskEditorMarkdownSource;
  inlineProperties?: InlinePropertyChange[];
  inlineSourceFields?: readonly OperonField[];
  fileProperties?: FileTaskPropertyChange[];
@@ -206,6 +208,8 @@ export function buildTaskEditorOperonField(
 }
 
 export interface TaskEditorSaveCommit {
+	pending?: EditorConflict[];
+	partial?: boolean;
  inlineProperties?: readonly InlinePropertySnapshot[];
  fileProperties?: FileTaskPropertyChange[];
  filePropertySnapshots?: { propertyName: string; expectation: RawYamlPropertyExpectation }[];
@@ -257,6 +261,7 @@ export interface TaskEditorSubtaskRequest {
 }
 
 export interface TaskEditorContentOptions {
+ recovery?: { file: TFile; drafts: TaskEditorDrafts };
  openingTrace?: LightboxOpeningTrace;
  readSource?: (operonId: string) => Promise<TaskEditorSourceSnapshot>;
 	onSetHideScrollbars?: (hidden: boolean) => Promise<void>;
@@ -327,14 +332,6 @@ type TaskEditorWorkflowSyncResult =
 	| { ok: true }
 	| { ok: false; reason: 'terminal-conflict' | 'workflow-resolution-failed' };
 
-const TASK_EDITOR_DAY_PICKER_DATE_KEYS = new Set<string>([
-	'dateStarted',
-	'dateScheduled',
-	'dateDue',
-	'dateCompleted',
-	'dateCancelled',
-]);
-
 type EditorProgressSectionState = {
 	hasSubtasks: boolean;
 	done: number;
@@ -354,14 +351,6 @@ type EditorProgressSectionState = {
 	totalEstimate: number;
 	hasAnyTimeData: boolean;
 };
-
-interface TaskEditorSemanticSnapshot {
-	description: string;
-	checkbox: 'open' | 'done' | 'cancelled';
-	tags: string[];
-	fieldValues: Record<string, string>;
-	inlineCompletionMode: InlineRepeatCompletionMode;
-}
 
 function hasMatchingRecordEntry(
 	left: Record<string, string>,
@@ -618,6 +607,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		this.isNewTask = !existingTask;
 		this.openingTrace = options.openingTrace;
 		this.readSource = existingTask ? options.readSource : undefined;
+		this.recovery = this.readSource ? options.recovery : undefined;
 		this.onSave = onSave;
 		this.timeTracker = timeTracker;
 		this.focusDescriptionOnMount = options.focusDescriptionOnMount ?? true;
@@ -1059,6 +1049,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		textarea.addEventListener('keydown', event => {
 			const legacyKeyCode = (event as unknown as { keyCode?: number }).keyCode;
 			if (event.isComposing || legacyKeyCode === 229) return;
+			if (continueNoteBullet(event)) return;
 			if (event.key !== 'Enter' || event.shiftKey) return;
 			event.preventDefault();
 			const start = textarea.selectionStart ?? textarea.value.length;
@@ -1429,32 +1420,128 @@ export class TaskEditorContent extends EditorPropertyFields {
 		refresh();
 	}
 
-	private renderMobileDateButton(container: HTMLElement, key: string, label: string, placeholderText = label): void {
-		const button = this.createMobileCoreButton(container, label, key, () => {
-			button.addClass('is-picker-open');
-			showDatePicker(button, {
-				app: this.app,
-				fieldKey: key,
-				value: this.fieldValues[key],
-				dateDisplayFormat: this.settings.dateDisplayFormat,
-				manualDatePicker: this.getManualDatePickerOptions(key),
-				canRemove: !!this.fieldValues[key],
-				onSelect: value => {
-					if (!this.applyDateDraftChange(key, value)) return;
-					this.markEdited();
-				},
-				onRemove: () => {
-					if (!this.applyDateDraftChange(key, '')) return;
-					this.markEdited();
-				},
-				onClose: () => {
-					button.removeClass('is-picker-open');
+	protected async openTaskDate(key: 'dateDue' | 'dateScheduled', button: HTMLButtonElement, clear: boolean): Promise<void> {
+		const id = this.taskOperonId, read = this.readSource;
+		if (!id || !read || this.disposed) return;
+		this.closeActiveWorkflowActionPicker();
+		const displayed = this.fieldValues[key] ?? '';
+		const baseline = this.persistedFieldValues[key] ?? '';
+		const epoch = ++this.propertyInteractionEpoch;
+		const active = () => !this.disposed && id === this.taskOperonId && epoch === this.propertyInteractionEpoch;
+		const inspect = async () => {
+			try {
+				const snapshot = await read(id);
+				if (snapshot.sourceText === undefined || this.recovery && this.recovery.file !== snapshot.file) return 'unsafe' as const;
+				return inspectEditorDate(snapshot.format, snapshot.sourceText, snapshot.state.sourceFields ?? [], this.settings.keyMappings, key);
+			} catch { return 'unsafe' as const; }
+		};
+		const title = this.getWorkflowPickerLabel(key);
+		const source = await inspect();
+		if (!active() || !button.isConnected) return;
+		if (key === 'dateDue') {
+			if (typeof source === 'string' || dateNeedsConsent(source)) {
+				new Notice(propertyReadOnlyWarningText(title, source === 'unsafe' ? 'unavailable' : 'type-conflict'));
+				return;
+			}
+			const day = source.entries[0]?.value ?? '';
+			const current = this.fieldValues[key] ?? '';
+			const persisted = this.persistedFieldValues[key] ?? '';
+			if (clear) {
+				if (current === displayed && day === baseline && day === persisted) this.commitWorkflowActionPayload({ dateDue: '' });
+				else void this.refreshTaskSource();
+			} else this.showDateControl(button, key, current === persisted ? day : current);
+			return;
+		}
+		const explain = (message: string) => this.promptConfirmAction({ title, message, readOnly: true, dismissText: t('buttons', 'close') });
+		if (typeof source === 'string') {
+			await explain(t('taskEditor', source === 'mapping' ? 'scheduledMapping' : 'scheduledUnsafe'));
+			return;
+		}
+
+		const [first, second] = source.entries;
+		// Starts at can supply a local day before the first autosave.
+		const sourceDay = first?.value ?? '';
+		const localDay = !this.scheduledEdit && sourceDay === baseline && displayed !== baseline;
+		if (clear && ((this.fieldValues[key] ?? '') !== displayed || !first && !this.scheduledEdit && !!baseline)) {
+			void this.refreshTaskSource();
+			return;
+		}
+		const changedBeforeClear = clear && !localDay && sourceDay !== displayed
+			&& JSON.stringify(source) !== JSON.stringify(this.scheduledEdit?.source);
+		const needsConsent = dateNeedsConsent(source) || changedBeforeClear;
+		const confirm = { title, confirmText: t('buttons', 'apply'), cancelText: t('buttons', 'cancel'), initialFocus: 'cancel' as const, danger: true };
+		const submit = async (edit: ScheduledEdit) => {
+			if (!active()) return;
+			if (!needsConsent && !this.scheduledEdit && sourceDay === edit.value
+				&& !this.conflicts.some(group => group.keys.includes('dateScheduled')) && displayed === edit.value) return;
+			if (needsConsent) {
+				const latest = await inspect();
+				if (!active()) return;
+				if (JSON.stringify(source) !== JSON.stringify(latest)) {
+					await explain(t('taskEditor', 'scheduledChanged'));
+					void this.refreshTaskSource();
+					return;
+				}
+			}
+			this.removedMappedProperties.delete('dateScheduled');
+			this.removedInlineProperties.delete('dateScheduled');
+			this.conflicts = this.conflicts.filter(group => !group.keys.includes('dateScheduled'));
+			this.scheduledEdit = edit;
+			if (edit.keep) {
+				// Choosing a name only removes its sibling. Do not shift start/end or clear a time.
+				this.fieldValues.dateScheduled = edit.value;
+				this.refreshSchedulingDraftControls();
+				this.refreshMobileCoreButtons();
+			} else {
+				if (!edit.value) this.focusClearedProperty('dateScheduled');
+				this.applyDateDraftChange('dateScheduled', edit.value);
+			}
+			this.markEdited();
+		};
+		if (second) {
+			let selected = first;
+			const ok = await this.promptConfirmAction({
+				...confirm, message: '', renderDetails: root => {
+					root.createEl('p', { text: t('taskEditor', 'scheduledAliases') });
+					const choices = root.createDiv();
+					const preview = root.createEl('p', { cls: 'operon-confirm-action-table-value', attr: { 'aria-live': 'polite' } });
+					for (const entry of source.entries) {
+						const label = choices.createDiv('operon-confirm-action-table-value').createEl('label');
+						const radio = label.createEl('input', { attr: { type: 'radio', name: 'operon-scheduled-name' } });
+						label.createSpan({ text: entry.name + ' · ' + JSON.stringify(entry.value) });
+						const choose = () => {
+							selected = entry;
+							preview.setText(t('taskEditor', 'scheduledKeep', {
+								keep: entry.name, remove: entry === first ? second.name : first.name,
+							}));
+						};
+						radio.addEventListener('change', choose);
+						if (entry === first) { radio.checked = true; choose(); }
+					}
 				},
 			});
-		});
+			if (ok) await submit({ source, keep: selected.name, value: selected.value ?? '' });
+			return;
+		}
+
+		const select = async (value: string) => {
+			if (!active()) return;
+			if (needsConsent && !await this.promptConfirmAction({
+				...confirm, message: t('taskEditor', changedBeforeClear ? 'fieldConflict' : 'scheduledReplace'),
+				detailsTable: [{ label: first?.name ?? source.mapped, before: JSON.stringify(first?.value ?? null), after: value || t('buttons', 'clear') }],
+			})) return;
+			await submit({ source, value });
+		};
+		if (clear) return select('');
+		const value = localDay || this.scheduledEdit && JSON.stringify(source) === JSON.stringify(this.scheduledEdit.source) ? displayed : sourceDay;
+		this.showDateControl(button, key, value, day => { void select(day); });
+	}
+
+	private renderMobileDateButton(container: HTMLElement, key: string, label: string, placeholderText = label): void {
+		const button = this.createMobileCoreButton(container, label, key, () => this.openDateControl(button, key));
 		const refresh = () => {
 			const value = (this.fieldValues[key] ?? '').trim();
-			this.setMobileCoreButtonIcon(button, this.getCoreFieldIcon(key));
+			bindPropertyIcon(button, () => this.getCoreFieldIcon(key));
 			this.setMobileCoreButtonState(button, !!value || (key === 'dateCompleted' && this.checkbox === 'done') || (key === 'dateCancelled' && this.checkbox === 'cancelled'), this.getMobileDateTone(key, value));
 			this.setMobileCoreButtonLabel(button, value ? `${label}: ${formatUiDate(value, this.settings)}` : placeholderText);
 		};
@@ -1683,6 +1770,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		this.setMobileCoreButtonLabel(button, label);
 		button.addEventListener('click', event => {
 			event.preventDefault();
+			this.propertyInteractionEpoch++;
 			onClick(event);
 		});
 		return button;
@@ -1856,6 +1944,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 	 * Clears the container first, then renders all sections.
 	 */
 	mountInto(container: HTMLElement): void {
+  if (this.recovery && !this.rootEl) this.restoreEditorDraft();
   this.draftPropertiesCleanup?.();
   this.draftPropertiesCleanup = getNativePropertyIndex(this.app).observeDraftProperties(() => [
    ...Object.keys(this.fieldValues), ...this.fileProperties.keys(),
@@ -1944,6 +2033,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		} else {
 			this.renderTaskEditorBody(this.mainPanelEl);
 		}
+		if (this.recovery) this.renderPendingEdits();
 		this.applyThemeColor();
 		if (!this.isPhone) this.updateSourceContextLayout();
 		if (!this.usesMobileLayout) this.refreshCompactTextEditorLayouts();
@@ -1962,6 +2052,275 @@ export class TaskEditorContent extends EditorPropertyFields {
 		} while (!this.disposed && properties !== this.initialFileProperties);
 	}
 
+	private readonly recovery: TaskEditorContentOptions['recovery'];
+	private parked?: EditorDraft;
+	private conflicts: EditorConflict[] = [];
+	private pendingSource?: TaskEditorSourceState;
+	private partial = false;
+	private restored = false;
+	private pendingPanel?: HTMLElement;
+	private pendingSignature = '';
+	private submittedKeys: string[] = [];
+	private restoredKeys: string[] = [];
+	private scheduledWorkflow = false;
+	private scheduledEdit?: ScheduledEdit;
+
+	get canRetainDraft(): boolean {
+		return !!(this.recovery && this.taskOperonId && this.hasBeenEdited && !this.deleteInProgress);
+	}
+
+	private parkEditorDraft(): void {
+		if (!this.recovery || !this.taskOperonId) return;
+		const baseline = this.taskSourceState(true), draft = this.taskSourceState();
+		const { files, inline } = this.getPropertyChanges();
+		const names = new Set([...this.submittedFileProperties, ...files.map(change => change.propertyName), ...inline.map(change => change.sourceName)]);
+		const keys = [...new Set([...this.editorChangedKeys(baseline, draft), ...this.submittedKeys])];
+		if (!keys.length && !names.size && this.inlineCompletionMode === this.persistedInlineCompletionMode) return;
+		this.parked = {
+			baseline, draft, keys, scheduledEdit: this.scheduledEdit, scheduledWorkflow: this.scheduledWorkflow, mode: this.inlineCompletionMode, originalMode: this.persistedInlineCompletionMode,
+			removed: new Map(this.removedMappedProperties), removedInline: new Map(this.removedInlineProperties),
+			mapped: { ...this.mappedPropertyBaselines },
+			properties: new Map([...this.fileProperties].filter(([name]) => names.has(name))),
+			conflicts: this.conflicts, source: this.pendingSource,
+		};
+		this.recovery.drafts.park(this.recovery.file, this.taskOperonId, this.parked);
+		if (!this.restored) new Notice(t('taskEditor', 'sessionDraft'));
+	}
+
+	private restoreEditorDraft(): void {
+		if (!this.recovery || !this.taskOperonId || this.indexer.hasDuplicateOperonIdConflict(this.taskOperonId)) return;
+		const record = this.recovery.drafts.take(this.recovery.file, this.taskOperonId);
+		if (!record) return;
+		this.overlayEditorFields(record.baseline, record.draft, record.keys);
+		this.restoredKeys = record.keys;
+		this.scheduledWorkflow = record.scheduledWorkflow;
+		this.scheduledEdit = record.scheduledEdit;
+		this.inlineCompletionMode = record.mode;
+		this.persistedInlineCompletionMode = record.originalMode;
+		this.mappedPropertyBaselines = record.mapped;
+		for (const [key, change] of record.removed) this.removedMappedProperties.set(key, change);
+		for (const [key, change] of record.removedInline) this.removedInlineProperties.set(key, change);
+		this.fileProperties = record.properties;
+		this.conflicts = record.conflicts;
+		this.pendingSource = record.source;
+		this.restored = this.hasBeenEdited = true;
+	}
+
+	// Only assign independent snapshots returned by mergeTaskEditorSource or taskSourceState.
+	private setBaseline(state: TaskEditorSourceState): void {
+		this.persistedDescription = state.description;
+		this.persistedCheckbox = state.checkbox;
+		this.persistedTags = state.tags;
+		this.persistedFieldValues = state.fieldValues;
+	}
+
+	private setDraft(state: TaskEditorSourceState): void {
+		this.description = state.description;
+		this.checkbox = state.checkbox;
+		this.tags = state.tags;
+		this.fieldValues = state.fieldValues;
+	}
+
+	private overlayEditorFields(base: TaskEditorSourceState, draft: TaskEditorSourceState | undefined, keys: string[]): void {
+		if (draft) this.setDraft(mergeTaskEditorSource(this.taskSourceState(), draft, keys));
+		this.setBaseline(mergeTaskEditorSource(this.taskSourceState(true), base, keys));
+	}
+
+	// Each read or save supplies a new source snapshot. Keystrokes only change the draft.
+	private tokenIndex?: { fields: readonly OperonField[]; groups: Map<string, OperonField[]> };
+
+	private duplicateFields(source: TaskEditorSourceState | undefined, key: string): OperonField[] | undefined {
+		const fields = source?.sourceFields;
+		if (!fields?.length) return;
+		if (this.tokenIndex?.fields !== fields) this.tokenIndex = { fields, groups: groupEditorFields(fields) };
+		const group = this.tokenIndex.groups.get(key);
+		return group && group.length > 1 ? group : undefined;
+	}
+
+	private renderPendingEdits(): void {
+		const root = this.mainPanelEl, source = this.pendingSource;
+		if (!root || this.disposed) return;
+		if (!this.restored && !this.conflicts.length) {
+			this.pendingPanel?.remove();
+			this.pendingPanel = undefined;
+			return;
+		}
+		const { description, checkbox, tags, fieldValues } = this;
+		const draft = { description, checkbox, tags, fieldValues };
+		const rows = this.conflicts.map(group => {
+			const property = group.property;
+			const entry = property && this.fileProperties.get(property.name);
+			let ambiguous = false;
+			const fields = property ? [[property.name, JSON.stringify(property.expected?.value), entry?.remove ? t('buttons', 'remove') : JSON.stringify(entry?.value)]]
+				: group.keys.map(key => {
+					const duplicate = this.duplicateFields(source, key);
+					if (duplicate) ambiguous = true;
+					const mapped = source?.mappedProperties?.[key]?.expected.value;
+					return [
+						key === '_description' ? t('taskEditor', 'description') : this.getWorkflowPickerLabel(key === '_checkbox' ? 'status' : key === '_tags' ? 'tags' : key),
+						duplicate ? duplicate.map(field => field.sourceToken ?? field.value).join(' · ') : Array.isArray(mapped) ? JSON.stringify(mapped) : source && editorFieldValue(source, key),
+						this.removedMappedProperties.has(key) || this.removedInlineProperties.has(key) ? t('buttons', 'remove') : editorFieldValue(draft, key),
+					];
+				});
+			return { group, fields, ambiguous };
+		});
+		const signature = JSON.stringify([rows, this.restored, this.partial]);
+		if (this.pendingPanel?.parentElement === root && this.pendingSignature === signature) return;
+		this.pendingPanel?.remove();
+		this.pendingSignature = signature;
+		const panel = this.pendingPanel = root.createDiv('operon-editor-conflicts');
+		root.insertBefore(panel, root.firstChild);
+		panel.createDiv({ text: t('taskEditor', this.partial ? 'partialSave' : this.restored ? 'sessionDraft' : 'fieldConflict'), attr: { role: 'status' } });
+		const button = (parent: HTMLElement, label: string, action: (el: HTMLButtonElement) => void, review = false) => {
+			const el = parent.createEl('button', { text: label, attr: { type: 'button' } });
+			el.addEventListener('click', () => {
+				if (!this.disposed && (review || !this.persistInFlight) && this.pendingPanel === panel) action(el);
+			});
+		};
+		if (this.restored) {
+			const controls = panel.createDiv('operon-editor-conflict-actions');
+			button(controls, t('buttons', 'save'), () => this.save());
+			button(controls, t('buttons', 'discard'), () => { void this.discardRestoredDraft(); });
+		}
+		for (const { group, fields, ambiguous } of rows) {
+			const row = panel.createDiv();
+			for (const [label, remote, local] of fields) {
+				row.createEl('strong', { text: label });
+				row.createDiv({ text: t('taskEditor', 'sourceValue') + ' · ' + (remote || '—') });
+				row.createDiv({ text: t('taskEditor', 'draftValue') + ' · ' + (local || '—') });
+			}
+			const actions = row.createDiv('operon-editor-conflict-actions');
+			button(actions, t('taskEditor', 'useSource'), () => this.resolvePending(group, false));
+			if (group.reviewScheduled) {
+				button(actions, t('taskEditor', 'scheduled'), el => { void this.openTaskDate('dateScheduled', el, false); }, true);
+			} else if (!ambiguous && (!group.property || group.property.expected)) button(actions, t('taskEditor', 'useDraft'), () => this.resolvePending(group, true));
+		}
+	}
+
+	private async discardRestoredDraft(): Promise<void> {
+		const version = this.editVersion;
+		if (!this.readSource || !this.taskOperonId || !await this.promptConfirmAction({
+			title: t('modals', 'taskCreatorDiscardTitle'), message: t('modals', 'taskCreatorDiscardMessage'),
+			confirmText: t('buttons', 'discard'), cancelText: t('buttons', 'cancel'), danger: true,
+		})) return;
+		const snapshot = await this.readSource(this.taskOperonId).catch(() => null);
+		if (this.disposed || !this.restored || this.persistInFlight || this.editVersion !== version) return;
+		if (!snapshot || snapshot.file !== this.recovery?.file) {
+			new Notice(t('notifications', 'taskSourceUnavailable'));
+			return;
+		}
+		this.editVersion++;
+		this.sourceRefreshGeneration++;
+		this.removedMappedProperties.clear();
+		this.removedInlineProperties.clear();
+		this.fileProperties.clear();
+		this.conflicts = [];
+		this.hasBeenEdited = this.restored = this.scheduledWorkflow = false;
+		this.scheduledEdit = undefined;
+		this.restoredKeys = [];
+		this.inlineCompletionMode = this.persistedInlineCompletionMode;
+		this.applyCanonicalSaveCommit(snapshot.state, this.taskSourceState());
+		this.acceptName();
+		this.acceptNote();
+		this.renderPendingEdits();
+		void this.refreshDesktopFileProperties();
+		void this.refreshTaskSource();
+	}
+
+	private acceptName(): void {
+		this.descriptionCompactEditor?.acceptCommittedValue(this.editableName, this.getCompactTextSourcePath());
+	}
+
+	private acceptNote(value = this.fieldValues.note): void {
+		this.noteCompactEditor?.acceptCommittedValue(value ?? '', this.getCompactTextSourcePath());
+	}
+
+	private resolvePending(group: EditorConflict, local: boolean): void {
+		const source = this.pendingSource;
+		if (!source || !this.conflicts.includes(group)) return;
+		const property = group.property;
+		if (property) {
+			const entry = this.fileProperties.get(property.name);
+			if (local && entry && property.expected) {
+				entry.baseline = property.expected;
+				entry.inline = property.inline;
+			} else {
+				this.fileProperties.delete(property.name);
+				void this.refreshDesktopFileProperties();
+			}
+		} else {
+			this.overlayEditorFields(source, local ? undefined : source, group.keys);
+			for (const key of group.keys) {
+				const mapped = source.mappedProperties?.[key];
+				if (mapped) this.mappedPropertyBaselines[key] = mapped;
+				else delete this.mappedPropertyBaselines[key];
+				const removal = this.removedMappedProperties.get(key);
+				if (local && removal && mapped) this.removedMappedProperties.set(key, { ...removal, propertyName: mapped.name, expected: mapped.expected });
+				if (local && this.removedInlineProperties.has(key)) {
+					const field = source.sourceFields?.find(item => item.key === key);
+					if (field) this.removedInlineProperties.get(key)!.expected = { present: true, rawValue: field.rawValue };
+				}
+				if (!local) {
+					this.removedMappedProperties.delete(key);
+					this.removedInlineProperties.delete(key);
+					if (key === 'note') {
+						if (this.noteInputEl) this.noteInputEl.value = this.fieldValues.note ?? '';
+						this.acceptNote();
+					}
+					if (key === '_description' || key === 'fileTaskDisplayTitle') {
+						if (this.descriptionInputEl) this.descriptionInputEl.value = this.editableName;
+						this.acceptName();
+					}
+					if (key === 'repeat') this.inlineCompletionMode = this.persistedInlineCompletionMode;
+				}
+			}
+		}
+		this.conflicts = this.conflicts.filter(item => item !== group);
+		this.restoredKeys = this.restoredKeys.filter(key => !group.keys.includes(key));
+		if (!local && group.keys.includes('dateScheduled')) {
+			this.scheduledWorkflow = false;
+			this.scheduledEdit = undefined;
+		}
+		this.editVersion++;
+		this.hasBeenEdited = this.hasSemanticDraftChanges() || !!this.conflicts.length;
+		if (!this.hasBeenEdited) this.clearSaveTimer();
+		this.restored = this.restored && this.hasBeenEdited && !local;
+		this.renderPendingEdits();
+		if (local) this.save();
+		else void this.refreshTaskSource();
+	}
+
+	// A native buffer can look identical after a rejected write. Only drop fields
+	// when the actual saved source has caught up with this draft.
+	private acknowledgeMatchingDraft(snapshot: TaskEditorSourceSnapshot, draft: TaskEditorSourceState, changed: string[]): string[] {
+		if (snapshot.unsaved !== false || !this.hasBeenEdited || (!this.restored && !this.conflicts.length)) return changed;
+		const matched = new Set(changed.filter(key => {
+			const mapped = key === '_tags' ? 'tags' : key;
+			if (mapped === 'dateScheduled' && (this.scheduledEdit || this.conflicts.some(group => group.reviewScheduled))) return false;
+			if (this.removedMappedProperties.has(mapped) || this.removedInlineProperties.has(mapped)) return false;
+			if (this.duplicateFields(snapshot.state, mapped)) return false;
+			return editorFieldValue(snapshot.state, key) === editorFieldValue(draft, key);
+		}));
+		if (!matched.size) return changed;
+		const remaining = changed.filter(key => !matched.has(key));
+		this.restoredKeys = this.restoredKeys.filter(key => !matched.has(key));
+		this.conflicts = this.conflicts.flatMap(group => {
+			if (!group.keys.some(key => matched.has(key))) return [group];
+			const keys = group.keys.filter(key => !matched.has(key));
+			return keys.length ? [{ ...group, keys }] : [];
+		});
+		if (matched.has('dateScheduled')) this.scheduledWorkflow = false;
+		if (matched.has('note')) this.acceptNote(draft.fieldValues.note ?? '');
+		if (matched.has(this.editsFileTaskTitle ? 'fileTaskDisplayTitle' : '_description')) this.acceptName();
+		if (!remaining.length && !this.conflicts.length && this.inlineCompletionMode === this.persistedInlineCompletionMode) {
+			const { files, inline } = this.getPropertyChanges();
+			if (files.some(change => !change.mappedKey) || inline.some(change => !change.mappedKey)) return remaining;
+			this.hasBeenEdited = this.restored = false;
+			this.clearSaveTimer();
+		}
+		return remaining;
+	}
+
 	private taskSourceState(persisted = false): TaskEditorSourceState {
 		return {
 			description: persisted ? this.persistedDescription : this.description,
@@ -1971,12 +2330,19 @@ export class TaskEditorContent extends EditorPropertyFields {
 		};
 	}
 
+	private notifySourceMove(previous: string | undefined, filePath: string): void {
+		if (previous !== filePath) this.rootEl?.dispatchEvent(new CustomEvent('operon-editor-source-location', {
+			bubbles: true, detail: { operonId: this.taskOperonId, filePath },
+		}));
+	}
+
 	protected async refreshTaskSource(): Promise<void> {
 		const id = this.taskOperonId;
 		if (!this.readSource || !id || this.disposed || this.persistInFlight || this.sourceComposing) return;
 		const generation = ++this.sourceRefreshGeneration;
 		try {
 			const snapshot = await this.readSource(id);
+			if (snapshot.file && this.recovery && this.recovery.file !== snapshot.file) return;
 			if (this.disposed || this.persistInFlight || this.sourceComposing || generation !== this.sourceRefreshGeneration || id !== this.taskOperonId) return;
 			// Picker callbacks still own their input. Re-evaluate on interaction end.
 			if (this.workflowActionPickerClose || this.closeFilePropertyPicker || this.closeFilePropertyAddPicker || this.mobilePickerOpenDepth) return;
@@ -1989,18 +2355,15 @@ export class TaskEditorContent extends EditorPropertyFields {
 			const nextName = this.editsFileTaskTitle ? next.fieldValues['fileTaskDisplayTitle'] ?? next.description : next.description;
 			if (!changed.includes(nameKey) && this.descriptionCompactEditor?.setSourceValue(nextName, path) === 'conflict') return;
 			if (!changed.includes('note') && this.noteCompactEditor?.setSourceValue(next.fieldValues['note'] ?? '', path) === 'conflict') return;
-			this.description = next.description;
-			this.checkbox = next.checkbox;
-			this.tags = next.tags;
-			this.fieldValues = next.fieldValues;
+			this.setDraft(next);
 			if (this.descriptionInputEl && !changed.includes(nameKey)) this.descriptionInputEl.value = this.editableName;
 			this.refreshFileTaskName();
-			this.persistedDescription = snapshot.state.description;
-			this.persistedCheckbox = snapshot.state.checkbox;
-			this.persistedTags = [...snapshot.state.tags];
-			this.persistedFieldValues = { ...snapshot.state.fieldValues };
+			// A matching native draft is not a save acknowledgement for local edits.
+			const pendingKeys = this.recovery ? this.acknowledgeMatchingDraft(snapshot, draft, changed) : changed;
+			const persisted = mergeTaskEditorSource(snapshot.state, baseline, pendingKeys);
+			this.setBaseline(persisted);
 			const previousSourcePath = this.existingTask?.filePath ?? this.fileBodyContext?.filePath;
-			this.syncExistingTaskCanonicalState(snapshot.state);
+			this.syncExistingTaskCanonicalState(persisted, pendingKeys);
 			if (this.existingTask) {
 				this.existingTask.filePath = snapshot.filePath;
 				this.existingTask.lineNumber = snapshot.lineNumber;
@@ -2014,7 +2377,11 @@ export class TaskEditorContent extends EditorPropertyFields {
 			this.refreshSchedulingDraftControls();
 			this.refreshMobileCoreButtons();
 			this.refreshStatsCounters?.();
-   if (previousSourcePath !== snapshot.filePath) this.rootEl?.dispatchEvent(new CustomEvent('operon-editor-source-location', { bubbles: true, detail: { operonId: this.taskOperonId, filePath: snapshot.filePath } }));
+   if (this.recovery) {
+				this.pendingSource = snapshot.state;
+				this.renderPendingEdits();
+			}
+			this.notifySourceMove(previousSourcePath, snapshot.filePath);
 		} catch {
 			// Keep the draft. The existing save path reports missing/ambiguous sources.
 		}
@@ -2072,6 +2439,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		} else {
 			this.renderTaskEditorBody(this.mainPanelEl);
 		}
+		if (this.recovery) this.renderPendingEdits();
 		this.applyThemeColor();
 		if (!this.isPhone) this.updateSourceContextLayout();
 		if (!this.usesMobileLayout) this.refreshCompactTextEditorLayouts();
@@ -2079,10 +2447,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 	}
 
 	beginCloseSave(): Promise<TaskEditorSaveOutcome> {
-		if (this.saveTimer) {
-			clearWindowTimeout(this.saveTimer);
-			this.saveTimer = null;
-		}
+		this.clearSaveTimer();
 		if (!this.description.trim()) {
 			return Promise.resolve({ ok: false, reason: 'description-required' });
 		}
@@ -2096,8 +2461,9 @@ export class TaskEditorContent extends EditorPropertyFields {
 		if (this.isNewTask && !this.hasBeenEdited && !this.description.trim()) {
 			return { ok: true, status: 'no-change', clean: true };
 		}
+		if (this.restored && !this.persistInFlight) return { ok: false, reason: 'write-rejected' };
 		const outcome = await this.beginCloseSave();
-		if (!outcome.ok && outcome.reason === 'description-required') {
+		if (!this.canRetainDraft && !outcome.ok && outcome.reason === 'description-required') {
 			new Notice(t('notifications', 'taskDescriptionRequired'));
 			this.focusDescriptionField();
 		}
@@ -2108,6 +2474,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 	 * Cleanup: clear timers. Call when the container is being torn down.
 	 */
 	destroy(options: { skipCloseSave?: boolean } = {}): void {
+		if (this.canRetainDraft && !this.disposed) this.parkEditorDraft();
 		this.sourceRefreshGeneration++;
 		this.rootEl?.removeEventListener('compositionstart', this.sourceCompositionStart, true);
 		this.rootEl?.removeEventListener('compositionend', this.sourceCompositionEnd);
@@ -2116,7 +2483,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		this.cleanupInteractionState?.();
 		this.cleanupInteractionState = null;
 		let closeSave: Promise<TaskEditorSaveOutcome> | null = null;
-		if (!options.skipCloseSave && this.hasBeenEdited && this.description.trim()) {
+		if (!options.skipCloseSave && !this.restored && this.hasBeenEdited && this.description.trim()) {
 			this.destroyCloseSaveInFlight = true;
 			closeSave = this.beginCloseSave().finally(() => {
 				this.destroyCloseSaveInFlight = false;
@@ -2190,10 +2557,7 @@ export class TaskEditorContent extends EditorPropertyFields {
   if (closeSave) void closeSave.then(cleanupDraft, cleanupDraft);
   else cleanupDraft?.();
 
-		if (this.saveTimer) {
-			clearWindowTimeout(this.saveTimer);
-			this.saveTimer = null;
-		}
+		this.clearSaveTimer();
 	}
 
 	private prepareBodyDropdown(dropdown: HTMLElement): void {
@@ -2669,17 +3033,19 @@ export class TaskEditorContent extends EditorPropertyFields {
 
  private notePropertyGroup: HTMLElement | null = null;
  private editorChangedKeys(before: TaskEditorSourceState, after: TaskEditorSourceState): string[] {
-  return [...new Set([...taskEditorChangedKeys(before, after), ...this.removedMappedProperties.keys(), ...this.removedInlineProperties.keys()])];
+  return [...new Set([...taskEditorChangedKeys(before, after), ...(this.scheduledEdit ? ['dateScheduled'] : []), ...(this.restoredKeys ?? []), ...this.removedMappedProperties.keys(), ...this.removedInlineProperties.keys(), ...(this.conflicts ?? []).flatMap(group => group.keys)])];
  }
 
  private mappedPropertyBaselines: Record<string, EditorMappedProperty> = {};
  private readonly removedMappedProperties = new Map<string, FileTaskPropertyChange>();
  private readonly removedInlineProperties = new Map<string, InlinePropertyChange>();
- private hasSourceProperty(key: string): boolean {
+ private hasSourceProperty(key: string, inSource = false): boolean {
   if (this.removedMappedProperties.has(key) || this.removedInlineProperties.has(key)) return false;
-  return !!this.mappedPropertyBaselines[key] || !!this.existingTask?.fields.some(field => field.key === key);
+  return inSource || !!this.mappedPropertyBaselines[key] || !!this.existingTask?.fields.some(field => field.key === key);
  }
  private canRemoveMappedProperty(key: string): boolean {
+  // A clear and a property deletion are separate actions with separate expected values.
+  if (key === 'dateScheduled' && this.scheduledEdit) return false;
   if (this.hasWorkflowPickerValue(key) || !this.hasSourceProperty(key)) return false;
   const changed = key === 'tags' ? this.persistedTags.length > 0 : !!this.persistedFieldValues[key]?.trim();
   const property = this.mappedPropertyBaselines[key];
@@ -2707,31 +3073,42 @@ export class TaskEditorContent extends EditorPropertyFields {
   this.updateEmptyPropertyRemoval(row, this.getWorkflowPickerLabel(key), this.canRemoveMappedProperty(key), () => this.removeMappedProperty(key));
  }
 
- private getInlinePropertyChanges(): InlinePropertyChange[] {
-  for (const key of this.removedInlineProperties.keys()) if (this.hasWorkflowPickerValue(key)) this.removedInlineProperties.delete(key);
-  return [...this.removedInlineProperties.values(), ...Array.from(this.fileProperties, ([sourceName, entry]): InlinePropertyChange | null => {
-   if (!entry.inline || entry.pending || !entry.baseline || !isSupportedRawYamlPropertyValue(entry.value)
-    || !entry.remove && rawYamlPropertyExpectationsEqual(entry.baseline, { present: true, value: entry.value })) return null;
-   return { sourceName, type: entry.inline.type, expected: { present: entry.inline.present, rawValue: entry.inline.rawValue },
-    ...(entry.inline.type === 'datetime' && entry.inline.rawValue?.trim()[10] === ' ' ? { allowSpaceDatetime: true } : {}),
-    mutation: entry.remove ? { kind: 'remove' } : { kind: 'set', value: (Array.isArray(entry.value) ? [...entry.value] : entry.value) as VaultPropertyValue } };
-  }).filter((change): change is InlinePropertyChange => change !== null)];
- }
-
- private getFilePropertyChanges(preserveEmpty = false): FileTaskPropertyChange[] {
-  const mapped: FileTaskPropertyChange[] = [];
+ private getPropertyChanges(preserveEmpty = false) {
+  const files: FileTaskPropertyChange[] = [];
+  const inline: InlinePropertyChange[] = [];
   for (const [key, property] of Object.entries(this.mappedPropertyBaselines)) {
    if (this.hasWorkflowPickerValue(key)) { this.removedMappedProperties.delete(key); continue; }
    const removed = this.removedMappedProperties.get(key);
-   if (removed) mapped.push(removed);
+   if (removed) files.push(removed);
    else if (preserveEmpty && isEmptyFilePropertyValue(property.expected.value) || (this.fieldValues[key] ?? '') !== (this.persistedFieldValues[key] ?? '') || key === 'tags' && this.tags.join() !== this.persistedTags.join()) {
-    mapped.push({ propertyName: property.name, mappedKey: key, expected: property.expected, value: isEmptyFilePropertyValue(property.expected.value) ? property.expected.value ?? null : null });
+    files.push({ propertyName: property.name, mappedKey: key, expected: property.expected, value: isEmptyFilePropertyValue(property.expected.value) ? property.expected.value ?? null : null });
    }
   }
-  return [...mapped, ...Array.from(this.fileProperties, ([propertyName, entry]): FileTaskPropertyChange | null => {
-   if (entry.inline || entry.pending || !entry.baseline || !isSupportedRawYamlPropertyValue(entry.value) || !entry.remove && rawYamlPropertyExpectationsEqual(entry.baseline, { present: true, value: entry.value })) return null;
-   return { propertyName, preserveSource: true, ...(entry.remove ? { remove: true } : {}), expected: { ...entry.baseline, value: Array.isArray(entry.baseline.value) ? [...entry.baseline.value] : entry.baseline.value }, value: Array.isArray(entry.value) ? [...entry.value] : entry.value, nativeType: entry.field.type as InlinePropertyType };
-  }).filter((change): change is FileTaskPropertyChange => change !== null)];
+  for (const [key, change] of this.removedInlineProperties) {
+   if (this.hasWorkflowPickerValue(key)) this.removedInlineProperties.delete(key);
+   else inline.push(change);
+  }
+  for (const [name, entry] of this.fileProperties) {
+   const { baseline, value, remove } = entry;
+   if (entry.pending || !baseline || !isSupportedRawYamlPropertyValue(value)
+    || !remove && rawYamlPropertyExpectationsEqual(baseline, { present: true, value })) continue;
+   const saved = Array.isArray(value) ? [...value] : value;
+   if (entry.inline) {
+    const { type, present, rawValue } = entry.inline;
+    inline.push({
+     sourceName: name, type, expected: { present, rawValue },
+     ...(type === 'datetime' && rawValue?.trim()[10] === ' ' ? { allowSpaceDatetime: true } : {}),
+     mutation: remove ? { kind: 'remove' } : { kind: 'set', value: saved as VaultPropertyValue },
+    });
+   } else {
+    files.push({
+     propertyName: name, preserveSource: true, ...(remove ? { remove: true } : {}),
+     expected: { ...baseline, value: Array.isArray(baseline.value) ? [...baseline.value] : baseline.value },
+     value: saved, nativeType: entry.field.type as InlinePropertyType,
+    });
+   }
+  }
+  return { files, inline };
  }
 
  private mountDesktopFileProperties(root: HTMLElement): void {
@@ -2801,14 +3178,15 @@ export class TaskEditorContent extends EditorPropertyFields {
      pending: true, headerSelected: true, readonly: !!reason, readOnlyReason: reason,
      ...(this.fileBodyContext?.format === 'inline' ? { inline: { sourceName: name, type, present: false, state: 'missing' as const } } : {}) });
    }
-   const same = !this.filePropertyUnavailable && next.size === this.fileProperties.size && Array.from(next).every(([name, entry], index) => {
+   const previousNames = this.fileProperties.keys();
+   const same = !this.filePropertyUnavailable && next.size === this.fileProperties.size && Array.from(next).every(([name, entry]) => {
     const previous = this.fileProperties.get(name);
-    return name === Array.from(this.fileProperties.keys())[index] && previous !== undefined
+    return name === previousNames.next().value && previous !== undefined
      && JSON.stringify(entry.field) === JSON.stringify(previous.field)
      && entry.readonly === previous.readonly && entry.readOnlyReason === previous.readOnlyReason && JSON.stringify(entry.inline) === JSON.stringify(previous.inline)
      && (entry.baseline === previous.baseline || (!!entry.baseline && !!previous.baseline && rawYamlPropertyExpectationsEqual(entry.baseline, previous.baseline)))
      && (Object.is(entry.value, previous.value) || (isSupportedRawYamlPropertyValue(entry.value) && isSupportedRawYamlPropertyValue(previous.value)
-      && rawYamlPropertyExpectationsEqual({ present: true, value: entry.value }, { present: true, value: previous.value })));
+      && rawYamlPropertyValuesEqual(entry.value, previous.value)));
    });
    this.fileProperties = next;
    this.filePropertyUnavailable = false;
@@ -2907,7 +3285,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 
  protected setFilePropertyValue(name: string, value: RawYamlPropertyValue): void {
   const entry = this.fileProperties.get(name);
-  if (!entry || !this.canEditFileProperty(entry) || !isSupportedRawYamlPropertyValue(entry.value) || !entry.pending && !entry.remove && rawYamlPropertyExpectationsEqual({ present: true, value: entry.value }, { present: true, value })) return;
+  if (!entry || !this.canEditFileProperty(entry) || !isSupportedRawYamlPropertyValue(entry.value) || !entry.pending && !entry.remove && rawYamlPropertyValuesEqual(entry.value, value)) return;
   entry.pending = false;
   entry.remove = false;
   entry.value = Array.isArray(value) ? [...value] : value;
@@ -3184,7 +3562,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 			this.markEdited();
 			const version = this.editVersion;
 			const outcome = await this.persistEditorState('explicit-save');
-			if (!outcome.ok && this.editVersion === version) {
+			if (!outcome.ok && !this.recovery && this.editVersion === version) {
 				for (const [key, value] of Object.entries(previous)) {
 					if (value === undefined) delete this.fieldValues[key]; else this.fieldValues[key] = value;
 				}
@@ -3663,23 +4041,6 @@ export class TaskEditorContent extends EditorPropertyFields {
 		});
 
 		refresh(expanded);
-	}
-
-	protected getManualDatePickerOptions(key: string): DayPickerWeekOptions | undefined {
-		if (!TASK_EDITOR_DAY_PICKER_DATE_KEYS.has(key)) return undefined;
-		return {
-			weekStart: this.settings.calendarWeekStart,
-			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
-			weeklyNoteFormat: this.settings.weeklyNoteFormat,
-		};
-	}
-
-	protected getRepeatDayPickerPopoverOptions(): DayPickerWeekOptions {
-		return {
-			weekStart: this.settings.calendarWeekStart,
-			showWeekNumbers: this.settings.calendarSidebarShowWeekNumbers,
-			weeklyNoteFormat: this.settings.weeklyNoteFormat,
-		};
 	}
 
 	private getDraftEstimateSeconds(): number {
@@ -4599,12 +4960,10 @@ export class TaskEditorContent extends EditorPropertyFields {
 		this.existingTask.fields.push(buildTaskEditorOperonField(key, value, this.settings.keyMappings));
 	}
 
-	private syncExistingTaskCanonicalState(state: TaskEditorCanonicalState): void {
-  if (state.mappedProperties) {
-   const next = { ...state.mappedProperties };
-   for (const [key, property] of Object.entries(this.mappedPropertyBaselines)) if (this.removedMappedProperties.has(key) || (this.fieldValues[key] ?? '') !== (this.persistedFieldValues[key] ?? '')) next[key] = property;
-   this.mappedPropertyBaselines = next;
-  }
+	private syncExistingTaskCanonicalState(state: TaskEditorCanonicalState, held: readonly string[]): void {
+		if (state.mappedProperties) {
+			this.mappedPropertyBaselines = mergeEditorMappings(state.mappedProperties, this.mappedPropertyBaselines, held);
+		}
 		if (!this.existingTask) return;
 
 		this.existingTask.description = state.description;
@@ -4612,15 +4971,16 @@ export class TaskEditorContent extends EditorPropertyFields {
 		this.existingTask.tags = [...state.tags];
 		if (state.sourceFields) this.existingTask.fields = state.sourceFields.map(field => ({ ...field }));
 		const existingKeys = new Set(this.existingTask.fields.map(field => field.key));
-		for (const key of existingKeys) {
-			if (isManagedTaskFieldCanonicalKey(key, this.settings.keyMappings)
-				&& !state.sourceFields?.some(field => field.key === key)
-				&& !Object.prototype.hasOwnProperty.call(state.fieldValues, key)) {
-				this.syncExistingTaskFieldSnapshot(key, '');
+		if (!state.sourceFields) {
+			for (const key of existingKeys) {
+				if (isManagedTaskFieldCanonicalKey(key, this.settings.keyMappings)
+					&& !Object.prototype.hasOwnProperty.call(state.fieldValues, key)) {
+					this.syncExistingTaskFieldSnapshot(key, '');
+				}
 			}
 		}
 		for (const [key, value] of Object.entries(state.fieldValues)) {
-            if (state.sourceFields?.some(field => field.key === key) && (!value || !CANONICAL_KEY_MAP.has(key))) continue;
+			if (state.sourceFields && existingKeys.has(key) && (!value || !CANONICAL_KEY_MAP.has(key))) continue;
 			this.syncExistingTaskFieldSnapshot(key, value);
 		}
 		this.existingTask.operonId = state.fieldValues['operonId'] ?? this.existingTask.operonId;
@@ -4628,12 +4988,8 @@ export class TaskEditorContent extends EditorPropertyFields {
 
 	private applyCanonicalSaveCommit(
 		state: TaskEditorCanonicalState,
-		submitted: {
-			description: string;
-			checkbox: ParsedTask['checkbox'];
-			tags: string[];
-			fieldValues: Record<string, string>;
-		},
+		submitted: TaskEditorSourceState,
+		held: readonly string[] = [],
 	): void {
 		if (this.description === submitted.description) {
 			this.description = state.description;
@@ -4644,17 +5000,14 @@ export class TaskEditorContent extends EditorPropertyFields {
 		if (areStringArraysEqual(this.tags, submitted.tags)) {
 			this.tags = [...state.tags];
 		}
-		this.fieldValues = mergeCanonicalFieldValuesIntoDraft(
-			this.fieldValues,
-			submitted.fieldValues,
-			{ ...Object.fromEntries((state.sourceFields ?? []).map(field => [field.key, field.value])), ...state.fieldValues },
-		);
+		const canonicalFields = { ...Object.fromEntries((state.sourceFields ?? []).map(field => [field.key, field.value])), ...state.fieldValues };
+		this.fieldValues = mergeCanonicalFieldValuesIntoDraft(this.fieldValues, submitted.fieldValues, canonicalFields);
 
 		this.persistedDescription = state.description;
 		this.persistedCheckbox = state.checkbox;
 		this.persistedTags = [...state.tags];
-		this.persistedFieldValues = { ...Object.fromEntries((state.sourceFields ?? []).map(field => [field.key, field.value])), ...state.fieldValues };
-		this.syncExistingTaskCanonicalState(state);
+		this.persistedFieldValues = canonicalFields;
+		this.syncExistingTaskCanonicalState(state, held);
 	}
 
 	private async ensureTaskReadyForTracking(): Promise<string | null> {
@@ -4697,7 +5050,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 	private async flushPendingEditsOutcome(reason: PersistReason): Promise<TaskEditorSaveOutcome> {
 		for (let attempt = 0; attempt < 2; attempt += 1) {
 			const outcome = await this.persistEditorState(reason);
-			if (!outcome.ok || this.readSource && this.disposed) return outcome;
+			if (!outcome.ok || this.readSource && this.disposed || this.conflicts?.length) return outcome;
 			if (!this.hasBeenEdited) {
 				return { ...outcome, clean: true };
 			}
@@ -4754,8 +5107,13 @@ export class TaskEditorContent extends EditorPropertyFields {
 
 	markEdited(): void {
 		if (this.disposed) return;
+		// Moving Starts at can shift the draft day. A lossy conversion still needs its own approval.
+		const edit = this.scheduledEdit, day = this.fieldValues.dateScheduled ?? '';
+		if (edit && day !== edit.value && !dateNeedsConsent(edit.source)) this.scheduledEdit = { ...edit, value: day };
 		this.refreshQuickFinishControl?.();
 		this.hasBeenEdited = true;
+		this.restored = false;
+		if (this.recovery) this.renderPendingEdits();
 		this.editVersion += 1;
 		if ((this.desktopPropertyRows?.size ?? 0) > 0) this.refreshDesktopPropertyRows();
 		this.notifyPropertyContentChanged();
@@ -4767,9 +5125,14 @@ export class TaskEditorContent extends EditorPropertyFields {
 		return this.hasBeenEdited;
 	}
 
+	private clearSaveTimer(): void {
+		if (this.saveTimer) clearWindowTimeout(this.saveTimer);
+		this.saveTimer = null;
+	}
+
 	private scheduleSave(): void {
 		if (this.disposed) return;
-		if (this.saveTimer) clearWindowTimeout(this.saveTimer);
+		this.clearSaveTimer();
 		if (this.autoSaveSuspended) return;
 		this.saveTimer = setWindowTimeout(
 			() => { void this.persistEditorState('autosave'); },
@@ -4779,16 +5142,13 @@ export class TaskEditorContent extends EditorPropertyFields {
 
 	private suspendAutoSave(): void {
 		this.autoSaveSuspended = true;
-		if (this.saveTimer) {
-			clearWindowTimeout(this.saveTimer);
-			this.saveTimer = null;
-		}
+		this.clearSaveTimer();
 	}
 
 	private resumeAutoSave(): void {
 		if (this.disposed) return;
 		this.autoSaveSuspended = false;
-		if (this.hasBeenEdited) {
+		if (this.hasBeenEdited && !this.restored) {
 			this.scheduleSave();
 		}
 	}
@@ -4804,45 +5164,19 @@ export class TaskEditorContent extends EditorPropertyFields {
 		return normalized;
 	}
 
-	private getSemanticDraftSnapshot(): TaskEditorSemanticSnapshot {
-		return {
-			description: this.description.trim(),
-			checkbox: this.checkbox,
-			tags: normalizeListValues(this.tags.map(tag => tag.replace(/^#/, ''))),
-			fieldValues: this.normalizeSemanticFieldValues(this.fieldValues),
-			inlineCompletionMode: this.inlineCompletionMode,
-		};
-	}
-
-	private getSemanticPersistedSnapshot(): TaskEditorSemanticSnapshot {
-		return {
-			description: this.persistedDescription.trim(),
-			checkbox: this.persistedCheckbox,
-			tags: normalizeListValues(this.persistedTags.map(tag => tag.replace(/^#/, ''))),
-			fieldValues: this.normalizeSemanticFieldValues(this.persistedFieldValues),
-			inlineCompletionMode: this.persistedInlineCompletionMode,
-		};
-	}
-
 	private hasSemanticDraftChanges(): boolean {
-		if (this.isNewTask || this.getFilePropertyChanges().length > 0 || this.getInlinePropertyChanges().length > 0) return true;
-		const draft = this.getSemanticDraftSnapshot();
-		const persisted = this.getSemanticPersistedSnapshot();
-		if (draft.description !== persisted.description) return true;
-		if (draft.checkbox !== persisted.checkbox) return true;
-		if (!areStringArraysEqual(draft.tags, persisted.tags)) return true;
-		if (draft.inlineCompletionMode !== persisted.inlineCompletionMode) return true;
+		if (this.scheduledEdit || this.isNewTask) return true;
+		const { files, inline } = this.getPropertyChanges();
+		if (files.length || inline.length) return true;
+		if (this.description.trim() !== this.persistedDescription.trim() || this.checkbox !== this.persistedCheckbox
+			|| this.inlineCompletionMode !== this.persistedInlineCompletionMode) return true;
+		const tags = (items: string[]) => normalizeListValues(items.map(tag => tag.replace(/^#/, '')));
+		if (!areStringArraysEqual(tags(this.tags), tags(this.persistedTags))) return true;
 
-		const draftEntries = Object.entries(draft.fieldValues).sort(([left], [right]) => left.localeCompare(right));
-		const persistedEntries = Object.entries(persisted.fieldValues).sort(([left], [right]) => left.localeCompare(right));
-		if (draftEntries.length !== persistedEntries.length) return true;
-		for (let index = 0; index < draftEntries.length; index += 1) {
-			const [draftKey, draftValue] = draftEntries[index];
-			const [persistedKey, persistedValue] = persistedEntries[index];
-			if (draftKey !== persistedKey || draftValue !== persistedValue) return true;
-		}
-
-		return false;
+		const draft = this.normalizeSemanticFieldValues(this.fieldValues);
+		const persisted = this.normalizeSemanticFieldValues(this.persistedFieldValues);
+		const keys = Object.keys(draft);
+		return keys.length !== Object.keys(persisted).length || keys.some(key => draft[key] !== persisted[key]);
 	}
 
 	private hasCompactTextCommitIntent(): boolean {
@@ -4853,13 +5187,14 @@ export class TaskEditorContent extends EditorPropertyFields {
 	}
 
 	private commitNoOpSaveBaseline(): void {
-		this.persistedDescription = this.description;
-		this.persistedCheckbox = this.checkbox;
-		this.persistedTags = [...this.tags];
-		this.persistedFieldValues = { ...this.fieldValues };
+		this.setBaseline(this.taskSourceState());
 		this.persistedFileBodyDraft = this.fileBodyDraft;
 		this.persistedInlineCompletionMode = this.inlineCompletionMode;
 		this.hasBeenEdited = false;
+		this.conflicts = [];
+		this.scheduledWorkflow = false;
+		this.restored = false;
+		if (this.recovery) this.renderPendingEdits();
 	}
 
 	private commitEstimateReallocationBaseline(seconds: number): void {
@@ -4954,10 +5289,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 		const run: Promise<TaskEditorSaveOutcome> = (async (): Promise<TaskEditorSaveOutcome> => {
 			this.sourceRefreshGeneration++;
 			const versionAtStart = this.editVersion;
-			if (this.saveTimer) {
-				clearWindowTimeout(this.saveTimer);
-				this.saveTimer = null;
-			}
+			this.clearSaveTimer();
 			if (!this.description.trim()) return { ok: false, reason: 'description-required' };
 
 			if (!this.fieldValues['operonId']) {
@@ -4968,14 +5300,16 @@ export class TaskEditorContent extends EditorPropertyFields {
 			}
 			this.syncDerivedRepeatFieldsFromDraft();
 
+			const statusBeforeAutomation = this.fieldValues.status;
 			this.maybeApplyScheduledAutomationToEditorState();
+			this.scheduledWorkflow ||= statusBeforeAutomation !== this.fieldValues.status;
 
 			const workflowSync = this.syncCheckboxWithWorkflowStatus();
 			if (!workflowSync.ok) {
 				return workflowSync;
 			}
 
-			if (!this.hasSemanticDraftChanges() && !this.hasCompactTextCommitIntent()) {
+			if (!this.restoredKeys?.length && !this.conflicts?.length && !this.hasSemanticDraftChanges() && !this.hasCompactTextCommitIntent()) {
 				this.commitNoOpSaveBaseline();
 				this.refreshEstimateReallocationControl?.();
 				return { ok: true, status: 'no-change', clean: true };
@@ -4983,54 +5317,48 @@ export class TaskEditorContent extends EditorPropertyFields {
 
 			this.syncTrackingFieldsFromIndex();
 
+			const { existingTask, fieldValues, settings } = this;
 			const now = localNow();
-			this.fieldValues['datetimeModified'] = now;
+			fieldValues['datetimeModified'] = now;
 
-			for (const field of this.existingTask?.fields ?? []) if (!Object.prototype.hasOwnProperty.call(this.fieldValues, field.key) && this.hasSourceProperty(field.key) && (this.mappedPropertyBaselines[field.key] || this.fileBodyContext?.format === 'inline' && editorMappedProperties({ [field.sourceKey]: null }, this.settings.keyMappings, {}, this.settings.inlinePropertyDefinitions)[field.key])) this.fieldValues[field.key] = '';
-   const fields = Object.entries(this.fieldValues)
-				.filter(([key, value]) => key !== 'pinned' && (!!value || !isManagedTaskFieldCanonicalKey(key, this.settings.keyMappings) || this.existingTask?.fields.some(field => field.key === key)))
-				.map(([key, value]) => buildTaskEditorOperonField(
-					key,
-					value,
-					this.settings.keyMappings,
-					this.existingTask?.fields.find(field => field.key === key),
-				));
+			// Duplicate source names retain the first field for serialization and edit intent.
+			const originals = new Map<string, OperonField>();
+			for (const field of existingTask?.fields ?? []) {
+				const { key } = field;
+				if (!originals.has(key)) originals.set(key, field);
+				if (!Object.prototype.hasOwnProperty.call(fieldValues, key) && this.hasSourceProperty(key, true)
+					&& (this.mappedPropertyBaselines[key] || this.fileBodyContext?.format === 'inline'
+						&& editorMappedProperties({ [field.sourceKey]: null }, settings.keyMappings, {}, settings.inlinePropertyDefinitions)[key])) {
+					fieldValues[key] = '';
+				}
+			}
+			const fields = Object.entries(fieldValues)
+				.filter(([key, value]) => key !== 'pinned' && (!!value || originals.has(key) || !isManagedTaskFieldCanonicalKey(key, settings.keyMappings)))
+				.map(([key, value]) => buildTaskEditorOperonField(key, value, settings.keyMappings, originals.get(key)));
 
-			const task: ParsedTask = {
-				lineNumber: this.existingTask?.lineNumber ?? 0,
-				filePath: this.existingTask?.filePath ?? '',
+			const task = {
 				checkbox: this.checkbox,
-				checkboxRange: this.existingTask?.checkboxRange ?? { from: 0, to: 0 },
-				timePrefix: this.existingTask?.timePrefix ?? null,
-				timePrefixRange: this.existingTask?.timePrefixRange ?? null,
+				checkboxRange: existingTask?.checkboxRange ?? { from: 0, to: 0 },
+				timePrefix: existingTask?.timePrefix ?? null,
 				description: this.description,
-				descriptionRange: this.existingTask?.descriptionRange ?? { from: 0, to: 0 },
 				fields,
 				tags: this.tags,
-				tagTokens: this.existingTask?.tagTokens ?? [],
-				metadataTailRange: this.existingTask?.metadataTailRange ?? null,
-				operonId: this.fieldValues['operonId'],
-				rawLine: this.existingTask?.rawLine ?? '',
+				rawLine: existingTask?.rawLine ?? '',
 			};
 
-			const taskLine = serializeTask(task, this.settings.keyMappings);
-			const existingParentTaskId = (
-				this.existingTask?.fields.find(field => field.key === 'parentTask')?.value ?? ''
-			).trim();
+			const taskLine = serializeTask(task, settings.keyMappings);
+			const existingParentTaskId = (originals.get('parentTask')?.value ?? '').trim();
 			const nextParentTaskId = (this.fieldValues['parentTask'] ?? '').trim();
-			const existingScheduledDate = (
-				this.existingTask?.fields.find(field => field.key === 'dateScheduled')?.value ?? ''
-			).trim();
+			const existingScheduledDate = (originals.get('dateScheduled')?.value ?? '').trim();
 			const nextScheduledDate = (this.fieldValues['dateScheduled'] ?? '').trim();
 			const resolveIntent = (before: string, after: string): 'unchanged' | 'explicitly-set' | 'explicitly-cleared' => {
 				if (before === after) return 'unchanged';
 				return after ? 'explicitly-set' : 'explicitly-cleared';
 			};
-			const savedFileProperties = this.getFilePropertyChanges(true);
-   const savedInlineProperties = this.getInlinePropertyChanges();
+			const { files: savedFileProperties, inline: savedInlineProperties } = this.getPropertyChanges(true);
    if (savedInlineProperties.some(change => !change.mappedKey && !this.canEditFileProperty(this.fileProperties.get(change.sourceName)!))) return { ok: false, reason: 'write-rejected' };
    if (savedFileProperties.length && (savedFileProperties.some(change => !change.mappedKey && !this.canEditFileProperty(this.fileProperties.get(change.propertyName)!)))) return { ok: false, reason: 'write-rejected' };
-			const savedDescription = this.description;
+			const submitted = this.taskSourceState();
 			const savedTitleChange = this.editsFileTaskTitle
 				&& (this.fieldValues['fileTaskDisplayTitle'] ?? '') !== (this.persistedFieldValues['fileTaskDisplayTitle'] ?? '')
 				? this.fieldValues['fileTaskDisplayTitle'] ?? '' : undefined;
@@ -5043,30 +5371,33 @@ export class TaskEditorContent extends EditorPropertyFields {
 				(!this.disposed || allowedDestroyCloseSave)
 				&& savedTitleRevision === this.fileTaskTitleRevision
 				&& savedTitleChange?.trim() === (this.fieldValues['fileTaskDisplayTitle'] ?? '').trim();
-			const savedCheckbox = this.checkbox;
-			const savedTags = [...this.tags];
-			const savedFieldValues = { ...this.fieldValues };
 			const savedCheckboxBodyRevision = this.checkboxBodyRevision;
 			const savedFileBodyDraft = this.fileBodyDraft;
 			const savedInlineCompletionMode = this.inlineCompletionMode;
-			const descriptionSurface = this.descriptionCompactEditor;
-			const noteSurface = this.noteCompactEditor;
-			const savedDescriptionSurfaceDraft = descriptionSurface?.getDraft() ?? null;
-			const savedNoteSurfaceDraft = noteSurface?.getDraft() ?? null;
-			const descriptionSurfaceShouldCommit =
-				descriptionSurface?.getCommit().shouldCommit ?? false;
-			const noteSurfaceShouldCommit =
-				noteSurface?.getCommit().shouldCommit ?? false;
+			const capture = (surface: CompactMarkdownEditorSurface | null) => surface && {
+				surface, draft: surface.getDraft(), shouldCommit: surface.getCommit().shouldCommit,
+			};
+			const name = capture(this.descriptionCompactEditor);
+			const note = capture(this.noteCompactEditor);
+			const scheduledEdit = this.scheduledEdit;
 			let saveResult: TaskEditorSaveCallbackResult;
-   this.submittedFileProperties = new Set([...savedFileProperties.map(change => change.propertyName), ...savedInlineProperties.map(change => change.sourceName)]);
+			const sourceId = this.readSource && this.taskOperonId;
+			const baseline = sourceId ? this.taskSourceState(true) : undefined;
+			const submittedKeys = baseline ? this.editorChangedKeys(baseline, submitted) : [];
+			this.submittedKeys = submittedKeys;
+			this.submittedFileProperties = new Set([...savedFileProperties.map(change => change.propertyName), ...savedInlineProperties.map(change => change.sourceName)]);
 			try {
 				saveResult = await this.onSave({
 					...(savedTitleChange !== undefined ? { fileTaskDisplayTitleChange: savedTitleChange } : {}),
 					taskLine,
-					...(this.readSource && this.taskOperonId ? { sourceSync: {
-						operonId: this.taskOperonId,
-						baseline: this.taskSourceState(true),
-						changedKeys: this.editorChangedKeys(this.taskSourceState(true), this.taskSourceState()),
+					...(baseline && sourceId ? { sourceSync: {
+						operonId: sourceId,
+						baseline: { ...baseline, mappedProperties: this.mappedPropertyBaselines },
+						file: this.recovery?.file,
+						scheduledWorkflow: this.scheduledWorkflow, scheduledEdit,
+						awaiting: this.conflicts,
+						modeChanged: savedInlineCompletionMode !== this.persistedInlineCompletionMode,
+						changedKeys: this.submittedKeys,
 					} } : {}),
                     inlineSourceFields: this.existingTask?.fields.map(field => ({ ...field })),
 					isNew: this.isNewTask,
@@ -5090,125 +5421,95 @@ export class TaskEditorContent extends EditorPropertyFields {
 				console.error('Operon: task editor save failed', error);
 				new Notice(t('notifications', 'taskSaveFailed'));
 				return { ok: false, reason: 'write-threw' };
-			} finally { this.submittedFileProperties.clear(); }
-			if (this.readSource && this.disposed) return saveResult === false || saveResult === null
-				? { ok: false, reason: 'write-rejected' }
-				: { ok: true, status: 'saved', clean: versionAtStart === this.editVersion };
-			if (saveResult === false || saveResult === null) {
-				return { ok: false, reason: 'write-rejected' };
+			} finally { this.submittedFileProperties.clear(); this.submittedKeys = []; }
+			if (saveResult === false || saveResult === null) return { ok: false, reason: 'write-rejected' };
+			const commit = isTaskEditorSaveCommit(saveResult) ? saveResult : undefined;
+			const pending = commit?.pending ?? [];
+			const held = pending.flatMap(group => group.keys);
+			// A different field first edited in flight still owns its pre-submit baseline.
+			const later = commit && baseline && versionAtStart !== this.editVersion
+				? taskEditorChangedKeys(submitted, this.parked?.draft ?? this.taskSourceState()) : undefined;
+			if (later?.length) {
+				for (const key of later) if (!submittedKeys.includes(key)) held.push(key);
 			}
-   for (const change of savedFileProperties) {
-    if (change.mappedKey) {
-     if (this.removedMappedProperties.get(change.mappedKey) === change) { this.removedMappedProperties.delete(change.mappedKey); delete this.mappedPropertyBaselines[change.mappedKey]; }
-     continue;
-    }
-    const entry = this.fileProperties.get(change.propertyName);
-    const result = isTaskEditorSaveCommit(saveResult) ? saveResult.fileProperties?.find(item => item.propertyName === change.propertyName) : undefined;
-    const snapshot = isTaskEditorSaveCommit(saveResult) ? saveResult.filePropertySnapshots?.find(item => item.propertyName === change.propertyName)?.expectation : undefined;
-    const committed = snapshot ?? { present: !change.remove, value: result ? result.value : change.value };
-    if (entry) {
-     if (!!entry.remove === !!change.remove && rawYamlPropertyExpectationsEqual({ present: true, value: entry.value as RawYamlPropertyValue }, { present: true, value: change.value })) {
-      if (!committed.present) this.fileProperties.delete(change.propertyName);
-      else entry.value = Array.isArray(committed.value) ? [...committed.value] : committed.value;
-     }
-     entry.baseline = committed;
-    }
-   }
-   for (const change of savedInlineProperties) {
-    if (change.mappedKey) { if (this.removedInlineProperties.get(change.mappedKey) === change) this.removedInlineProperties.delete(change.mappedKey); continue; }
-    const entry = this.fileProperties.get(change.sourceName);
-    const committed = isTaskEditorSaveCommit(saveResult) ? saveResult.inlineProperties?.find(item => item.sourceName.toLowerCase() === change.sourceName.toLowerCase()) : undefined;
-    if (!entry || !committed) continue;
-    const acknowledged = committed.state === 'valid' ? committed.value : committed.rawValue ?? null;
-    if (change.mutation.kind === 'remove' && entry.remove || change.mutation.kind === 'set' && !entry.remove && rawYamlPropertyExpectationsEqual({ present: true, value: entry.value as RawYamlPropertyValue }, { present: true, value: change.mutation.value })) {
-     if (!committed.present) this.fileProperties.delete(change.sourceName);
-     else entry.value = Array.isArray(acknowledged) ? [...acknowledged] : acknowledged;
-    }
-    entry.inline = committed; entry.baseline = { present: committed.present, value: acknowledged };
-    entry.readonly = committed.state !== 'valid' && committed.state !== 'missing';
-   }
-   if (savedFileProperties.length || savedInlineProperties.length) {
-    // A source read captured before this commit cannot replace its acknowledged baseline.
-    this.filePropertyGeneration++;
-    void this.refreshDesktopFileProperties();
-   }
+			if (this.readSource && this.disposed) {
+				if (commit && this.parked && this.recovery && this.taskOperonId) {
+					this.recovery.drafts.settle(this.recovery.file, this.taskOperonId, this.parked, submitted, commit,
+						savedFileProperties, savedInlineProperties, savedInlineCompletionMode, held, scheduledEdit, later);
+				}
+				return { ok: true, status: 'saved', clean: versionAtStart === this.editVersion };
+			}
+			if (savedFileProperties.length || savedInlineProperties.length) {
+				acknowledgeEditorProperties({
+					properties: this.fileProperties, mapped: this.mappedPropertyBaselines,
+					removed: this.removedMappedProperties, removedInline: this.removedInlineProperties,
+				}, savedFileProperties, savedInlineProperties, commit, held);
+				// A source read captured before this commit cannot replace its acknowledged baseline.
+				this.filePropertyGeneration++;
+				void this.refreshDesktopFileProperties();
+			}
 
-			const descriptionUnchangedSinceSubmit = this.description === savedDescription;
-			const noteUnchangedSinceSubmit =
-				(this.fieldValues['note'] ?? '') === (savedFieldValues['note'] ?? '');
-			const descriptionSurfaceUnchangedSinceSubmit =
-				this.descriptionCompactEditor === descriptionSurface
-				&& descriptionSurface?.getDraft() === savedDescriptionSurfaceDraft;
-			const noteSurfaceUnchangedSinceSubmit =
-				this.noteCompactEditor === noteSurface
-				&& noteSurface?.getDraft() === savedNoteSurfaceDraft;
-			if (isTaskEditorSaveCommit(saveResult)) {
-				this.applyCanonicalSaveCommit(saveResult.canonicalState, {
-					description: savedDescription,
-					checkbox: savedCheckbox,
-					tags: savedTags,
-					fieldValues: savedFieldValues,
-				});
+			// Compare draft identity before applying the canonical values.
+			const unchanged = (saved: typeof name, current: CompactMarkdownEditorSurface | null) =>
+				saved && current === saved.surface && current.getDraft() === saved.draft ? saved : null;
+			const nameSurface = unchanged(name, this.descriptionCompactEditor);
+			const noteSurface = unchanged(note, this.noteCompactEditor);
+			const sameName = this.description === submitted.description;
+			const sameNote = (this.fieldValues.note ?? '') === (submitted.fieldValues.note ?? '');
+			if (commit) {
+				const before = held.length ? { baseline: this.taskSourceState(true), draft: this.taskSourceState() } : null;
+				this.applyCanonicalSaveCommit(commit.canonicalState, submitted, held);
+				if (before) this.overlayEditorFields(before.baseline, before.draft, held);
+				this.pendingSource = commit.canonicalState;
+				this.restoredKeys = [];
+				if (!held.includes('dateScheduled')) {
+					this.scheduledWorkflow = false;
+					if (this.scheduledEdit) this.scheduledEdit = remainingScheduledEdit(this.scheduledEdit, scheduledEdit);
+				}
+				this.conflicts = pending;
+				this.pendingSignature = '';
+				this.partial = !!commit.partial;
+				this.restored = false;
+				if (this.recovery) this.renderPendingEdits();
 			} else {
 				if (saveResult && typeof saveResult === 'object') {
 					console.warn('Operon: task editor save returned an invalid canonical state; using submitted state');
 				}
-				this.persistedDescription = savedDescription;
-				this.persistedCheckbox = savedCheckbox;
-				this.persistedTags = savedTags;
-				this.persistedFieldValues = savedFieldValues;
+				this.setBaseline(submitted);
 			}
 			this.refreshFileTaskName();
+			const body = commit?.fileBody;
 			if (this.checkboxBodyRevision === savedCheckboxBodyRevision && this.fileBodyDraft === savedFileBodyDraft
-				&& isTaskEditorSaveCommit(saveResult) && saveResult.fileBody) {
+				&& body) {
 				const previousSourcePath = this.existingTask?.filePath ?? this.fileBodyContext?.filePath;
-				this.fileBodyContext = saveResult.fileBody;
-				this.fileBodyDraft = saveResult.fileBody.initialContent;
+				this.fileBodyContext = body;
+				this.fileBodyDraft = body.initialContent;
 				this.persistedFileBodyDraft = this.fileBodyDraft;
 				if (this.existingTask) {
-					this.existingTask.filePath = saveResult.fileBody.filePath;
-					this.existingTask.lineNumber = (saveResult.fileBody.targetLine ?? 0) + (saveResult.fileBody.lineNumberOffset ?? 0);
+					this.existingTask.filePath = body.filePath;
+					this.existingTask.lineNumber = (body.targetLine ?? 0) + (body.lineNumberOffset ?? 0);
 				}
 				this.updateSourceContextLayout();
-    if (previousSourcePath !== saveResult.fileBody.filePath) this.rootEl?.dispatchEvent(new CustomEvent('operon-editor-source-location', { bubbles: true, detail: { operonId: this.taskOperonId, filePath: saveResult.fileBody.filePath } }));
+				this.notifySourceMove(previousSourcePath, body.filePath);
 			} else if (this.checkboxBodyRevision === savedCheckboxBodyRevision) this.persistedFileBodyDraft = savedFileBodyDraft;
-			this.persistedInlineCompletionMode = savedInlineCompletionMode;
-			const compactTextSourcePath = this.getCompactTextSourcePath();
-			if (
-				descriptionSurfaceShouldCommit
-				&& descriptionUnchangedSinceSubmit
-				&& descriptionSurfaceUnchangedSinceSubmit
-			) {
-				this.descriptionCompactEditor?.acceptCommittedValue(
-					this.editsFileTaskTitle ? this.persistedFieldValues['fileTaskDisplayTitle'] ?? this.persistedDescription : this.persistedDescription,
-					compactTextSourcePath,
-				);
-			} else if (!descriptionSurfaceShouldCommit && descriptionSurfaceUnchangedSinceSubmit) {
-				this.descriptionCompactEditor?.setSourceValue(
-					this.editableName,
-					compactTextSourcePath,
-				);
+			if (!held.includes('repeat') && !held.includes('repeatSeriesId')) this.persistedInlineCompletionMode = savedInlineCompletionMode;
+			const path = this.getCompactTextSourcePath();
+			if (nameSurface && nameSurface.surface === this.descriptionCompactEditor) {
+				if (!nameSurface.shouldCommit) nameSurface.surface.setSourceValue(this.editableName, path);
+				else if (sameName && !held.includes('_description') && !held.includes('fileTaskDisplayTitle')) {
+					nameSurface.surface.acceptCommittedValue(
+						this.editsFileTaskTitle ? this.persistedFieldValues.fileTaskDisplayTitle ?? this.persistedDescription : this.persistedDescription, path);
+				}
 			}
-			if (
-				noteSurfaceShouldCommit
-				&& noteUnchangedSinceSubmit
-				&& noteSurfaceUnchangedSinceSubmit
-			) {
-				this.noteCompactEditor?.acceptCommittedValue(
-					this.persistedFieldValues['note'] ?? '',
-					compactTextSourcePath,
-				);
-			} else if (!noteSurfaceShouldCommit && noteSurfaceUnchangedSinceSubmit) {
-				this.noteCompactEditor?.setSourceValue(
-					this.fieldValues['note'] ?? '',
-					compactTextSourcePath,
-				);
+			if (noteSurface && noteSurface.surface === this.noteCompactEditor) {
+				if (!noteSurface.shouldCommit) noteSurface.surface.setSourceValue(this.fieldValues.note ?? '', path);
+				else if (sameNote && !held.includes('note')) noteSurface.surface.acceptCommittedValue(this.persistedFieldValues.note ?? '', path);
 			}
-			if (reason === 'explicit-save' || reason === 'close-save') {
+			if (!held.includes('estimate') && (reason === 'explicit-save' || reason === 'close-save')) {
 				this.commitEstimateReallocationBaseline(this.getDraftEstimateSeconds());
 			}
 			this.refreshEstimateReallocationControl?.();
-			if (savedTitleChange !== undefined && this.onFileTaskTitleChanged && isCurrentTitle()) {
+			if (!held.includes('fileTaskDisplayTitle') && savedTitleChange !== undefined && this.onFileTaskTitleChanged && isCurrentTitle()) {
 				const suggestion = await this.onFileTaskTitleChanged(savedTitleChange.trim());
 				if (this.fileTaskNameRow && isCurrentTitle()) {
 					if (suggestion) this.renderFileTaskRenameRow(suggestion, isCurrentTitle);
@@ -5218,7 +5519,7 @@ export class TaskEditorContent extends EditorPropertyFields {
 
 			this.isNewTask = false;
 			if (versionAtStart === this.editVersion) {
-				this.hasBeenEdited = false;
+				this.hasBeenEdited = !!pending.length;
 			} else {
 				this.hasBeenEdited = true;
 				this.scheduleSave();

@@ -44,9 +44,11 @@ for (const [value, expected] of [['[[Folder/Note|Label]]', 'Label'], ['[[Note]]'
 test('Notes preserve the shared multiline editor, source context and user edit boundary', () => {
  let options; let destroyed = 0; let edited = 0;
  const host = {createDiv: () => host, addClass() {}};
- const editor = subject(['renderNote'], {Setting: class { constructor(){this.controlEl=host;this.settingEl=host;}setName(){return this;}}, t: (_s,key)=>key, createCompactMarkdownEditorSurface: (_host,opts)=>{options=opts;return {};}});
+ const continueNoteBullet = () => false;
+ const editor = subject(['renderNote'], {continueNoteBullet, Setting: class { constructor(){this.controlEl=host;this.settingEl=host;}setName(){return this;}}, t: (_s,key)=>key, createCompactMarkdownEditorSurface: (_host,opts)=>{options=opts;return {};}});
  Object.assign(editor, {fieldValues:{note:'previous'}, noteCompactEditor:{destroy(){destroyed++;}}, getCompactTextSourcePath:()=> 'Note.md', markEdited:()=>edited++});
  editor.renderNote(host, false);
+ assert.equal(options.onKeyDown, continueNoteBullet);
  assert.equal(destroyed,1); assert.equal(options.sourcePath,'Note.md'); assert.equal(options.textPolicy,'task-note');
  options.onUserChange({persistableValue:'first\nsecond'});
  assert.equal(editor.fieldValues.note,'first\nsecond'); assert.equal(edited,1);
@@ -162,7 +164,7 @@ test('both hosts require confirmation for a pending native list and cancel witho
 });
 test('Content notification follows refreshed fields and ignores disposed editors',()=>{
  const order=[];const e=subject(['markEdited','notifyPropertyContentChanged']);
- Object.assign(e,{disposed:false,editVersion:0,desktopPropertyRows:new Map([['color',{}]]),refreshDesktopPropertyRows:()=>order.push('refresh'),onPropertyContentChanged:()=>order.push('notify'),scheduleSave:()=>order.push('save')});
+ Object.assign(e,{disposed:false,fieldValues:{},editVersion:0,desktopPropertyRows:new Map([['color',{}]]),refreshDesktopPropertyRows:()=>order.push('refresh'),onPropertyContentChanged:()=>order.push('notify'),scheduleSave:()=>order.push('save')});
  e.markEdited();assert.deepEqual(order,['refresh','notify','save']);
  order.length=0;e.disposed=true;e.markEdited();assert.deepEqual(order,[]);
 });

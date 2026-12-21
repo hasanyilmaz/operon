@@ -1020,13 +1020,14 @@ function builtInSortPair(field: BuiltInKanbanSortField): [IndexedTask, IndexedTa
 }
 
 test('every built-in Kanban sort field honors ascending and descending order', () => {
-	assert.equal(KANBAN_BUILT_IN_SORT_FIELDS.length, 15);
+	assert.equal(KANBAN_BUILT_IN_SORT_FIELDS.length, 16);
 	for (const field of KANBAN_BUILT_IN_SORT_FIELDS) {
 		const [low, high] = builtInSortPair(field);
 		for (const direction of ['asc', 'desc'] as const) {
 			const comparator = buildKanbanTaskComparator({
 				preset: sortingPreset({ sortRules: [{ field, direction, empty: 'last' }] }),
 				priorities: [{ label: 'Low' }, { label: 'High' }],
+				pinnedCache: { isPinned: id => id === high.operonId },
 				getProjectSerialDisplay: operonId => field === 'projectSerial'
 					? projectSerialDisplay(operonId, 'PROD', operonId.endsWith('-low') ? 2 : 10)
 					: null,

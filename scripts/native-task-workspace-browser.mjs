@@ -891,19 +891,19 @@ try {
  });
  await check(()=>[layoutEditor.filePropertyRows.get('Count').row.hidden,!!layoutEditor.filePropertyRows.get('Count').row.querySelector('.operon-editor-property-remove')],[false,true],'Task Editor keeps a present empty native property visible');
  await page.evaluate(()=>layoutEditor.removeFileProperty('Count'));
- await check(()=>layoutEditor.getInlinePropertyChanges()[0].mutation.kind,'remove','inline empty property requests explicit removal');
+ await check(()=>layoutEditor.getPropertyChanges().inline[0].mutation.kind,'remove','inline empty property requests explicit removal');
  await page.evaluate(()=>layoutEditor.setFilePropertyValue('Count',0));
- await check(()=>[layoutEditor.getInlinePropertyChanges()[0].mutation.kind,layoutEditor.getInlinePropertyChanges()[0].mutation.value,!!layoutEditor.filePropertyRows.get('Count').row.querySelector('.operon-editor-property-remove')],['set',0,false],'re-adding a zero cancels pending inline deletion');
+ await check(()=>[layoutEditor.getPropertyChanges().inline[0].mutation.kind,layoutEditor.getPropertyChanges().inline[0].mutation.value,!!layoutEditor.filePropertyRows.get('Count').row.querySelector('.operon-editor-property-remove')],['set',0,false],'re-adding a zero cancels pending inline deletion');
  await page.evaluate(()=>{
   layoutEditor.fileProperties.clear();layoutEditor.fileBodyContext.format='yaml';layoutEditor.existingTask.fields=[];
   layoutEditor.mappedPropertyBaselines={contexts:{name:'Up',expected:{present:true,value:null},type:'list'}};
   layoutEditor.fieldValues.contexts='';layoutEditor.removeMappedProperty('contexts');
  });
- await check(()=>[layoutEditor.getFilePropertyChanges()[0].remove,layoutEditor.editorChangedKeys({description:'x',checkbox:'open',tags:[],fieldValues:{}},{description:'x',checkbox:'open',tags:[],fieldValues:{}})],[true,['contexts']],'mapped deletion stays dirty even when the value was already empty');
+ await check(()=>[layoutEditor.getPropertyChanges().files[0].remove,layoutEditor.editorChangedKeys({description:'x',checkbox:'open',tags:[],fieldValues:{}},{description:'x',checkbox:'open',tags:[],fieldValues:{}})],[true,['contexts']],'mapped deletion stays dirty even when the value was already empty');
  await page.evaluate(()=>{layoutEditor.fieldValues.contexts='[[new]]';});
- await check(()=>layoutEditor.getFilePropertyChanges().length,0,'explicitly re-adding a mapped value cancels pending deletion');
+ await check(()=>layoutEditor.getPropertyChanges().files.length,0,'explicitly re-adding a mapped value cancels pending deletion');
  await page.evaluate(()=>{layoutEditor.mappedPropertyBaselines={contexts:{name:'Up',expected:{present:true,value:['keep']},type:'list'}};layoutEditor.fieldValues={};layoutEditor.persistedFieldValues={};});
- await check(()=>[layoutEditor.getFilePropertyChanges(true).length,layoutEditor.canRemoveMappedProperty('contexts')],[0,false],'unprojected nonempty source data is neither cleared nor offered for removal');
+ await check(()=>[layoutEditor.getPropertyChanges(true).files.length,layoutEditor.canRemoveMappedProperty('contexts')],[0,false],'unprojected nonempty source data is neither cleared nor offered for removal');
 
  // Run the real Task Editor loader against an empty verified property snapshot.
  for(const format of ['yaml','inline']) {
@@ -934,7 +934,7 @@ try {
   },format);
   await check(()=>{
    const entry=layoutEditor.filePropertyRows.get('Calories');
-   return [!!entry,entry.action.hidden,entry.action.disabled,entry.row.hidden,entry.action.closest('[data-property-group]').dataset.propertyGroup,assignedHeaderEdits,layoutEditor.getFilePropertyChanges().length,layoutEditor.getInlinePropertyChanges().length];
+   return [!!entry,entry.action.hidden,entry.action.disabled,entry.row.hidden,entry.action.closest('[data-property-group]').dataset.propertyGroup,assignedHeaderEdits,layoutEditor.getPropertyChanges().files.length,layoutEditor.getPropertyChanges().inline.length];
   },[true,false,false,true,'custom:health',0,0,0],format+' assigned absent vault property has a header action with no row or write');
   await check(()=>{
    const vault=layoutEditor.filePropertyRows.get('Calories'),custom=layoutEditor.filePropertyRows.get('Calorie Target');
@@ -959,9 +959,9 @@ try {
   await page.waitForFunction(() => document.activeElement?.matches('.operon-custom-number-picker-input'));
   await page.keyboard.press('Escape');
   await check(()=>layoutEditor.closeFilePropertyPicker,null,format+' Escape dismisses the native picker');
-  await check(()=>[layoutEditor.filePropertyRows.get('Calories').action.hidden,layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.getFilePropertyChanges().length,layoutEditor.getInlinePropertyChanges().length],[false,true,0,0,0],format+' cancelling retains the configured header without creating a property');
+  await check(()=>[layoutEditor.filePropertyRows.get('Calories').action.hidden,layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.getPropertyChanges().files.length,layoutEditor.getPropertyChanges().inline.length],[false,true,0,0,0],format+' cancelling retains the configured header without creating a property');
   await page.evaluate(()=>layoutEditor.setFilePropertyValue('Calories',0));
-  await check(()=>[layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.fileBodyContext.format==='yaml'?layoutEditor.getFilePropertyChanges().length:layoutEditor.getInlinePropertyChanges().length],[false,1,1],format+' an explicit zero creates exactly one pending property change');
+  await check(()=>[layoutEditor.filePropertyRows.get('Calories').row.hidden,assignedHeaderEdits,layoutEditor.fileBodyContext.format==='yaml'?layoutEditor.getPropertyChanges().files.length:layoutEditor.getPropertyChanges().inline.length],[false,1,1],format+' an explicit zero creates exactly one pending property change');
   await page.evaluate(()=>{Object.assign(headerIndex,headerIndexMethods);propertySettings.taskEditorSections=headerSettingsBefore;propertySettings.keyMappings=headerMappingsBefore;propertySettings.inlinePropertyDefinitions=headerDefinitionsBefore;propertySettings.vaultPropertyIcons=headerIconsBefore;});
  }
 

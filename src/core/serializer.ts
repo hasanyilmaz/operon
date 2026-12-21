@@ -184,7 +184,10 @@ export function serializeField(field: OperonField, keyMappings: KeyMapping[] = [
  *
  * Format: - [STATUS] TIME DESCRIPTION #tags {{operonId:: x}} {{fields}} {{datetimeModified:: x}}
  */
-export function serializeTask(task: ParsedTask, keyMappings: KeyMapping[] = []): string {
+export function serializeTask(
+	task: ParsedTask | Pick<ParsedTask, 'checkbox' | 'checkboxRange' | 'timePrefix' | 'description' | 'fields' | 'tags' | 'rawLine'>,
+	keyMappings: KeyMapping[] = [],
+): string {
 	const parts: string[] = [];
 
 	// 1. Checkbox

@@ -1,5 +1,6 @@
 import {
 	applySchedulingRules,
+	SCHEDULING_KEYS,
 	SchedulingKey,
 } from './scheduling-rules';
 
@@ -7,37 +8,19 @@ export interface FieldRuleInput {
 	current: Record<string, string>;
 	patch: Record<string, string>;
 	changedKeys: string[];
+	preserveUnchangedSchedule?: boolean;
 }
 
 export interface FieldRuleResult {
 	patch: Record<string, string>;
 }
 
-const SCHEDULING_KEYS = new Set<SchedulingKey>([
-	'dateScheduled',
-	'datetimeStart',
-	'datetimeEnd',
-	'estimate',
-]);
-
 export function applyFieldRules(input: FieldRuleInput): FieldRuleResult {
-	let patch = { ...input.patch };
-	const schedulingChangedKeys = input.changedKeys.filter((key): key is SchedulingKey => SCHEDULING_KEYS.has(key as SchedulingKey));
-	if (schedulingChangedKeys.length > 0 || hasSchedulingState(input.current, patch)) {
-		patch = applySchedulingRules({
-			current: input.current,
-			patch,
-			changedKeys: schedulingChangedKeys,
-		}).patch;
-	}
-	return { patch };
-}
-
-function hasSchedulingState(current: Record<string, string>, patch: Record<string, string>): boolean {
-	return (
-		!!(current['datetimeStart'] ?? '').trim()
-		|| !!(current['datetimeEnd'] ?? '').trim()
-		|| !!(current['dateScheduled'] ?? '').trim()
-		|| Object.keys(patch).some(key => SCHEDULING_KEYS.has(key as SchedulingKey))
-	);
+	const { current, patch, changedKeys, preserveUnchangedSchedule } = input;
+	const scheduling = (key: string): key is SchedulingKey => SCHEDULING_KEYS.has(key as SchedulingKey);
+	const changed = changedKeys.filter(scheduling);
+	const existing = !preserveUnchangedSchedule && (current.datetimeStart?.trim() || current.datetimeEnd?.trim() || current.dateScheduled?.trim());
+	return changed.length || existing || Object.keys(patch).some(scheduling)
+		? applySchedulingRules({ current, patch, changedKeys: changed })
+		: { patch: { ...patch } };
 }

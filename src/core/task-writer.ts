@@ -1,6 +1,8 @@
-import { planFileTaskPropertyWrite, type PropertyEditorChange } from './property-editor-document';
+import { dateNeedsConsent, inspectEditorDate, matchesScheduledEdit, type ScheduledEdit } from './editor-scheduled';
+import { prepareFileTaskPropertyWrite, type PropertyEditorChange } from './property-editor-document';
 import { encodeVaultPropertyValue } from './vault-property-codec';
-import type { TaskMarkdownSource } from './task-markdown-source';
+import { MarkdownSourceBusy, type TaskMarkdownSource } from './task-markdown-source';
+import { getOwnerWindow } from './dom-compat';
 /**
  * Direct task writer for Operon.
  * Writes field values directly to a task's source file (inline or YAML).
@@ -56,7 +58,14 @@ export interface TaskWriteOptions {
     sourceTask?: IndexedTask;
     sourcePathBeforeRename?: string;
     inlinePropertyDraft?: readonly InlinePropertyChange[];
-    filePropertyDraft?: { changes: readonly FileTaskPropertyChange[]; body?: { expectedContent: string; content: string } };
+    filePropertyDraft?: {
+        changes: readonly FileTaskPropertyChange[];
+        editorSource?: TaskMarkdownSource;
+        /** Patch only submitted properties and preserve the original YAML for all others. */
+        patchManagedFields?: boolean;
+        scheduledEdit?: ScheduledEdit;
+        body?: { expectedContent: string; content: string };
+    };
     mode?: 'merge' | 'replace';
     reindex?: 'scheduled' | 'none';
     touchAncestors?: boolean;
@@ -554,15 +563,23 @@ export class TaskWriter {
     }
 
     private markdownSources = new Map<TFile, TaskMarkdownSource>();
-    private markdownSourceCompletions = new Map<TFile, Promise<void>>();
+    private markdownSourceCompletions = new Map<TFile, { source: TaskMarkdownSource; done: Promise<void>; release: () => void }>();
 
     /** Wait before entering the compound writer gate, so a creator can finish its
      * existing queued parent writes. Never wait for a foreign binding while locked. */
     async waitForMarkdownSources(paths: readonly string[], ownedSources: readonly TaskMarkdownSource[] = []): Promise<void> {
         const wanted = new Set(paths);
         for (;;) {
-            const pending = [...this.markdownSourceCompletions].filter(([file]) => wanted.has(file.path) && !ownedSources.some(source => source.file === file && this.isMarkdownSourceOwner(source))).map(([, done]) => done);
+            const pending = [...this.markdownSourceCompletions].filter(([file]) => wanted.has(file.path) && !ownedSources.some(source => source.file === file && this.isMarkdownSourceOwner(source))).map(([, entry]) => entry.done);
             if (!pending.length) return;
+            const editor = ownedSources.find(source => source.verifiesWrites && this.isMarkdownSourceOwner(source));
+            if (editor) {
+                // Two cross-file moves must not each retain the file the other needs.
+                await this.releaseMarkdownSource(editor);
+                await this.acquireEditorSource(editor, 1500, wanted);
+                await editor.read();
+                return;
+            }
             await Promise.all(pending);
         }
     }
@@ -571,28 +588,75 @@ export class TaskWriter {
         return this.withMarkdownSources([source], operation);
     }
 
-    hasMarkdownSource(file: TFile): boolean { return this.markdownSources.has(file); }
+    hasMarkdownSource(file: TFile): boolean { return this.markdownSources.has(file) || this.markdownSourceCompletions.has(file); }
 
-    isMarkdownSourceOwner(source: TaskMarkdownSource): boolean { return this.markdownSources.get(source.file) === source; }
+    isMarkdownSourceOwner(source: TaskMarkdownSource): boolean {
+        return this.markdownSources.get(source.file) === source || this.markdownSourceCompletions.get(source.file)?.source === source;
+    }
+
+    private bindMarkdownSource(source: TaskMarkdownSource): void {
+        let release!: () => void;
+        const done = new Promise<void>(resolve => { release = resolve; });
+        // A Task Editor receipt belongs to one request. Other operations on this
+        // file may not borrow its draft or accidentally acknowledge its save.
+        if (!source.verifiesWrites) this.markdownSources.set(source.file, source);
+        this.markdownSourceCompletions.set(source.file, { source, done, release });
+    }
+
+    private async releaseMarkdownSource(source: TaskMarkdownSource): Promise<void> {
+        if (!this.isMarkdownSourceOwner(source)) return;
+        if (!source.verifiesWrites) await this.fileWriteQueue.enqueue(this.getFileWriteQueueKey(source.file.path), async () => {});
+        if (this.markdownSources.get(source.file) === source) this.markdownSources.delete(source.file);
+        this.markdownSourceCompletions.get(source.file)?.release();
+        this.markdownSourceCompletions.delete(source.file);
+    }
+
+    // Wait outside the mutation gate. Only a read-only barrier can outlive the deadline.
+    private async acquireEditorSource(source: TaskMarkdownSource, timeoutMs: number, paths?: ReadonlySet<string>): Promise<void> {
+        const file = source.file;
+        const owner = getOwnerWindow(this.app.workspace.containerEl);
+        let timer: number | undefined;
+        const timeout = new Promise<never>((_, reject) => {
+            timer = owner.setTimeout(() => reject(new MarkdownSourceBusy()), timeoutMs);
+        });
+        try {
+            for (;;) {
+                const pending = this.markdownSourceCompletions.get(file) ?? (paths
+                    ? [...this.markdownSourceCompletions.values()].find(entry => paths.has(entry.source.file.path)) : undefined);
+                if (pending) await Promise.race([pending.done, timeout]);
+                await Promise.race([this.fileWriteQueue.enqueue(this.getFileWriteQueueKey(file.path), async () => {}), timeout]);
+                if (this.hasMarkdownSource(file) || paths && [...this.markdownSourceCompletions.keys()].some(other => paths.has(other.path))) continue;
+                this.bindMarkdownSource(source);
+                return;
+            }
+        } finally { owner.clearTimeout(timer); }
+    }
+
+    async withQueuedMarkdownSource<T>(source: TaskMarkdownSource, operation: () => Promise<T>, timeoutMs = 1500): Promise<T> {
+        await this.acquireEditorSource(source, timeoutMs);
+        try { return await operation(); }
+        finally { await this.releaseMarkdownSource(source); }
+    }
+
+    /** A user decision must not keep another editor or a compound writer waiting. */
+    async outsideMarkdownSource<T>(source: TaskMarkdownSource, decide: () => Promise<T>): Promise<T> {
+        if (!this.isMarkdownSourceOwner(source)) throw new MarkdownSourceBusy();
+        await this.releaseMarkdownSource(source);
+        const decision = await decide();
+        await this.acquireEditorSource(source, 1500);
+        await source.read(); // revalidate the original decision inputs after reacquiring
+        return decision;
+    }
 
     /** Callers coordinate compound writes under their existing mutation permit. Drain
      * every writer queue before taking any native drawing synchronization lease. */
     async withMarkdownSources<T>(sources: readonly TaskMarkdownSource[], operation: () => Promise<T>): Promise<T> {
         for (const source of sources) await this.fileWriteQueue.enqueue(this.getFileWriteQueueKey(source.file.path), async () => {});
-        if (sources.some(source => this.markdownSources.has(source.file))) throw new Error('A drawing task operation is already pending');
-        const releases = new Map<TFile, () => void>();
-        for (const source of sources) {
-            this.markdownSources.set(source.file, source);
-            this.markdownSourceCompletions.set(source.file, new Promise<void>(resolve => releases.set(source.file, resolve)));
-        }
+        if (sources.some(source => this.hasMarkdownSource(source.file))) throw new Error('A drawing task operation is already pending');
+        for (const source of sources) this.bindMarkdownSource(source);
         try { return await operation(); }
         finally {
-            for (const source of sources) {
-                await this.fileWriteQueue.enqueue(this.getFileWriteQueueKey(source.file.path), async () => {});
-                this.markdownSources.delete(source.file);
-                this.markdownSourceCompletions.delete(source.file);
-                releases.get(source.file)?.();
-            }
+            for (const source of sources) await this.releaseMarkdownSource(source);
         }
     }
 
@@ -608,12 +672,13 @@ export class TaskWriter {
         else await this.app.vault.modify(file, next);
     }
 
-    private async processMarkdown(file: TFile, transform: (content: string) => string): Promise<string> {
-        const source = this.markdownSources.get(file);
+    private async processMarkdown(file: TFile, transform: (content: string) => string, editorSource?: TaskMarkdownSource): Promise<string> {
+        if (editorSource && (editorSource.file !== file || !this.isMarkdownSourceOwner(editorSource))) throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
+        const source = editorSource ?? this.markdownSources.get(file);
         if (!source) return this.app.vault.process(file, transform);
         const expected = await source.read();
         const next = transform(expected);
-        return next === expected ? expected : source.write(expected, next);
+        return next === expected && !editorSource ? expected : source.write(expected, next);
     }
 
     private async processMarkdownFrontmatter(file: TFile, transform: (frontmatter: Record<string, unknown>) => void): Promise<void> {
@@ -820,6 +885,7 @@ export class TaskWriter {
         guard?: TaskSourceMutationGuard,
         permit?: TaskWriterExclusiveMutationPermit,
         origin: 'runtime' | 'plugin' = 'runtime',
+        editorSource?: TaskMarkdownSource,
     ): Promise<ExactMarkdownSourceMutationResult> {
         const filePath = normalizePath(filePathInput);
         if (!isSafeMarkdownTaskSourcePath(filePathInput, filePath)) {
@@ -838,7 +904,9 @@ export class TaskWriter {
                     return { outcome: 'missing', filePath };
                 }
                 try {
-                    const source = this.markdownSources.get(file);
+                    if (editorSource && (editorSource.file !== file || !this.isMarkdownSourceOwner(editorSource)))
+                        return { outcome: 'conflict', filePath };
+                    const source = editorSource ?? this.markdownSources.get(file);
                     const committedContent = source
                         ? await source.write(expectedContent, nextContent, () => {
                             if (guard && !guard()) return false;
@@ -863,6 +931,7 @@ export class TaskWriter {
                     if (error === EXACT_MARKDOWN_SOURCE_MUTATION_ABORT) {
                         return { outcome: 'conflict', filePath };
                     }
+                    if (editorSource?.verifiesWrites) return { outcome: 'failed', filePath };
                     const persistedContent = await this.app.vault.read(file).catch(() => undefined);
                     if (persistedContent === nextContent) {
                         return {
@@ -896,6 +965,7 @@ export class TaskWriter {
         guard?: TaskSourceMutationGuard,
         permit?: TaskWriterExclusiveMutationPermit,
         origin: 'runtime' | 'plugin' = 'runtime',
+        editorSource?: TaskMarkdownSource,
     ): Promise<TaskSourceMutationResult> {
         const filePath = normalizePath(mutation.filePath);
         if (!isSafeMarkdownTaskSourcePath(mutation.filePath, filePath)) {
@@ -912,6 +982,8 @@ export class TaskWriter {
                 return { outcome: 'invalid-target', filePath };
             }
             const current = this.app.vault.getAbstractFileByPath(filePath);
+            if (editorSource && (origin !== 'plugin' || mutation.kind !== 'modify' || current !== editorSource.file
+                || !this.isMarkdownSourceOwner(editorSource))) return { outcome: 'conflict', filePath };
             if (mutation.kind === 'create') {
                 if (current) return { outcome: 'exists', filePath };
                 const relationshipAuthority = this.analyzeSourceRelationshipAuthority(
@@ -946,7 +1018,7 @@ export class TaskWriter {
             if (!(current instanceof TFile) || current.extension !== 'md') {
                 return { outcome: 'missing', filePath };
             }
-            const previousContent = await this.app.vault.read(current);
+            const previousContent = editorSource ? await editorSource.read() : await this.app.vault.read(current);
             if (previousContent !== mutation.expectedContent) {
                 return { outcome: 'conflict', filePath, previousContent };
             }
@@ -960,7 +1032,8 @@ export class TaskWriter {
             if (!(validatedCurrent instanceof TFile) || validatedCurrent.extension !== 'md') {
                 return { outcome: 'missing', filePath };
             }
-            const validatedContent = await this.app.vault.read(validatedCurrent);
+            if (editorSource && validatedCurrent !== editorSource.file) return { outcome: 'conflict', filePath };
+            const validatedContent = editorSource ? await editorSource.read() : await this.app.vault.read(validatedCurrent);
             if (validatedContent !== mutation.expectedContent) {
                 return { outcome: 'conflict', filePath, previousContent: validatedContent };
             }
@@ -985,7 +1058,7 @@ export class TaskWriter {
                 return { outcome: 'conflict', filePath, previousContent: validatedContent };
             }
             this.hooks.onBeforeWriteFile?.(filePath);
-            const source = this.markdownSources.get(validatedCurrent);
+            const source = editorSource ?? this.markdownSources.get(validatedCurrent);
             if (source) await source.write(mutation.expectedContent, mutation.nextContent, guard);
             else await this.app.vault.modify(validatedCurrent, mutation.nextContent);
             this.recordSourceRelationshipTargets(relationshipAuthority.relationships);
@@ -1549,50 +1622,83 @@ export class TaskWriter {
     }
 
     /** Shared pure rendering for ordinary native edits and guarded recurrence transitions. */
-    private renderFilePropertyDraft(content: string, operonId: string, fieldValues: Record<string, string>, draft: NonNullable<TaskWriteOptions['filePropertyDraft']>, mode: 'merge' | 'replace' = 'merge', createdAt?: number): string | null {
-        const document = readFileTaskPropertyDocument(content);
-        if (!document || !fileTaskPropertyIdentityMatches(document.frontmatter, operonId, this.keyMappings)
-            || !canApplyFileTaskPropertyChanges(document.frontmatter, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.())
-            || draft.body && document.body !== draft.body.expectedContent) return null;
+    private renderFilePropertyDraft(content: string, operonId: string, fieldValues: Record<string, string>, draft: NonNullable<TaskWriteOptions['filePropertyDraft']>, mode: 'merge' | 'replace' = 'merge',
+        createdAt?: number, source = prepareFileTaskPropertyWrite(content, this.keyMappings)): string | null {
+        if (!source) return null;
+        const { frontmatter: original, order, body } = source;
+        if (!fileTaskPropertyIdentityMatches(original, operonId, this.keyMappings)
+            || ((!draft.patchManagedFields || draft.changes.length > 0)
+                && !canApplyFileTaskPropertyChanges(original, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.()))
+            || draft.body && body !== draft.body.expectedContent) return null;
+        const frontmatter = { ...original };
         const nextFields = { ...fieldValues };
-        const createdPresent = getManagedYamlAliases('datetimeCreated', this.keyMappings).some(key => {
-            const raw = this.stringifyFrontmatterScalar(document.frontmatter[key]); return raw !== null && raw.trim() !== '';
-        });
+        if (draft.scheduledEdit) {
+            const edit = draft.scheduledEdit;
+            const date = inspectEditorDate('yaml', content, [], this.keyMappings, 'dateScheduled', source);
+            if (!draft.editorSource || !draft.patchManagedFields || typeof date === 'string'
+                || !matchesScheduledEdit(date, edit, nextFields.dateScheduled)
+                || draft.changes.some(change => change.mappedKey === 'dateScheduled'
+                    || date.entries.some(entry => entry.name === change.propertyName))) return null;
+            if (edit.keep) {
+                // Leave the selected scalar (including null, quotes and comments) byte-for-byte intact.
+                for (const entry of date.entries) if (entry.name !== edit.keep) delete frontmatter[entry.name];
+                delete nextFields.dateScheduled;
+            }
+        }
+        if (draft.patchManagedFields && !draft.editorSource) {
+            for (const key of ['dateScheduled', 'dateDue'] as const) {
+                if (!(key in nextFields)) continue;
+                const date = inspectEditorDate('yaml', content, [], this.keyMappings, key, source);
+                if (typeof date === 'string' || dateNeedsConsent(date)) return null;
+            }
+        }
+        const createdAliases = getManagedYamlAliases('datetimeCreated', this.keyMappings);
+        // Explicit null, blank or structured creation metadata is not a missing field.
+        const createdPresent = draft.patchManagedFields
+            ? order.some(name => createdAliases.some(alias => alias.toLowerCase() === name.toLowerCase()))
+            : createdAliases.some(key => {
+                const raw = this.stringifyFrontmatterScalar(frontmatter[key]);
+                return raw !== null && raw.trim() !== '';
+            });
         if (createdAt !== undefined && !Object.prototype.hasOwnProperty.call(nextFields, 'datetimeCreated') && !createdPresent) {
             const created = resolveYamlTaskCreatedBackfillValue(createdAt ?? 0);
             if (created) nextFields.datetimeCreated = created;
         }
         const nativeMappings = this.keyMappings.filter(mapping => draft.changes.some(change => change.nativeType && [mapping.canonicalKey, mapping.visiblePropertyName].some(alias => alias.toLowerCase() === change.propertyName.toLowerCase())));
         for (const mapping of nativeMappings) delete nextFields[mapping.canonicalKey];
-        const plan = applyYamlTaskFieldValues(document.frontmatter, nextFields, mode, this.keyMappings.filter(mapping => !nativeMappings.includes(mapping)));
+        let plan: YamlFrontmatterFormattingPlan;
+        try {
+            plan = applyYamlTaskFieldValues(frontmatter, nextFields, draft.patchManagedFields ? 'patch' : mode,
+                this.keyMappings.filter(mapping => !nativeMappings.includes(mapping)));
+        } catch (error) {
+            if (draft.patchManagedFields) return null;
+            throw error;
+        }
         for (const change of draft.changes) {
             if (change.mappedKey) for (const alias of getManagedYamlAliases(change.mappedKey, this.keyMappings)) {
-                if (alias !== change.propertyName) { delete document.frontmatter[alias]; plan.blankYamlKeys.delete(alias); }
+                if (alias !== change.propertyName) { delete frontmatter[alias]; plan.blankYamlKeys.delete(alias); }
             }
             plan.removedYamlKeys.delete(change.propertyName); plan.blankYamlKeys.delete(change.propertyName);
-            if (change.remove) delete document.frontmatter[change.propertyName];
-            else document.frontmatter[change.propertyName] = change.value;
+            if (change.remove) delete frontmatter[change.propertyName];
+            else frontmatter[change.propertyName] = change.value;
         }
-        if (draft.changes.some(change => change.preserveSource || change.mappedKey)) {
-            const original = readFileTaskPropertyDocument(content)!;
+        if (draft.patchManagedFields || draft.changes.some(change => change.preserveSource || change.mappedKey)) {
             const changes: PropertyEditorChange[] = [];
-            for (const name of new Set([...original.order, ...Object.keys(document.frontmatter)])) {
-                const expected = readRawYamlPropertyExpectation(original.frontmatter, name);
-                const next = readRawYamlPropertyExpectation(document.frontmatter, name);
-                if (JSON.stringify(original.frontmatter[name]) === JSON.stringify(document.frontmatter[name]) && !!expected?.present === !!next?.present) continue;
+            for (const name of new Set([...order, ...Object.keys(frontmatter)])) {
+                const expected = readRawYamlPropertyExpectation(original, name);
+                const next = readRawYamlPropertyExpectation(frontmatter, name);
+                if (Object.is(original[name], frontmatter[name]) || expected && next && rawYamlPropertyExpectationsEqual(expected, next)) continue;
                 if (!expected || !next) return null;
-                changes.push({ name, expected, value: next.value ?? null, ...(!next.present ? { remove: true } : {}) });
+                const value = draft.patchManagedFields && plan.blankYamlKeys.has(name) ? null : next.value ?? null;
+                const insertEmpty = !expected.present && draft.changes.some(change => change.propertyName === name && !change.remove);
+                changes.push({ name, expected, value, insertEmpty, remove: !next.present });
             }
-            const patched = planFileTaskPropertyWrite(content, this.keyMappings, changes);
+            const patched = source.plan(changes);
             if (patched.status !== 'ready') return null;
-            if (draft.body) {
-                const originalBody = readFileTaskPropertyDocument(patched.text)!.body;
-                return patched.text.slice(0, patched.text.length - originalBody.length) + draft.body.content;
-            }
-            return patched.text;
+            return draft.body ? patched.text.slice(0, patched.text.length - body.length) + draft.body.content : patched.text;
         }
         const opening = content.startsWith('---\r\n') ? '---\r\n' : '---\n';
-        return normalizeYamlFrontmatterFormatting(`${opening}${[...document.order.filter(key => Object.prototype.hasOwnProperty.call(document.frontmatter, key)), ...Object.keys(document.frontmatter).filter(key => !document.order.includes(key))].map(key => stringifyYaml({ [key]: document.frontmatter[key] }).replace(/\r?\n$/, '')).join('\n')}\n---\n${draft.body?.content ?? document.body}`, plan);
+        return normalizeYamlFrontmatterFormatting(`${opening}${[...order.filter(key => Object.prototype.hasOwnProperty.call(frontmatter, key)), ...Object.keys(frontmatter).filter(key => !order.includes(key))].map(key => stringifyYaml({ [key]: frontmatter[key] }).replace(/\r?\n$/, '')).join('\n')}\n---\n${draft.body?.content ?? body}`, plan);
     }
 
     private matchesCompoundSourceLocation(current: IndexedTask, file: TFile, options: TaskWriteOptions): boolean {
@@ -1614,12 +1720,10 @@ export class TaskWriter {
             try {
                 await this.processMarkdown(file, content => {
                     const currentTask = this.indexer.getTask(task.operonId);
-                    const document = readFileTaskPropertyDocument(content);
+                    // renderFilePropertyDraft verifies raw identity, typed changes and body against this same source.
                     if (options.canCommit?.() === false || !currentTask || currentTask.primary.format !== 'yaml'
-                        || !this.matchesCompoundSourceLocation(currentTask, file, options) || this.blockDuplicateConflict(task.operonId)
-                        || !document || !fileTaskPropertyIdentityMatches(document.frontmatter, task.operonId, this.keyMappings)
-                        || !canApplyFileTaskPropertyChanges(document.frontmatter, draft.changes, this.keyMappings, this.hooks.getInlinePropertyDefinitions?.())
-                        || (draft.body && document.body !== draft.body.expectedContent)) throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
+                        || !this.matchesCompoundSourceLocation(currentTask, file, options) || this.blockDuplicateConflict(task.operonId))
+                        throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
                     if (options.expectedFieldValues) {
                         const indexedFile = options.expectedFieldValues['_checkbox'] === undefined ? undefined : file;
                         const expected = this.prepareIndexedYamlExpectedFields(content, options.expectedFieldValues, task, indexedFile);
@@ -1629,12 +1733,12 @@ export class TaskWriter {
                     if (nextContent === null) throw EXACT_MARKDOWN_SOURCE_MUTATION_ABORT;
                     if (nextContent !== content) this.hooks.onBeforeWriteFile?.(file.path);
                     return nextContent;
-                });
+                }, draft.editorSource);
                 return nextContent !== null;
             } catch (error) {
                 if (error === EXACT_MARKDOWN_SOURCE_MUTATION_ABORT) return false;
                 // A transport error after applying the write must not be replayed blindly.
-                if (nextContent !== null && await this.readMarkdown(file).catch(() => null) === nextContent) return true;
+                if (!draft.editorSource && nextContent !== null && await this.readMarkdown(file).catch(() => null) === nextContent) return true;
                 throw error;
             }
         }, permit);
@@ -1965,34 +2069,35 @@ export class TaskWriter {
                 filePath: file.path,
                 current: { present: false, value: undefined },
 			};
-			this.hooks.onBeforeWriteFile?.(file.path);
-            await this.processMarkdownFrontmatter(file, (frontmatter: Record<string, unknown>) => {
-                if (!this.frontmatterMatchesOperonId(frontmatter, operonId)) return;
-                const current = readRawYamlPropertyExpectation(frontmatter, propertyName);
+            await this.processMarkdown(file, content => {
+                const live = this.indexer.getTask(operonId);
+                if (live?.primary.format !== 'yaml' || live.primary.filePath !== file.path || this.blockDuplicateConflict(operonId)) return content;
+                const doc = prepareFileTaskPropertyWrite(content, this.keyMappings);
+                if (!doc || !fileTaskPropertyIdentityMatches(doc.frontmatter, operonId, this.keyMappings)) return content;
+                const current = readRawYamlPropertyExpectation(doc.frontmatter, propertyName);
                 if (!current) {
                     output = { outcome: 'unsupported', filePath: file.path, current: expected };
-                    return;
+                    return content;
                 }
                 output = { outcome: 'conflict', filePath: file.path, current };
                 const next = mutation.kind === 'delete'
-                    ? { present: false, value: undefined } satisfies RawYamlPropertyExpectation
-                    : { present: true, value: mutation.value } satisfies RawYamlPropertyExpectation;
+                    ? { present: false, value: undefined }
+                    : { present: true, value: mutation.value };
                 if (rawYamlPropertyExpectationsEqual(current, next)) {
-                    output = { outcome: 'already-updated', filePath: file.path, current };
-                    return;
+                    output.outcome = 'already-updated';
+                    return content;
                 }
-                if (!rawYamlPropertyExpectationsEqual(current, expected)) return;
-                if (mutation.kind === 'delete') delete frontmatter[propertyName];
-                else frontmatter[propertyName] = mutation.value;
-                if (modifiedTimestamp) {
-                    applyYamlTaskFieldValues(
-                        frontmatter,
-                        { datetimeModified: modifiedTimestamp },
-                        'merge',
-                        this.keyMappings,
-                    );
+                if (!rawYamlPropertyExpectationsEqual(current, expected)) return content;
+                const patched = this.renderFilePropertyDraft(content, operonId, modifiedTimestamp ? { datetimeModified: modifiedTimestamp } : {}, {
+                    patchManagedFields: true, changes: [{ propertyName, expected, value: next.value ?? null, remove: !next.present }],
+                }, 'merge', undefined, doc);
+                if (patched === null) {
+                    output.outcome = 'unsupported';
+                    return content;
                 }
+                this.hooks.onBeforeWriteFile?.(file.path);
                 output = { outcome: 'updated', filePath: file.path, current: next };
+                return patched;
             });
             return output;
         });
@@ -2154,19 +2259,18 @@ export class TaskWriter {
                     content = patch.content;
                     wroteOperonIds.push(entry.operonId);
                 }
-                for (const entry of yamlEntries) {
-                    const patch = tryPatchAggregateYamlFrontmatter(
-                        content,
-                        entry.operonId,
-                        entry.fieldValues,
-                        this.keyMappings,
-                    );
-                    if (!patch.ok) {
-                        failedOperonIds.push(entry.operonId);
-                        continue;
+                for (const { operonId, fieldValues } of yamlEntries) {
+                    // Keep the aggregate fast path for ordinary values. Ambiguous source lines
+                    // require the typed patcher, without another file read or a second write.
+                    const patch = tryPatchAggregateYamlFrontmatter(content, operonId, fieldValues, this.keyMappings);
+                    const next = patch.ok ? patch.content
+                        : patch.fallbackReason === 'unsupported-scalar'
+                            ? this.renderFilePropertyDraft(content, operonId, fieldValues, { changes: [], patchManagedFields: true }) : null;
+                    if (next === null) failedOperonIds.push(operonId);
+                    else if (patch.ok || next !== content) {
+                        content = next;
+                        wroteOperonIds.push(operonId);
                     }
-                    content = patch.content;
-                    wroteOperonIds.push(entry.operonId);
                 }
                 if (wroteOperonIds.length > 0 && content !== original) {
                     lineNumbersShifted = content.split('\n').length !== original.split('\n').length;
@@ -2287,7 +2391,6 @@ export class TaskWriter {
                 missingAncestorIds.push(ancestorId);
                 continue;
             }
-            ancestorTask.fieldValues['datetimeModified'] = timestamp;
             touchedFilePaths.add(ancestorTask.primary.filePath);
             const group = ancestorsByFile.get(ancestorTask.primary.filePath) ?? [];
             group.push(ancestorId);
@@ -2300,25 +2403,22 @@ export class TaskWriter {
             });
         }
         for (const [filePath, fileAncestorIds] of ancestorsByFile) {
-            const written = new Set<string>();
-            if (fileAncestorIds.length > 1) {
-                const batch = await this.writeAggregateFieldsSameFile(
-                    filePath,
-                    fileAncestorIds.map(operonId => ({
-                        operonId,
-                        fieldValues: { datetimeModified: timestamp },
-                    })),
-                );
-                for (const operonId of batch.wroteOperonIds) {
-                    written.add(operonId);
-                }
+            const batch = fileAncestorIds.length > 1 ? await this.writeAggregateFieldsSameFile(
+                filePath,
+                fileAncestorIds.map(operonId => ({ operonId, fieldValues: { datetimeModified: timestamp } })),
+            ) : null;
+            // Retry only failed patches. Protected or unchanged timestamps require no second write.
+            for (const id of batch?.wroteOperonIds ?? []) {
+                const ancestor = this.indexer.getTask(id);
+                if (ancestor) ancestor.fieldValues.datetimeModified = timestamp;
             }
-            for (const operonId of fileAncestorIds) {
-                if (written.has(operonId)) continue;
-                await this.writeTaskFields(operonId, { datetimeModified: timestamp }, {
+            for (const operonId of batch?.failedOperonIds ?? fileAncestorIds) {
+                const ancestor = this.indexer.getTask(operonId);
+                if (ancestor && await this.writeTaskFields(operonId, { datetimeModified: timestamp }, {
+                    filePropertyDraft: ancestor.primary.format === 'yaml' ? { changes: [], patchManagedFields: true } : undefined,
                     reindex: 'none',
                     touchAncestors: false,
-                });
+                })) ancestor.fieldValues.datetimeModified = timestamp;
             }
         }
         if (touchedFilePaths.size > 0) {

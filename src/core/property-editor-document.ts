@@ -1,4 +1,5 @@
 import { stringifyYaml } from 'obsidian';
+import { splitFrontmatterDocument } from './file-task-template-merge';
 import { inspectOrderedYamlProperties, type OrderedYamlProperties, type YamlPropertyOffset } from './ordered-yaml-properties';
 import { hasUnsafePropertyNumber, isEmptyFilePropertyValue, rawYamlPropertyExpectationsEqual, readRawYamlPropertyExpectation, type RawYamlPropertyExpectation, type RawYamlPropertyValue } from './raw-yaml-property';
 import { getManagedYamlAliases } from './yaml-fields';
@@ -13,6 +14,7 @@ export interface PropertyEditorChange {
  expected: RawYamlPropertyExpectation;
  value: RawYamlPropertyValue;
  remove?: boolean;
+ insertEmpty?: boolean;
 }
 
 interface PropertyEditorSource {
@@ -95,8 +97,9 @@ function splitPropertyValue(source: string, indent: string): { comment: string; 
  const block = /^[ \t]*[|>]([1-9+-]*)/u.exec(first);
  // Anchors, aliases and explicit tags can change the interpretation of other fields.
  if (/^[ \t]*[&*!]/u.test(first)) return null;
+ // Allow wrapped quoted text only when no comment can be lost.
  const { comment, continued } = scanPropertyLine(first);
- if (continued) return null;
+ if (continued && (!/^[ \t]*["']/u.test(first) || source.includes('#'))) return null;
  let end = lines.length;
  if (block) {
   const explicit = /[1-9]/u.exec(block[1]);
@@ -113,7 +116,11 @@ function splitPropertyValue(source: string, indent: string): { comment: string; 
  }
  while (end > 1 && (lines[end - 1].trim() === '' || lines[end - 1].startsWith(indent + '#')
   || !block && /^[ \t]*#/u.test(lines[end - 1]))) end--;
- if (!block && lines.slice(1, end).some(line => {
+ // Blank lines following |+ or >+ are value content, even at the end of a list.
+ if (/^\s*(?:-\s+)?[|>][1-9]?\+/u.test(lines[end - 1] ?? '')) {
+  while (end < lines.length && !lines[end].trim()) end++;
+ }
+ if (!block && !continued && lines.slice(1, end).some(line => {
   const scan = scanPropertyLine(line.replace(/^[ \t]*-[ \t]+/u, ''));
   return /^[ \t]*-[ \t]+[&*!]/u.test(line) || scan.comment >= 0 || scan.continued;
  })) return null;
@@ -136,6 +143,18 @@ export function planFileTaskPropertyWrite(content: string, mappings: KeyMapping[
  return planYamlPropertyWrite(content, mappings, changes, true);
 }
 
+// Keep offsets bound to the exact input. The output is always parsed independently.
+export function prepareFileTaskPropertyWrite(content: string, mappings: KeyMapping[]) {
+ const { frontmatter, body } = splitFrontmatterDocument(content);
+ if (frontmatter === null) return null;
+ const source = readPropertyEditorSource(content, mappings, true);
+ if (!source || source.yaml.length !== frontmatter.length + (source.yaml.endsWith('\r\n') ? 2 : 1)) return null;
+ return {
+  ...source.properties, body,
+  plan: (changes: readonly PropertyEditorChange[]) => planYamlPropertyWrite(content, mappings, changes, true, source),
+ };
+}
+
 /** Custom-key reuse may normalize only empty existing values, including in File Tasks.
  * Ordinary Property Editor admission remains unchanged. */
 export function planEmptyCustomKeyValues(content: string, names: ReadonlySet<string>):
@@ -151,12 +170,12 @@ export function planEmptyCustomKeyValues(content: string, names: ReadonlySet<str
   if (source.properties.readonlyNames?.has(name) || !(value === null || value === '' || Array.isArray(value) && value.length === 0)) return { status: 'unsupported' };
   changes.push({ name, expected: { present: true, value }, value: null });
  }
- return planYamlPropertyWrite(content, [], changes, true);
+ return planYamlPropertyWrite(content, [], changes, true, source);
 }
 
-function planYamlPropertyWrite(content: string, mappings: KeyMapping[], changes: readonly PropertyEditorChange[], allowTaskIdentity = false):
+function planYamlPropertyWrite(content: string, mappings: KeyMapping[], changes: readonly PropertyEditorChange[], allowTaskIdentity = false,
+ source = readPropertyEditorSource(content, mappings, allowTaskIdentity)):
  { status: 'ready'; text: string; properties: PropertyEditorDocument } | { status: 'conflict' | 'unsupported' } {
- const source = readPropertyEditorSource(content, mappings, allowTaskIdentity);
  if (!source) return { status: 'unsupported' };
  const { properties: document, indent, newline } = source;
  const expectedOrder = [...document.order];
@@ -179,7 +198,7 @@ function planYamlPropertyWrite(content: string, mappings: KeyMapping[], changes:
    if (!rawYamlPropertyExpectationsEqual(before, change.expected)) return { status: 'conflict' };
    // A new field may have been cleared while its first save failed. The
    // verified absent baseline makes this a no-op, not an empty insertion.
-   if (!before.present && isEmptyFilePropertyValue(change.value)) continue;
+   if (!before.present && !change.insertEmpty && isEmptyFilePropertyValue(change.value)) continue;
    edits.set(change.name, change.value);
    if (!before.present) {
     expectedOrder.push(change.name);

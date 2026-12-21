@@ -928,6 +928,19 @@ test('full save preserves block-scalar YAML comments', async () => {
  assert.equal(w.editor().field('Caption').reason,undefined);
 });
 
+test('an unrelated property edit keeps both scheduled names and the unsaved body', async () => {
+ const source='---\nCaption: original # keep\nscheduled: 2026-12-05\ndateScheduled:\n---\nBody\n';
+ const w=world(source,DEFAULT_SETTINGS.keyMappings.map(m=>m.canonicalKey==='dateScheduled'?{...m,visiblePropertyName:'scheduled'}:m));
+ const e=w.editor(),tab=w.view();
+ const native=source.replace('Body','Draft body');
+ tab.setText(native);
+ e.setFilePropertyValue('Caption','saved');
+ assert.equal(await e.prepareClose(),true);
+ assert.equal(w.state.disk,native.replace('Caption: original','Caption: saved'));
+ assert.equal(tab.editor.getValue(),w.state.disk);
+ assert.equal(w.state.writes,1);
+});
+
 test('late native alias ambiguity preserves native draft and reports conflict after the disk commit', async () => {
  const w=world('---\nSchedule: 2026-11-10\n---\nBody\n');
  w.settings.keyMappings=w.settings.keyMappings.map(m=>m.canonicalKey==='dateScheduled'?{...m,visiblePropertyName:'Schedule'}:m);
@@ -937,7 +950,7 @@ test('late native alias ambiguity preserves native draft and reports conflict af
  w.state.afterCommit=()=>tab.setText(late);
  assert.equal(await e.prepareClose(),false);
  assert.equal(e.isEdited,true);assert.equal(w.state.writes,1);assert.equal(tab.editor.getValue(),late);
- assert.equal(decode(w.state.disk).frontmatter.Schedule,'2026-11-11');
+ assert.equal(w.state.disk,'---\nSchedule: 2026-11-11\n---\nBody\n');
 });
 
 function attachRawReconciliation(w:ReturnType<typeof world>) {
