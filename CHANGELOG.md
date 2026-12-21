@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Validation
+
+## [4.11.1] - 2026-12-21
+
 ### New
 
 - In **Kanban** presets, use **Pinned** as the first rule in **Automatic** sorting to show pinned tasks first or last across the board or in individual pipeline columns. Other rules sort tasks within each group.
