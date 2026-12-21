@@ -305,6 +305,25 @@ async function run(): Promise<void> {
 		anchor: taskNoteValue.length,
 		head: taskNoteValue.length,
 	});
+	// The draft can end in whitespace that is deliberately absent from the saved note.
+	for (const tail of ['\n', '\n  ', '\n  - ', ' ']) {
+		const text = '- First row' + tail;
+		taskNoteValue = text;
+		taskNoteInput.current.callbacks.onInput(text, { anchor: text.length, head: text.length });
+		taskNoteSurface.acceptCommittedValue(text.trim());
+		equal(taskNoteValue, text);
+		deepEqual(taskNoteSurface.getCommit(), { shouldCommit: false, value: text.trim() });
+		equal(taskNoteSurface.setSourceValue(text.trim()), 'applied');
+		equal(taskNoteValue, text);
+	}
+	taskNoteInput.current.callbacks.onCompositionStart();
+	taskNoteValue += '仮';
+	taskNoteSurface.acceptCommittedValue('- First row');
+	equal(taskNoteValue, '- First row 仮');
+	taskNoteInput.current.callbacks.onCompositionEnd(taskNoteValue, { anchor: 13, head: 13 });
+	equal(taskNoteSurface.setSourceValue('External'), 'conflict');
+	taskNoteSurface.acceptCommittedValue('External');
+	equal(taskNoteValue, 'External');
 	taskNoteSurface.destroy();
 
 	let embeddedTaskNoteValue = '';

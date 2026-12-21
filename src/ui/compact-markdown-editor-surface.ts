@@ -208,7 +208,7 @@ export function createCompactMarkdownEditorSurface(
 	}
 
 	function syncSourceProjection(): void {
-		if (!backend) return;
+		if (!backend || controller.isCompositionActive()) return;
 		const displayValue = controller.getDraft().displayValue;
 		if (backend.getValue() === displayValue) return;
 		suppressInput = true;

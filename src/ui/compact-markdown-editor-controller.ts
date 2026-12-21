@@ -71,19 +71,19 @@ export class CompactMarkdownEditorController {
 	}
 
 	setSourceValue(sourceValue: string): CompactSourceSyncResult {
-		const commit = this.getCommit();
-		if (this.compositionActive) {
-			return 'conflict';
-		}
-		if (commit.shouldCommit) {
-			if (sourceValue !== this.draft.sourceValue) return 'conflict';
-			return 'applied';
-		}
+		if (this.compositionActive) return 'conflict';
+		if (sourceValue === this.draft.sourceValue) return 'applied';
+		if (this.getCommit().shouldCommit) return 'conflict';
 		this.draft = createCompactTaskTextDraft(sourceValue, this.textPolicy);
 		return 'applied';
 	}
 
 	acceptCommittedValue(value: string): void {
+		// A matching save advances the baseline without trimming the live text under the caret.
+		if (value === this.draft.persistableValue) {
+			this.draft = { ...this.draft, sourceValue: value, userEdited: false };
+			return;
+		}
 		this.draft = createCompactTaskTextDraft(normalizeCompactTaskText(value, this.textPolicy), this.textPolicy);
 		this.compositionActive = false;
 	}
