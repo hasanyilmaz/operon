@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed task counts showing **Could not calculate** in the automation editor while the task index was recovering, even when up-to-date task data was available.
 - If the index is still updating a note needed for an **Auto** run, Operon waits and rechecks the affected tasks before making any changes.
 - Fixed the first item in the **Checkboxes** popover missing its strikethrough when checked. ([#383](https://github.com/hasanyilmaz/operon/issues/383))
+- Fixed **Kanban** note previews showing raw Markdown for bullet lists and checkboxes. Nested items keep their indentation, and checked items appear crossed out. ([#385](https://github.com/hasanyilmaz/operon/issues/385))
 
 ### Removed
 
@@ -28,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,356/5,356** local regression tests and **444/444** automation tests.
+- Passed **5,357/5,357** local regression tests and **444/444** automation tests.
 
 ## [4.11.1] - 2026-12-21
 

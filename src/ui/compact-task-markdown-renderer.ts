@@ -1,5 +1,6 @@
-import type { App } from 'obsidian';
+import { type App, setIcon } from 'obsidian';
 import { createOwnerElement } from '../core/dom-compat';
+import { isMarkdownFenceLine } from '../core/markdown-fenced-lines';
 import { collectMarkdownProtectedRanges } from '../core/markdown-protected-ranges';
 import { bindTaskDescriptionWikilinkPreview } from './compact-chip-link-preview';
 import { scanTaskWikiLinksInLine, type TaskWikiLinkMatch } from './task-wikilink-scanner';
@@ -56,6 +57,35 @@ const SAFE_EXTERNAL_SCHEME = /^https?:\/\//iu;
  */
 export function parseCompactTaskMarkdown(value: string): CompactTaskMarkdownNode[] {
 	return parseInline(value);
+}
+
+export function renderCompactNotePreview(container: HTMLElement, value: string): void {
+	// Kanban clamps the preview to two lines. Keep list markers inert inside the note button.
+	const lines = value.split(/\r\n?|\n/u, 2);
+	const items = lines.map(line => /^[ \t]*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,})$/u.test(line)
+		? null
+		: /^([ \t]*)([-+*]|\d{1,9}[.)])[ \t]+(?:\[([ xX])\](?:[ \t]+|$))?/u.exec(line));
+	if (!items.some(Boolean) || isMarkdownFenceLine(lines[0])) {
+		renderCompactTaskMarkdown(container, { value, mode: 'visual-only' });
+		return;
+	}
+	for (const [index, line] of lines.entries()) {
+		const item = items[index];
+		const marker = item?.[3];
+		const done = marker === 'x' || marker === 'X';
+		appendText(container, (index ? '\n' : '') + (item?.[1] ?? ''));
+		if (marker !== undefined) {
+			const icon = createOwnerElement(container, 'span');
+			icon.className = 'operon-kanban-note-checkbox';
+			setIcon(icon, done ? 'square-check-big' : 'square');
+			container.appendChild(icon);
+		} else if (item) {
+			appendText(container, (item[2].length === 1 ? '•' : item[2]) + '\u00a0');
+		}
+		const label = createOwnerElement(container, done ? 's' : 'span');
+		renderCompactTaskMarkdown(label, { value: item ? line.slice(item[0].length) : line, mode: 'visual-only' });
+		container.appendChild(label);
+	}
 }
 
 export function renderCompactTaskMarkdown(

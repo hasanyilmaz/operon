@@ -107,7 +107,7 @@ import { bindOperonHoverTooltip, cleanupOperonHoverTooltips, showOperonPointerTo
 import { renderRelatedViewsLauncher } from '../related-views';
 import { setAccessibleLabelWithoutTooltip } from '../accessibility-label';
 import { bindTaskTitleLinkPreview } from '../compact-chip-link-preview';
-import { renderCompactTaskMarkdown } from '../compact-task-markdown-renderer';
+import { renderCompactNotePreview, renderCompactTaskMarkdown } from '../compact-task-markdown-renderer';
 import {
 	isPrimaryTouchLikePointer,
 	isTouchLikePointer,
@@ -3007,10 +3007,7 @@ export class KanbanView extends ItemView {
 		const icon = preview.createSpan('operon-kanban-card-note-preview-icon');
 		bindPropertyIcon(icon, () => getConfiguredKeyMappingIcon('note', settings.keyMappings) || 'notebook-pen');
 		const noteText = preview.createSpan('operon-kanban-card-note-preview-text');
-		renderCompactTaskMarkdown(noteText, {
-			value: noteValue,
-			mode: 'visual-only',
-		});
+		renderCompactNotePreview(noteText, noteValue);
 
 		setAccessibleLabelWithoutTooltip(preview, `${t('taskEditor', 'notes')}: ${noteValue}`);
 		const openPopover = (event: Event): void => {

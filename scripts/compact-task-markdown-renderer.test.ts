@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
 	parseCompactTaskMarkdown,
+	renderCompactNotePreview,
 	renderCompactTaskMarkdown,
 	type CompactTaskMarkdownNode,
 } from '../src/ui/compact-task-markdown-renderer';
@@ -304,6 +305,33 @@ function run(): void {
 	const limited = createContainer();
 	renderCompactTaskMarkdown(limited as unknown as HTMLElement, { value: '**Important** [[Note|long task title]] with `code`', mode: 'visual-only', maxCharacters: 24 });
 	const visible = (element: FakeElement): string => element.textContent + element.children.map(visible).join('');
+	const note = (value: string): FakeElement => {
+		const preview = createContainer();
+		renderCompactNotePreview(preview as unknown as HTMLElement, value);
+		return preview;
+	};
+	const icons: string[] = [];
+	const host = globalThis as typeof globalThis & { __operonTestSetIcon?: (element: FakeElement, name: string) => void };
+	host.__operonTestSetIcon = (_, name) => icons.push(name);
+	try {
+		const checks = note('- [ ] First\n\t- [X] **Second**\n- [ ] Hidden');
+		deepEqual(icons, ['square', 'square-check-big']);
+		equal(visible(checks), 'First\n\tSecond');
+		const done = checks.children.find(child => child.tagName === 'S');
+		equal(done?.children[0]?.tagName, 'STRONG');
+		equal(visible(note('- First\n  - Second')), '•\u00a0First\n  •\u00a0Second');
+		equal(visible(note('Intro\r\n+ [[Target|Second]]')), 'Intro\n•\u00a0Second');
+		equal(visible(note('* [x] First\n- [ ] Second')), 'First\nSecond');
+		deepEqual(icons, ['square', 'square-check-big', 'square-check-big', 'square']);
+		equal(visible(note('`- [ ] literal`')), '- [ ] literal');
+		equal(visible(note('```md\n- [ ] literal\n```')).includes('- [ ] literal'), true);
+		equal(icons.length, 4);
+	} finally {
+		delete host.__operonTestSetIcon;
+	}
+	const title = createContainer();
+	renderCompactTaskMarkdown(title as unknown as HTMLElement, { value: '- [ ] First', mode: 'visual-only' });
+	equal(visible(title), '- [ ] First');
 	equal(visible(limited), 'Important long task tit…');
 	equal(Array.from(visible(limited)).length, 24);
 	equal(limited.children[0].tagName, 'STRONG');

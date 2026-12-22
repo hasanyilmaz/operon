@@ -25935,6 +25935,7 @@ button.operon-kanban-card-note-preview:focus-visible {
 .operon-kanban-card-note-preview-text {
 	display: -webkit-box;
 	min-width: 0;
+	tab-size: 4;
 	margin-top: 4px;
 	overflow: hidden;
 	color: var(--text-muted);
@@ -25947,6 +25948,13 @@ button.operon-kanban-card-note-preview:focus-visible {
 	word-break: break-word;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
+}
+
+.operon-kanban-note-checkbox svg {
+	width: 1em;
+	height: 1em;
+	margin-inline-end: 0.3em;
+	vertical-align: -0.15em;
 }
 
 button.operon-kanban-card-note-preview:hover .operon-kanban-card-note-preview-icon,
