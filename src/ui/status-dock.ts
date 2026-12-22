@@ -148,6 +148,7 @@ export class OperonStatusDock extends Component {
 	}
 
 	setDuplicateAlert(state: StatusDockAlert['state'], count = 0): void {
+		if (this.alert.state === state && this.alert.count === count) return;
 		this.alert = { state, count };
 		this.renderWidgets();
 	}

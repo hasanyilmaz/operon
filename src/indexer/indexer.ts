@@ -3452,7 +3452,11 @@ export class OperonIndexer {
 		native.configure(this.storage.getSettings({ committedMappings: true }));
 		const renamed = rename && !this.nativePublicationPaths.size
 			&& native.reconcileRename(rename.from, rename.to, rename.instances, rename.stamp);
-		const tasks = renamed ? undefined : [...this.taskInstances.values()];
+		const edited = event.kind === 'incremental' && !rename && !this.duplicateConflicts.size
+			&& this.nativePublicationPaths.size > 0 && [...this.nativePublicationPaths].every(path =>
+				native.reconcileEdit(path, [...this.instancesForFile(path)], `${this.fileMtimes.get(path)}:${this.fileSizes.get(path) ?? 0}`));
+		if (edited) this.nativePublicationPaths.clear();
+		const tasks = renamed || edited ? undefined : [...this.taskInstances.values()];
 		if (tasks) {
 			native.reconcile(tasks, new Set(this.duplicateConflicts.keys()), new Map([...this.fileMtimes].map(([path, mtime]) => [path, `${mtime}:${this.fileSizes.get(path) ?? 0}`])));
 			for (const path of this.nativePublicationPaths) native.finishPending(path);

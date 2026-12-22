@@ -58,6 +58,7 @@ function activeSessionKey(record: InternalActiveTracker): string {
 
 interface ResumeFromIndexOptions {
 	migrateLegacy?: boolean;
+	skipIdleRefresh?: boolean;
 }
 
 type ExternalTaskMutationPersist = (payload: Record<string, string>) => Promise<boolean>;
@@ -240,7 +241,8 @@ export class TimeTracker {
 		// waits for this refresh, so join the transitions before it, never the edit itself.
 		if (this.sessionPredecessor && !options.migrateLegacy && this.activeTrackerStore.refreshFromDisk) {
 			await this.sessionPredecessor;
-			return this.resumeFromIndexInternal(options);
+			// A session edit updates history even when no timer is running.
+			return this.resumeFromIndexInternal({});
 		}
 		await this.enqueueTransition(() => this.resumeFromIndexInternal(options));
 	}
@@ -264,6 +266,7 @@ export class TimeTracker {
 		}
 
 		if (!options.migrateLegacy) {
+			if (options.skipIdleRefresh && !this.activeTracker && !this.transitionState) return;
 			this.activeTracker = null;
 			this.stopTicker();
 			this.emit('state', fromIndexRefresh);

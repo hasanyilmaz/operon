@@ -33,6 +33,9 @@ async function loadUpdateRuntime() {
 		'prepareMappedInlineProperties',
 		'boundRuntimeTransactionIdV1',
 		'buildLivePropertyCatalogV1',
+		'buildFileTaskTemplateOptions',
+		'buildWorkflowStatusIdentityIndex',
+		'shouldAutoUnpinTerminalTask',
 		'prepareRuntimeTaskFieldMutationV1',
 		'prepareRuntimeTaskUpdateBatchV1',
 		'buildRuntimeTaskUpdateBatchEffectsV1',
@@ -80,6 +83,12 @@ async function loadUpdateRuntime() {
 		'flushAgentRuntimeIndexSideEffectsNow',
 		'runScheduledIndexSideEffects',
 		'scheduleIndexSideEffects',
+		'noteIndexMaintenance',
+		'autoUnpinFinishedTasks',
+		'getAgentRuntimeCatalogBuild',
+		'getAgentRuntimeFileTaskTemplateCandidates',
+		'getFileTaskTemplateOptions',
+		'invalidateAgentRuntimeTemplateCache',
 		'scheduleProjectSerialIndexReconcile',
 		'getFrontmatterLineCount',
 		'preserveFileTaskTitleJournalEchoes',
@@ -138,7 +147,7 @@ async function loadUpdateRuntime() {
 		src.slice(start, end),
 		'}}',
 		"export { DEFAULT_SETTINGS } from './src/types/settings';",
-		'export {withRuntimeVaultMutationLockV1,TimeTracker,RuntimeSettlementBarrierV1,RuntimeLifecycleCoordinatorV1,RuntimeSourceHydratorV1,TFile,OperonIndexer,TaskWriter,AggregateCoordinator,FakeIndexedDbFactory,IndexedDbMutationReceiptStoreV1,sha256HexV1,buildLivePropertyCatalogV1};',
+		'export {withRuntimeVaultMutationLockV1,TimeTracker,RuntimeSettlementBarrierV1,RuntimeLifecycleCoordinatorV1,RuntimeSourceHydratorV1,TFile,TFolder,OperonIndexer,TaskWriter,AggregateCoordinator,FakeIndexedDbFactory,IndexedDbMutationReceiptStoreV1,sha256HexV1,buildLivePropertyCatalogV1};',
 	].join('\n');
 	const dir = mkdtempSync(path.join(tmpdir(), 'operon-task-update-'));
 	try {
@@ -168,6 +177,7 @@ const {
 	RuntimeLifecycleCoordinatorV1,
 	RuntimeSourceHydratorV1,
 	TFile,
+	TFolder,
 	OperonIndexer,
 	TaskWriter,
 	AggregateCoordinator,
@@ -822,6 +832,100 @@ async function sessionFixture(files) {
 	});
 	return f;
 }
+
+test('ordinary edits skip idle timer, series and project work without losing coalesced changes', async () => {
+	const { probe, stats } = await sessionFixture();
+	let serial = 0, series = 0, renders = 0;
+	probe.startupReady = true;
+	probe.scheduleProjectSerialIndexReconcile = () => serial++;
+	probe.recurrenceService.reconcileStoredSeries = async () => series++;
+	probe.refreshViews = () => renders++;
+	const edit = (fields) => {
+		const before = { operonId: child, fieldValues: {} };
+		probe.noteIndexMaintenance({ kind: 'incremental', changes: [{ before, after: { ...before, fieldValues: fields } }] });
+		probe.scheduleIndexSideEffects();
+	};
+	const counts = () => [serial, series, stats.resumes, renders];
+	edit({ note: 'only' });
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.deepEqual(counts(), [0, 0, 0, 1]);
+	edit({ parentTask: parent });
+	edit({ repeatSeriesId: 'series1' });
+	edit({ trackers: '2026-12-22T09:00:00/2026-12-22T09:12:00' });
+	edit({ note: 'last' });
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.deepEqual(counts(), [1, 1, 1, 2]);
+	probe.noteIndexMaintenance({ kind: 'full' });
+	probe.scheduleIndexSideEffects();
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.deepEqual(counts(), [2, 2, 2, 3]);
+
+	probe.recurrenceService.reconcileStoredSeries = async () => {
+		if (++series === 3) throw new Error('injected series failure');
+	};
+	edit({ repeatSeriesId: 'series2' });
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.ok(probe.agentRuntimeLifecycle.hasError('index-side-effects'));
+	edit({ note: 'retry' });
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.deepEqual(counts(), [2, 4, 2, 5]);
+	assert.equal(probe.agentRuntimeLifecycle.getPhase(), 'ready');
+	assert.equal(stats.all, 0);
+});
+
+test('auto-unpin reads pinned tasks only and preserves missing and open IDs', async () => {
+	const probe = new Probe();
+	let pins = [], writes = 0;
+	const reads = [];
+	probe.settings = { pipelines: [] };
+	probe.pinnedCache = {
+		getPinnedIds: () => pins,
+		removePinnedIds: (ids) => { pins = pins.filter(id => !ids.includes(id)); writes++; },
+	};
+	probe.indexer = { getTask(id) {
+		reads.push(id);
+		return id === 'missing' ? undefined : { checkbox: id, fieldValues: {} };
+	} };
+	await probe.autoUnpinFinishedTasks();
+	pins = ['done', 'missing', 'open', 'cancelled'];
+	await probe.autoUnpinFinishedTasks();
+	assert.deepEqual(reads, ['done', 'missing', 'open', 'cancelled']);
+	assert.deepEqual(pins, ['missing', 'open']);
+	assert.equal(writes, 1);
+});
+
+test('template catalog reuses settings and refreshes on folder membership changes', () => {
+	const probe = new Probe();
+	const folder = new TFolder('Templates');
+	const file = Object.assign(new TFile('Templates/One.md'), { parent: folder });
+	folder.children.push(file);
+	let reads = 0;
+	probe.settings = { ...DEFAULT_SETTINGS, fileTaskTemplateFolder: folder.path };
+	probe.app = { vault: { getAbstractFileByPath(path) {
+		assert.equal(path, folder.path);
+		reads++;
+		return folder;
+	} } };
+	probe.getAgentRuntimeSettingsFingerprint = () => 'stable';
+	const first = probe.getAgentRuntimeCatalogBuild();
+	assert.ok(first.ok);
+	assert.match(JSON.stringify(first), /Templates\/One.md/);
+	probe.invalidateAgentRuntimeTemplateCache(new TFile('Unrelated.md'));
+	assert.equal(probe.getAgentRuntimeCatalogBuild(), first);
+	assert.equal(reads, 1);
+	folder.children.pop();
+	probe.invalidateAgentRuntimeTemplateCache(new TFile('Moved.md'), file.path);
+	const empty = probe.getAgentRuntimeCatalogBuild();
+	assert.doesNotMatch(JSON.stringify(empty), /Templates\/One.md/);
+	folder.children.push(file);
+	probe.invalidateAgentRuntimeTemplateCache(file);
+	assert.deepEqual(probe.getAgentRuntimeCatalogBuild(), first);
+	folder.children.pop();
+	file.parent = null;
+	probe.invalidateAgentRuntimeTemplateCache(file);
+	assert.deepEqual(probe.getAgentRuntimeCatalogBuild(), empty);
+	assert.equal(reads, 4);
+});
 
 function checkSession(f) {
 	assert.equal(f.probe.agentRuntimeLifecycle.getPhase(), 'ready');

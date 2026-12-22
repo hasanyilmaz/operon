@@ -13,7 +13,7 @@ export async function runReadingModeBackgroundRefreshTests(root) {
  const names = [
   'registerYamlPropertyVisibilityWatchers', 'scheduleTableFilePropertyRefresh', 'scheduleLocationPlaceTableRefresh',
   'refreshLocationPlaceTableSurfaces', 'scheduleYamlPropertyVisibilityRefresh', 'scheduleIndexSideEffects',
-  'runScheduledIndexSideEffects', 'refreshViews', 'renderViews', 'getDynamicFileTaskFilterMarkdownViews',
+  'noteIndexMaintenance', 'runScheduledIndexSideEffects', 'refreshViews', 'renderViews', 'getDynamicFileTaskFilterMarkdownViews',
   'refreshMarkdownTaskSurfaces', 'isUnrelatedReadingTaskView', 'refreshRetainedReadingSections', 'refreshTimerStateSurfaces',
   'refreshViewsFrame', 'refreshViewsPendingMarkdownScope', 'refreshViewsPendingReadingViewFallbackScope',
   'deferredReadingViewFallbackScope', 'indexSideEffectsPendingReadingViewFallback',
@@ -137,6 +137,7 @@ class Harness {
  scheduleLivePreviewAuthoringCursorRestoreAfterRefresh = noop;
  refreshTableFilePropertyTypes = noop;
  attach() {
+  this.indexer.subscribeIndexReconciliation(event => this.noteIndexMaintenance(event));
   ${bindIndexUpdate}
   ${subscribeToTimer};
   this.registerYamlPropertyVisibilityWatchers();
@@ -253,8 +254,18 @@ for (const channels of ['metadata', 'index', 'both']) {
  assert.deepEqual(calls.invalidations, channels === 'index' ? [] : ['Plain.md']);
  assert.ok(calls.tables.includes('high') && calls.embeds.includes('high') && calls.filters > 0 && calls.properties > 0);
  assert.ok(calls.dynamicFilters.includes(task.file.path), 'The dynamic File Task filter refreshes without a preview rebuild');
- assert.equal(calls.timerRefreshes, channels === 'metadata' ? 0 : 1);
+ assert.equal(calls.timerRefreshes, 0, 'An idle timer must not trigger a second render for plain metadata');
  assert.ok(live.editor.updates.includes('index'));
+ h.timeTracker.destroy();
+ h.indexer.destroy();
+}
+
+{
+ const {h, clock, edit, task, calls} = await fixture();
+ edit(task.file, taskText.replace('status: task.todo', 'status: task.todo' + lf + 'trackers: 2026-12-22T09:00:00/2026-12-22T09:12:00'));
+ await h.indexer.reindexFilePath(task.file.path);
+ await clock.drain();
+ assert.equal(calls.timerRefreshes, 1, 'A history change still refreshes the timer surfaces');
  h.timeTracker.destroy();
  h.indexer.destroy();
 }

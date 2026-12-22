@@ -186,7 +186,7 @@ import {
 	migrateOperonTableFilesToV5,
 	TableFileV5MigrationError,
 } from './src/storage/table-file-v5-migration';
-import { OperonIndexer, type IndexedTaskDelta } from './src/indexer/indexer';
+import { OperonIndexer, type IndexedTaskDelta, type IndexReconciliationEvent } from './src/indexer/indexer';
 import {
 	IndexV8DiagnosticsModal,
 	type IndexV8DiagnosticsSummary,
@@ -1883,6 +1883,9 @@ export default class OperonPlugin extends Plugin {
 	private indexV8CleanupMaintenance: IndexV8MaintenanceHandle | null = null;
 	private indexSideEffectRunning = false;
 	private indexSideEffectsPendingReadingViewFallback: boolean | null = null;
+	private indexProjectSerialDirty = false;
+	private indexSeriesDirty = false;
+	private indexTrackerDirty = false;
 	private indexSideEffectSettlement!: RuntimeSettlementBarrierV1;
 	private projectSerialIndexReconcileScheduler: CoalescedAsyncScheduler | null = null;
 	private projectSerialIndexReconcilePendingBeforeStartup = false;
@@ -15183,15 +15186,20 @@ export default class OperonPlugin extends Plugin {
 		}
 	}
 
+	private invalidateAgentRuntimeTemplateCache(file: TAbstractFile, oldPath?: string): void {
+		if (!this.agentRuntimeCatalogCache) return;
+		const folder = this.settings.fileTaskTemplateFolder.trim();
+		if (folder && (file instanceof TFolder || file.path.startsWith(folder + '/') || oldPath?.startsWith(folder + '/'))) {
+			this.agentRuntimeCatalogCache = null;
+		}
+	}
+
 	private getAgentRuntimeCatalogBuild(): CatalogBuildResultV1 {
-		const fileTaskTemplateCandidates = this.getAgentRuntimeFileTaskTemplateCandidates();
-		const fingerprint = sha256HexV1(canonicalJsonV1(toJsonValueV1({
-			settings: this.getAgentRuntimeSettingsFingerprint(),
-			fileTaskTemplateCandidates,
-		})));
+		const fingerprint = this.getAgentRuntimeSettingsFingerprint();
 		if (this.agentRuntimeCatalogCache?.fingerprint === fingerprint) {
 			return this.agentRuntimeCatalogCache.result;
 		}
+		const fileTaskTemplateCandidates = this.getAgentRuntimeFileTaskTemplateCandidates();
 		const result = buildLivePropertyCatalogV1(this.settings, { fileTaskTemplateCandidates });
 		this.agentRuntimeCatalogCache = { fingerprint, result };
 		return result;
@@ -15766,7 +15774,7 @@ export default class OperonPlugin extends Plugin {
 			? measure('settlement-ram', settleRam)
 			: settleRam());
 		if (this.agentRuntimeLifecycle.hasError('index-side-effects')) {
-			this.scheduleIndexSideEffects();
+			this.scheduleIndexSideEffects(true, true);
 		}
 		if (options.mutationOwnedMaintenance === true) {
 			await (OPERON_AGENT_RUNTIME_PROBE_ENABLED
@@ -17300,6 +17308,7 @@ export default class OperonPlugin extends Plugin {
    },
 		}, taskCardLayout);
   this.register(this.indexer.subscribeIndexReconciliation(event => {
+   this.noteIndexMaintenance(event);
    this.taskCardEmbeds?.queueRefresh(event.kind === 'full' ? { kind: 'full', reason: 'index' }
     : { kind: 'tasks', taskIds: new Set(event.affectedOperonIds) });
   }));
@@ -27205,11 +27214,28 @@ export default class OperonPlugin extends Plugin {
 	/**
 	 * Refresh all open Operon views (pinned dock, filter view).
 	 */
-	private scheduleIndexSideEffects(allowReadingViewFallback = true): void {
+	// A coalesced update can contain several sources, including silent reindexes.
+	private noteIndexMaintenance(event: IndexReconciliationEvent): void {
+		if (!this.startupReady) return;
+		if (event.kind === 'full' || !event.changes) {
+			this.indexProjectSerialDirty = this.indexSeriesDirty = this.indexTrackerDirty = true;
+			return;
+		}
+		for (const { before, after } of event.changes) {
+			const a = before?.fieldValues, b = after?.fieldValues;
+			this.indexProjectSerialDirty ||= !a || !b || a.parentTask !== b.parentTask || a.datetimeCreated !== b.datetimeCreated;
+			this.indexSeriesDirty ||= a?.repeatSeriesId !== b?.repeatSeriesId;
+			this.indexTrackerDirty ||= a?.trackers !== b?.trackers || a?.activeTracker !== b?.activeTracker;
+		}
+	}
+
+	private scheduleIndexSideEffects(allowReadingViewFallback = true, fullMaintenance = false): void {
 		this.indexSideEffectSettlement.ensure();
-		this.scheduleProjectSerialIndexReconcile();
+		if (fullMaintenance) this.indexSeriesDirty = this.indexTrackerDirty = true;
+		if (fullMaintenance || this.indexProjectSerialDirty) this.scheduleProjectSerialIndexReconcile();
 		this.indexSideEffectsPendingReadingViewFallback =
 			this.indexSideEffectsPendingReadingViewFallback === true || allowReadingViewFallback;
+		this.indexProjectSerialDirty = false;
 		if (this.indexSideEffectTimer || this.indexSideEffectRunning) return;
 
 		this.indexSideEffectTimer = setWindowTimeout(() => {
@@ -27274,10 +27300,11 @@ export default class OperonPlugin extends Plugin {
 		this.indexSideEffectsPendingReadingViewFallback = null;
 		const startedAt = enginePerfNow();
 		try {
-			const sideEffects: Array<Promise<unknown>> = [
-				this.timeTracker.resumeFromIndex(),
-				this.recurrenceService.reconcileStoredSeries(),
-			];
+			const seriesChanged = this.indexSeriesDirty;
+			const skipIdleRefresh = !this.indexTrackerDirty && !this.lastActiveTimerTaskId;
+			this.indexSeriesDirty = this.indexTrackerDirty = false;
+			const sideEffects: Array<Promise<unknown>> = [this.timeTracker.resumeFromIndex({ skipIdleRefresh })];
+			if (seriesChanged) sideEffects.push(this.recurrenceService.reconcileStoredSeries());
 			const reconcileDependencies = this.reconcileAdditiveDependencyLinksWhenSafe();
 			if (this.settings.pinnedDockAutoUnpinFinished) {
 				sideEffects.push(this.autoUnpinFinishedTasks());
@@ -27286,6 +27313,8 @@ export default class OperonPlugin extends Plugin {
 			const results = await Promise.allSettled([reconcileDependencies, ...sideEffects] as const);
 			for (const result of results) {
 				if (result.status === 'rejected') {
+					this.indexSeriesDirty ||= seriesChanged;
+					this.indexTrackerDirty ||= !skipIdleRefresh;
 					console.warn('Operon: index side effect failed', result.reason);
 					this.indexSideEffectSettlement.recordFailure(result.reason);
 				}
@@ -28703,6 +28732,7 @@ export default class OperonPlugin extends Plugin {
 		// New file created → scan it
 		this.registerEvent(
 			this.app.vault.on('create', (file: TAbstractFile) => {
+				this.invalidateAgentRuntimeTemplateCache(file);
 				if (file instanceof TFile && file.extension === 'md') {
      if (this.captureStartupFileEvent(file.path, 'create')) return;
 					this.agentRuntimeSourceHydrator?.invalidatePath(file.path);
@@ -28722,6 +28752,7 @@ export default class OperonPlugin extends Plugin {
 		// File deleted → remove from index
 		this.registerEvent(
 				this.app.vault.on('delete', (file: TAbstractFile) => {
+					this.invalidateAgentRuntimeTemplateCache(file);
 					if (file instanceof TFile && file.extension === 'md') {
 						this.startupFileEvents?.delete(file.path);
       this.startupPreviousTasks.delete(file.path);
@@ -28748,6 +28779,7 @@ export default class OperonPlugin extends Plugin {
 		// File renamed/moved → update locations in index, then reindex
 		this.registerEvent(
 			this.app.vault.on('rename', (file: TAbstractFile, oldPath: string) => {
+				this.invalidateAgentRuntimeTemplateCache(file, oldPath);
 				if (file instanceof TFolder) {
 					const active = () => this.agentRuntimeLifecycle.getPhase() !== 'unloading';
 					if (!active()) return;
@@ -28855,17 +28887,14 @@ export default class OperonPlugin extends Plugin {
 	 */
 	private async autoUnpinFinishedTasks(): Promise<void> {
 		if (!this.pinnedCache) return;
-		const workflowStatusIdentityIndex = buildWorkflowStatusIdentityIndex(this.settings.pipelines);
-		const candidates = this.indexer.getAllTasks().filter(task => {
-			if (!this.pinnedCache!.isPinned(task.operonId)) return false;
-			return shouldAutoUnpinTerminalTask(task, this.settings.pipelines, workflowStatusIdentityIndex);
+		const ids = this.pinnedCache.getPinnedIds();
+		if (!ids.length) return;
+		const workflow = buildWorkflowStatusIdentityIndex(this.settings.pipelines);
+		const finished = ids.filter(id => {
+			const task = this.indexer.getTask(id);
+			return task && shouldAutoUnpinTerminalTask(task, this.settings.pipelines, workflow);
 		});
-		if (candidates.length === 0) return;
-		const nextPinnedIds = new Set(this.pinnedCache.getPinnedIds());
-		for (const task of candidates) {
-			nextPinnedIds.delete(task.operonId);
-		}
-		await this.pinnedCache.replacePinnedIds(nextPinnedIds);
+		if (finished.length) await this.pinnedCache.removePinnedIds(finished);
 	}
 
 	private async tryAutoUnpinTerminalTaskIfNeeded(task: IndexedTask | null | undefined): Promise<void> {
@@ -30316,11 +30345,9 @@ export default class OperonPlugin extends Plugin {
 	}
 
 	private getFileTaskTemplateOptions(): FileTaskTemplateOption[] {
-		return buildFileTaskTemplateOptions(
-			this.settings.fileTaskTemplateFolder,
-			this.app.vault.getMarkdownFiles(),
-			this.settings.pipelines,
-		);
+		const path = this.settings.fileTaskTemplateFolder.trim();
+		const folder = path && this.app.vault.getAbstractFileByPath(path);
+		return buildFileTaskTemplateOptions(path, folder instanceof TFolder ? folder.children : [], this.settings.pipelines);
 	}
 
 	private getAgentRuntimeFileTaskTemplateCandidates(): FileTaskTemplateCandidateV1[] {

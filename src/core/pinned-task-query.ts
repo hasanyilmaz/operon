@@ -12,7 +12,8 @@ export function getPinnedTasksForDisplay(
 	priorities: PriorityDefinition[],
 	sortMode: PinnedTaskSortMode = 'priority',
 ): IndexedTask[] {
-	const pinnedTasks = indexer.getAllTasks().filter(task => pinnedCache.isPinned(task.operonId));
+	const pinnedTasks = pinnedCache.getPinnedIds().map(id => indexer.getTask(id)).filter(task => task !== undefined);
+	if (pinnedTasks.length < 2) return pinnedTasks;
 	if (sortMode === 'manual') {
 		return sortPinnedTasksByManualOrder(pinnedTasks, pinnedCache);
 	}

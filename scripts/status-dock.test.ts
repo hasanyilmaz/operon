@@ -63,11 +63,11 @@ test('pinned sidebar retains both rows and the hovered play button while switchi
 	let active: string | null = 'first';
 	let generation = 1;
 	const sidebar = new PinnedTasksSidebarView(new WorkspaceLeaf(), {
-		getAllTasks: () => tasks, getGeneration: () => generation,
+		getTask: (id: string) => tasks.find(entry => entry.operonId === id), getGeneration: () => generation,
 	} as never, { ...DEFAULT_SETTINGS, pinnedTaskSortMode: 'manual' }, {
 		getActiveOperonId: () => active, isTimerRunning: (id: string) => id === active,
 	} as never, { openTaskEditor() {}, cycleStatus() {}, toggleTimer: async () => true }, {
-		isPinned: () => true, getManualOrderIds: () => tasks.map(entry => entry.operonId), getGeneration: () => 1,
+		getPinnedIds: () => tasks.map(entry => entry.operonId), getManualOrderIds: () => tasks.map(entry => entry.operonId), getGeneration: () => 1,
 	} as never);
 	Object.assign(sidebar, { contentEl: doc.body });
 	sidebar.render();
@@ -2235,7 +2235,21 @@ test('Dock uses the real pinned query and invalidates only on relevant source ch
  timeTracker:{} as never,breakController:{} as never,toggleTaskTimer:async()=>true,startTimerForTask:async()=>true,openTask:async()=>{},openTaskSource:async()=>{},createTrackerTask:async()=>null,pickTrackerTask:async()=>null,openConflicts:()=>{}});
  const scopes=()=> (dock as any).getTaskScopes();
  try {
+  let renders=0;
+  (dock as any).renderWidgets=()=>renders++;
+  dock.setDuplicateAlert('hidden');
+  assert.equal(renders,0);
+  dock.setDuplicateAlert('conflict',1);
+  dock.setDuplicateAlert('conflict',1);
+  dock.setDuplicateAlert('conflict',2);
+  dock.setDuplicateAlert('resolved');
+  assert.equal(renders,3);
+  assert.deepEqual(getPinnedTasksForDisplay(indexer as never,storage.pinned,settings.priorities),[]);
+  await storage.pinned.pin('missing');
   await storage.pinned.pin('a');await storage.pinned.pin('b');
+  assert.deepEqual(getPinnedTasksForDisplay(indexer as never,storage.pinned,settings.priorities).map(t=>t.operonId),['a','b']);
+  assert.equal(reads,0,'Pinned lookup must only read pinned IDs');
+  await storage.pinned.unpin('missing');
   for(const mode of ['priority','lastModified','manual'] as const){settings.pinnedTaskSortMode=mode;assert.deepEqual(scopes().pinned,getPinnedTasksForDisplay(indexer as never,storage.pinned,settings.priorities,mode));}
   scopes();const before=reads;scopes();scopes();assert.equal(reads,before);
   await storage.pinned.unpin('a');assert.deepEqual(scopes().pinned.map((t:IndexedTask)=>t.operonId),['b']);

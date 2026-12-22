@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
+- Editing a task note now skips unnecessary timer and sidebar refreshes, so you can make consecutive edits with less delay.
 - Operon prepares less index data when you edit a task, reducing pauses between changes in large vaults.
 - **Agent task edits** finish faster. Operon reuses the latest scan of each updated note and checks again if its contents change during the save.
 - **Auto** rules skip unrelated edits. For example, changing **Scheduled** no longer makes a rule that watches **Type** scan your tasks.
@@ -34,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,362/5,362** local regression tests, **444/444** automation tests, and **239/239** Runtime mutation tests.
+- Passed **5,362/5,362** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
 
 ## [4.11.1] - 2026-12-21
 
