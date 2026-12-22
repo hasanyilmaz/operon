@@ -1670,6 +1670,41 @@ test('Project Serial reference deletion identifies the editor section and allows
 	assert.equal(counters.changed.text.includes(serialGroup.id), false);
 });
 
+test('background Auto calculation notices stay silent without hiding actionable results', () => {
+	const notices = [];
+	const names = new Map([[ruleId, 'Test rule']]);
+	const plan = { rules: [{ ruleId }], affectedTaskCount: null, issues: [{ reason: 'index-unavailable' }] };
+	const unavailable = { status: 'unavailable', plan };
+	const withIssues = (...issues) => ({ ...unavailable, plan: { ...plan, issues } });
+	Notice.onNotice = text => notices.push(text);
+	try {
+		for (const result of [
+			unavailable, { ...unavailable, reason: 'index-pending' },
+			{ status: 'index-unavailable' }, { status: 'rule-changed' },
+			withIssues({ reason: 'condition-unavailable' }), withIssues({ reason: 'dependent-effect-unavailable' }),
+		]) {
+			showAutomationResult(result, true, names);
+			assert.deepEqual(notices, []);
+			showAutomationResult(result, false, names);
+			assert.equal(notices.length, 1);
+			notices.length = 0;
+			showAutomationResult(result, true, names, true);
+			assert.equal(notices.length, 1);
+			notices.length = 0;
+		}
+		for (const result of [
+			{ ...unavailable, reason: 'source-conflict' }, { status: 'save-failed' },
+			withIssues({ reason: 'condition-unavailable', projectSerialGroupId: 'missing', ruleId, field: 'scope' }),
+			withIssues(...plan.issues, { reason: 'conflict' }),
+			{ status: 'finished', plan: { ...plan, affectedTaskCount: 1, issues: [] }, applied: 0, uncertain: 1 },
+		]) {
+			showAutomationResult(result, true, names);
+			assert.equal(notices.length, 1);
+			notices.length = 0;
+		}
+	} finally { Notice.onNotice = null; }
+});
+
 test('a change inside scope runs all targets in one batch, counting shared effects only once', async () => {
 	const f = await fixture(filesFor(3), { policy: 5 });
 	const a = asAuto(f.rule);

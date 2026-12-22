@@ -23810,6 +23810,7 @@ export default class OperonPlugin extends Plugin {
 	private async runAutomation(request: ExplicitAutomationRequest | (() => Promise<AutoRunBatch>), resume?: WaitingMove): Promise<boolean> {
 		let ruleNames = new Map<string, string>();
 		let shown: { plan: AutomationChangePlan; rules: AutomationRule[] };
+		let approvalShown = false;
 		let planInputs: IndexedTask[] | undefined;
 		let releaseAutoPersist: (() => void) | undefined;
 		let permit: TaskWriterExclusiveMutationPermit | undefined;
@@ -23933,13 +23934,14 @@ export default class OperonPlugin extends Plugin {
 						this.automationApproval?.close();
 					};
 					this.automationApproval.open();
+					approvalShown = true;
 					// Drain events that arrived while the initial plan was being prepared.
 					if (batch) this.autoAutomationEvents?.wake();
 				}),
 				deactivate: rules => deactivateAutomationRules(this.storage, rules),
 			};
 			const result = typeof request === 'function' ? await this.automationRunner.runAuto(request, ports) : await this.automationRunner.run(request, ports);
-			showAutomationResult(result, typeof request === 'function', ruleNames);
+			showAutomationResult(result, typeof request === 'function', ruleNames, approvalShown);
 			return result.status === 'deactivated';
 		} catch (error) {
 			console.error('Operon: task automation did not settle', error);
