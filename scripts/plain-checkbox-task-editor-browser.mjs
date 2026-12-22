@@ -36,13 +36,19 @@ window.cleanupOwnedCheckboxes=()=>closeFloatingPanelsForRoot(document.querySelec
 window.unrelatedPanel=()=>createFloatingPanel(document.querySelector('#outside'),'unrelated-panel',()=>{});
 window.closeOwnedCheckboxes=()=>requestFloatingPanelCloseForRoot(document.querySelector('.operon-task-editor-shell'),'escape');
 `;
-const editorFixture=String.raw`import {EditorView} from '@codemirror/view';
+const editorFixture=String.raw`import {Decoration,EditorView} from '@codemirror/view';
 import {EditorState} from '@codemirror/state';
+// Like Obsidian, apply indent guides only to lines starting a viewport block.
+const guide=Decoration.mark({class:'cm-indent'});
+const guides=EditorView.decorations.of(view=>Decoration.set(view.viewportLineBlocks.flatMap(({from})=>{
+ const indent=view.state.doc.lineAt(from).text.match(/^(?:\t| {4})+/)?.[0];
+ return indent?[guide.range(from,from+indent.length)]:[];
+})));
 // The production popover/host lifecycle is real; emulate only Obsidian's private editor factory.
 export class EmbeddedMarkdownSourceEditor {
  constructor(app,host,options){
   if(window.editorMode==='textarea')throw new Error('exercise supported fallback');
-  this.cm=new EditorView({parent:host,state:EditorState.create({doc:options.value,extensions:[...(options.additionalExtensions??[]),EditorView.updateListener.of(update=>{if(update.docChanged)options.onChange();})]})});
+  this.cm=new EditorView({parent:host,state:EditorState.create({doc:options.value,extensions:[guides,...(options.additionalExtensions??[]),EditorView.updateListener.of(update=>{if(update.docChanged)options.onChange();})]})});
  }
  get value(){return this.cm.state.doc.toString();}
  setValue(value){this.cm.dispatch({changes:{from:0,to:this.cm.state.doc.length,insert:value}});}
@@ -91,6 +97,20 @@ try{
    const next=await handle.boundingBox();await page.mouse.move(next.x+next.width/2,next.y+next.height/2);await page.mouse.down();await page.mouse.move(width+1000,1900,{steps:8});await page.mouse.up();
    const edge=await panel.boundingBox();assert.ok(edge.x>=10&&edge.y>=10&&edge.x+edge.width<=width-10&&edge.y+edge.height<=890,'drag clamps to viewport');
    await page.locator('.operon-plain-checkbox-popover-cancel').click();await panel.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>writes),0,'Cancel discards draft with no write');
+   if(mode==='codemirror'&&initial){
+    await page.addStyleTag({content:'.cm-indent{display:inline-block;min-width:2.25em}'});
+    const siblings='    - [ ] First\n    - [x] Second\n    - [ ] Third';
+    await page.evaluate(({representation,siblings})=>openCheckboxes(representation,siblings,false),{representation,siblings});
+    await panel.waitFor({state:'visible'});
+    const positions=await editor.evaluate(el=>Array.from(el.querySelectorAll('.cm-line'),line=>{
+     const text=line.lastChild, start=text.textContent.indexOf('['), range=document.createRange();
+     range.setStart(text,start);range.setEnd(text,start+1);
+     return range.getBoundingClientRect().left;
+    }));
+    assert.equal(positions.length,3,'no extra row above the list');
+    assert.ok(positions[0]>0&&Math.max(...positions)-Math.min(...positions)<0.5,'same-level checkbox markers must align, including the first');
+    await page.locator('.operon-plain-checkbox-popover-cancel').click();await panel.waitFor({state:'detached'});
+   }
    // Reopening creates a fresh editor; ownership also supports the modal's Escape routing.
    await page.evaluate(({representation,initial})=>openCheckboxes(representation,initial,true),{representation,initial});await panel.waitFor({state:'visible'});await page.waitForTimeout(50);
    assert.equal(await page.evaluate(()=>closeOwnedCheckboxes()),true,'parent modal finds its own floating panel');await panel.waitFor({state:'detached'});

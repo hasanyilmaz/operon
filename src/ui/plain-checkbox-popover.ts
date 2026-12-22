@@ -1,7 +1,7 @@
 import { reanchorFloatingPanel } from './field-pickers/common';
 import { App, type Menu, Notice, Platform, setIcon, TFile } from 'obsidian';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
-import { StateField } from '@codemirror/state';
+import { StateField, type Text } from '@codemirror/state';
 import { asyncHandler, runAsyncAction } from '../core/async-action';
 import { asHTMLElement, getActiveDocument, getOwnerWindow } from '../core/dom-compat';
 import { t } from '../core/i18n';
@@ -90,6 +90,10 @@ const PLAIN_CHECKBOX_INDENT_STEP = '\t';
 const PLAIN_CHECKBOX_PHONE_MAX_WIDTH = 700;
 const PLAIN_CHECKBOX_PHONE_INITIAL_TOP_RATIO = 0.10;
 const PLAIN_CHECKBOX_PHONE_VIEWPORT_RATIO = 0.90;
+// Keep the newline as a layout boundary for Obsidian's indent guides, but skip it with the root during navigation.
+const rootBlock = Decoration.replace({ block: true });
+const hiddenRoot = Decoration.set(rootBlock.range(0, PLAIN_CHECKBOX_EDITOR_ROOT_LINE.length));
+const atomicRoot = Decoration.set(rootBlock.range(0, PLAIN_CHECKBOX_EDITOR_ROOT_LINE.length + 1));
 export const plainCheckboxEditorRootField = StateField.define<DecorationSet>({
 	create: state => buildPlainCheckboxEditorRootDecorations(state.doc),
 	update: (decorations, transaction) => transaction.docChanged
@@ -97,7 +101,7 @@ export const plainCheckboxEditorRootField = StateField.define<DecorationSet>({
 		: decorations,
 	provide: field => [
 		EditorView.decorations.from(field),
-		EditorView.atomicRanges.of(view => view.state.field(field)),
+		EditorView.atomicRanges.of(view => view.state.field(field).size ? atomicRoot : Decoration.none),
 	],
 });
 const activePlainCheckboxPopovers = new Map<string, PlainCheckboxPopoverSession>();
@@ -465,14 +469,8 @@ function createEmbeddedPlainCheckboxEditorSurface(
 	};
 }
 
-function buildPlainCheckboxEditorRootDecorations(document: { lines: number; line: (number: number) => { from: number; to: number; text: string } }): DecorationSet {
-	if (document.lines < 2) return Decoration.none;
-	const firstLine = document.line(1);
-	if (firstLine.text !== PLAIN_CHECKBOX_EDITOR_ROOT_LINE) return Decoration.none;
-	return Decoration.set([
-		// The first visible task's line decorations start at the end of the hidden newline.
-		Decoration.replace({ block: true, inclusiveEnd: false }).range(firstLine.from, firstLine.to + 1),
-	]);
+function buildPlainCheckboxEditorRootDecorations(document: Text): DecorationSet {
+	return document.lines > 1 && document.line(1).text === PLAIN_CHECKBOX_EDITOR_ROOT_LINE ? hiddenRoot : Decoration.none;
 }
 
 function createTextareaPlainCheckboxEditorSurface(

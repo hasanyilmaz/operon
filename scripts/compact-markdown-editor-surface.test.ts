@@ -34,9 +34,11 @@ async function run(): Promise<void> {
 	equal(projectPlainCheckboxEditorValue(projectedCheckboxes), projectedCheckboxes);
 	equal(unprojectPlainCheckboxEditorValue(indentedCheckboxes), indentedCheckboxes);
 
-	for (const indent of ['', '\t']) {
-		const doc = projectPlainCheckboxEditorValue(indent + '- [x] First\n- [x] Second');
+	for (const indent of ['', '\t', '    ']) {
+		const doc = projectPlainCheckboxEditorValue(indent + '- [x] First\n' + indent + '- [x] Second');
 		const state = EditorState.create({ doc, extensions: [plainCheckboxEditorRootField] });
+		equal(state.field(plainCheckboxEditorRootField).iter().to, state.doc.line(1).to,
+			'the hidden root must leave the line break before the first checkbox intact');
 		const starts = [state.doc.line(2).from, state.doc.line(3).from];
 		const checked = Decoration.line({ class: 'HyperMD-task-line', attributes: { 'data-task': 'x' } });
 		const visible: number[] = [];
