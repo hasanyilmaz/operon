@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed parent tasks keeping outdated time estimates and date ranges after an agent edited one or more subtasks. Date ranges expand only when automatic expansion is enabled.
 - Fixed task counts showing **Could not calculate** in the automation editor while the task index was recovering, even when up-to-date task data was available.
 - If the index is still updating a note needed for an **Auto** run, Operon waits and rechecks the affected tasks before making any changes.
 - The **Checkboxes** popover hides shared indentation while keeping nested items aligned. Checking or renaming an item preserves the original tabs and spaces in your note. The first item also follows your theme’s strikethrough setting. ([#383](https://github.com/hasanyilmaz/operon/issues/383))
@@ -29,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,360/5,360** local regression tests and **444/444** automation tests.
+- Passed **5,361/5,361** local regression tests, **444/444** automation tests, and **227/227** Runtime mutation tests.
 
 ## [4.11.1] - 2026-12-21
 

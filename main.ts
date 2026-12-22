@@ -1172,6 +1172,31 @@ function runtimeUnavailableError(reason: string) {
 	};
 }
 
+function runtimeAggregateChanges(
+	before: Readonly<Record<string, string>>,
+	after: Readonly<Record<string, string>>,
+	fullSource = false,
+): Record<string, string> | undefined {
+	let patch: Record<string, string> | undefined;
+	for (const key of ['estimate', 'dateStarted', 'dateScheduled', 'dateDue', 'dateCompleted']) {
+		const value = after[key] ?? (fullSource ? '' : undefined);
+		if (value === undefined || value === (before[key] ?? '')) continue;
+		(patch ??= {})[key] = value;
+	}
+	return patch;
+}
+
+function runtimeTaskSourceUpdate(item: RuntimeTaskFieldMutationPreparationV1): GuardedTaskSourceFieldUpdate {
+	const { operonId, locator } = item.task;
+	return {
+		operonId,
+		format: locator.representation === 'inline' ? 'inline' : 'yaml',
+		...(locator.representation === 'inline' ? { lineNumber: locator.lineNumber } : {}),
+		fieldValues: { ...item.fieldValues },
+		inlinePropertyDraft: item.inlinePropertyDraft,
+	};
+}
+
 function orderRuntimeMutationGroupResults(
 	prepared: RuntimePreparedMutationV1,
 	results: RuntimePreparedMutationCommitV1['groupResults'],
@@ -1415,6 +1440,13 @@ interface StatusCyclePerfTrace {
 type AgentRuntimeIndexedTaskSnapshot = NonNullable<
 	ReturnType<OperonIndexer['getTaskSnapshot']>
 >;
+
+interface RuntimeUpdateSources {
+	readonly sources: Map<string, { content: string; updates: GuardedTaskSourceFieldUpdate[] }>;
+	readonly parents: Map<string, Record<string, string>>;
+	readonly changes: Map<string, Record<string, string>>;
+	readonly requestedFields?: ReadonlyMap<string, readonly string[]>;
+}
 
 interface DirectTaskEditContext {
  targetId: string;
@@ -5120,6 +5152,7 @@ export default class OperonPlugin extends Plugin {
 			step: GraphTransactionJournalStepV1,
 			direction: 'forward' | 'reverse',
 			conversionSources?: RuntimeInternalMutationPolicyV1['conversionSources'],
+			reindexImmediately = true,
 		): Promise<boolean> => {
 			const before = direction === 'forward' ? step.before : step.after;
 			const after = direction === 'forward' ? step.after : step.before;
@@ -5178,7 +5211,7 @@ export default class OperonPlugin extends Plugin {
 				if (conversionSources?.didWrite(step.resourceKey, before.content, after.content) === false) {
 					throw new Error('Conversion wrote a source but its open buffer changed.');
 				}
-				await this.reindexAgentRuntimeTaskSourceWrite(write, step.resourceKey);
+				if (reindexImmediately) await this.reindexAgentRuntimeTaskSourceWrite(write, step.resourceKey);
 				return true;
 		};
 		const requireGraphStep = async (
@@ -5212,7 +5245,7 @@ export default class OperonPlugin extends Plugin {
 		const prepareGraphSourceStep = async (
 			filePath: string,
 			affectedResources: readonly { resourceKind: string; resourceKey: string; revision: string }[],
-			updates: readonly GraphSourceUpdate[],
+			updates: readonly GraphSourceUpdate[] | string,
 			label: string,
 		): Promise<
 			| { ok: true; step: GraphTransactionJournalStepV1 }
@@ -5229,9 +5262,12 @@ export default class OperonPlugin extends Plugin {
 			) {
 				return { ok: false, code: 'stale-source', reason: `${label} source changed: ${filePath}.` };
 			}
-			const rendered = updates.length === 0
-				? { ok: true as const, content: source.content }
-				: this.writer.renderGuardedTaskSourceContent(filePath, source.content, updates);
+			// A batch already rendered this exact revision to seal its planned source digest.
+			const rendered = typeof updates === 'string'
+				? { ok: true as const, content: updates }
+				: updates.length === 0
+					? { ok: true as const, content: source.content }
+					: this.writer.renderGuardedTaskSourceContent(filePath, source.content, updates);
 			if (!rendered.ok) {
 				return { ok: false, code: 'stale-source', reason: `Cannot seal ${label} source: ${rendered.reason}` };
 			}
@@ -6214,7 +6250,7 @@ export default class OperonPlugin extends Plugin {
 					}
 					return { ok: true as const, steps };
 				}
-				const taskBatch = prepared.token as RuntimeTaskUpdateBatchPreparationV1;
+				const taskBatch = prepared.token as RuntimeTaskUpdateBatchPreparationV1 & { plannedContent: string };
 				if (
 					taskBatch?.kind === 'task-field-batch'
 					&& request.plan.spec.operation === 'update-batch'
@@ -6233,45 +6269,10 @@ export default class OperonPlugin extends Plugin {
 							reason: 'The sealed batch update resource grouping is inconsistent.',
 						};
 					}
-					const updatesByFile = new Map<string, Map<string, GraphSourceUpdate>>();
-					for (const item of taskBatch.items) {
-						const locator = item.preparation.task.locator;
-						if (locator.representation !== 'inline') {
-							return {
-								ok: false as const,
-								code: 'invalid-request' as const,
-								reason: 'The sealed batch update contains a non-inline target.',
-							};
-						}
-						mergeGraphSourceUpdate(updatesByFile, taskBatch.filePath, {
-							operonId: item.preparation.task.operonId,
-							format: 'inline',
-							lineNumber: locator.lineNumber,
-							fieldValues: { ...item.preparation.fieldValues },
-                            inlinePropertyDraft: item.preparation.inlinePropertyDraft,
-						});
-					}
-					for (const parent of taskBatch.parentTasks) {
-						if (parent.locator.representation !== 'inline') {
-							return {
-								ok: false as const,
-								code: 'invalid-request' as const,
-								reason: 'The sealed batch update contains a non-inline parent effect.',
-							};
-						}
-						mergeGraphSourceUpdate(updatesByFile, taskBatch.filePath, {
-							operonId: parent.operonId,
-							format: 'inline',
-							lineNumber: parent.locator.lineNumber,
-							fieldValues: {
-								datetimeModified: toLocalDatetime(new Date(modifiedAt)),
-							},
-						});
-					}
 					const sourceStep = await prepareGraphSourceStep(
 						taskBatch.filePath,
 						prepared.affectedResources,
-						[...(updatesByFile.get(taskBatch.filePath)?.values() ?? [])],
+						taskBatch.plannedContent,
 						'Batch update',
 					);
 					if (!sourceStep.ok) return sourceStep;
@@ -6283,7 +6284,7 @@ export default class OperonPlugin extends Plugin {
 						}],
 					};
 				}
-				const singleTaskFields = prepared.token as RuntimeTaskFieldMutationPreparationV1;
+				const singleTaskFields = prepared.token as RuntimeTaskFieldMutationPreparationV1 & RuntimeUpdateSources;
 				if (
 					singleTaskFields?.kind === 'task-fields'
 					&& (
@@ -6303,39 +6304,6 @@ export default class OperonPlugin extends Plugin {
 							code: indexed ? 'duplicate-operon-id' as const : 'entity-not-found' as const,
 							reason: 'The exact task-field mutation target is unavailable.',
 						};
-					}
-					const updatesByFile = new Map<string, Map<string, GraphSourceUpdate>>();
-					mergeGraphSourceUpdate(
-						updatesByFile,
-						singleTaskFields.task.locator.filePath,
-						{
-							operonId: singleTaskFields.task.operonId,
-							format: singleTaskFields.task.locator.representation === 'file'
-								? 'yaml'
-								: 'inline',
-							...(singleTaskFields.task.locator.representation === 'inline'
-								? { lineNumber: singleTaskFields.task.locator.lineNumber }
-								: {}),
-							fieldValues: { ...singleTaskFields.fieldValues },
-						},
-					);
-					if (singleTaskFields.parentTask) {
-						mergeGraphSourceUpdate(
-							updatesByFile,
-							singleTaskFields.parentTask.locator.filePath,
-							{
-								operonId: singleTaskFields.parentTask.operonId,
-								format: singleTaskFields.parentTask.locator.representation === 'file'
-									? 'yaml'
-									: 'inline',
-								...(singleTaskFields.parentTask.locator.representation === 'inline'
-									? { lineNumber: singleTaskFields.parentTask.locator.lineNumber }
-									: {}),
-								fieldValues: {
-									datetimeModified: toLocalDatetime(new Date(modifiedAt)),
-								},
-							},
-						);
 					}
 					const orderedResources = request.plan.atomicGroups.flatMap(group => (
 						group.resources.map(resource => ({
@@ -6360,7 +6328,7 @@ export default class OperonPlugin extends Plugin {
 						const sourceStep = await prepareGraphSourceStep(
 							resource.resourceKey,
 							prepared.affectedResources,
-							[...(updatesByFile.get(resource.resourceKey)?.values() ?? [])],
+							singleTaskFields.sources.get(resource.resourceKey)!.updates,
 							singleTaskFields.operation === 'reminder-item'
 								? 'Reminder'
 								: 'Task update',
@@ -6603,7 +6571,12 @@ export default class OperonPlugin extends Plugin {
 					try {
 						execution = await executeRuntimeGraphTransactionCommitV1(
 						journal,
-						async step => await applyGraphStep(step, 'forward', request.plan.spec.operation === 'convert' ? internalPolicy?.conversionSources : undefined),
+						async step => await applyGraphStep(
+							step, 'forward',
+							request.plan.spec.operation === 'convert' ? internalPolicy?.conversionSources : undefined,
+							// A single-source batch has no dependent steps. The gateway reindexes before verification.
+							request.plan.spec.operation !== 'update-batch',
+						),
 						checkpoint,
 						(step, index) => {
 							if (
@@ -6694,7 +6667,8 @@ export default class OperonPlugin extends Plugin {
 						&& step.resourceKind !== 'semantic-transition'
 					));
 					const affectedFilePaths = completedSteps
-						.filter(step => step.resourceKind === 'task-source')
+						.filter(step => step.resourceKind === 'task-source'
+							&& (request.plan.spec.operation !== 'update-batch' || !graphStatesMatch(step.before, step.after)))
 						.map(step => step.resourceKey);
 					const groupResults = [...completedResourceSteps.reduce((groups, step) => {
 						const resourceRevision = {
@@ -7240,13 +7214,16 @@ export default class OperonPlugin extends Plugin {
 							|| step.after.content === null
 							|| effects.some(effect => (
 								effect.locator.filePath !== step.resourceKey
-								|| effect.plannedSourceDigest !== sha256HexV1(step.after.content!)
+								|| effect.plannedSourceDigest !== step.after.digest
 							))
 						) return false;
+						const beforeLines = step.before.content?.split(/\r?\n/u);
+						const touched = new Set<string>();
 						const parsedById = new Map<string, ParsedTask[]>();
 						for (const [lineNumber, line] of step.after.content.split(/\r?\n/u).entries()) {
 							const parsed = this.parseInlineTaskLine(line, lineNumber, step.resourceKey);
 							if (!parsed?.operonId) continue;
+							if (beforeLines?.[lineNumber] !== line) touched.add(parsed.operonId);
 							const entries = parsedById.get(parsed.operonId) ?? [];
 							entries.push(parsed);
 							parsedById.set(parsed.operonId, entries);
@@ -7260,10 +7237,14 @@ export default class OperonPlugin extends Plugin {
 								|| this.indexer.hasDuplicateOperonIdConflict(operonId)
 							) return false;
 							const parsed = parsedEntries[0];
-							return indexed.primary.format === 'inline'
+							const fields = this.buildParsedTaskFieldValues(parsed);
+							return ['estimate', 'totalEstimate', 'dateStarted', 'dateScheduled', 'dateDue', 'datetimeModified']
+								.every(key => (fields[key] ?? '') === (indexed.fieldValues[key] ?? ''))
+								&& indexed.primary.format === 'inline'
 								&& indexed.primary.filePath === parsed.filePath
 								&& indexed.primary.lineNumber === parsed.lineNumber;
 						};
+						const changes = new Map<string, Record<string, string>>();
 						const parentIds = new Set<string>();
 						for (const [index, effect] of effects.entries()) {
 							const item = request.plan.spec.items[index];
@@ -7282,16 +7263,23 @@ export default class OperonPlugin extends Plugin {
 								|| task.primary.lineNumber !== effect.locator.lineNumber
 								|| !indexedMatchesExactSource(effect.operonId)
 							) return false;
+							touched.delete(effect.operonId);
 							const afterParsed = parsedById.get(effect.operonId)?.[0];
 							const afterFields = afterParsed
 								? this.buildParsedTaskFieldValues(afterParsed)
 								: {};
 							if (effect.directChange) {
+								const line = effect.locator.lineNumber;
+								const before = this.parseInlineTaskLine(beforeLines?.[line] ?? '', line, step.resourceKey);
+								if (before?.operonId !== effect.operonId) return false;
+								const patch = runtimeAggregateChanges(this.buildParsedTaskFieldValues(before), afterFields, true);
+								if (patch) changes.set(effect.operonId, patch);
 								const parentId = (afterFields['parentTask'] ?? '').trim();
 								if (parentId) parentIds.add(parentId);
 							}
 						}
 						for (const parentId of parentIds) {
+							touched.delete(parentId);
 							const parsed = parsedById.get(parentId)?.[0];
 							if (
 								!parsed
@@ -7300,7 +7288,15 @@ export default class OperonPlugin extends Plugin {
 									.localeCompare(toLocalDatetime(new Date(request.plan.createdAt))) < 0
 							) return false;
 						}
-						return true;
+						for (const id of touched) if (!indexedMatchesExactSource(id)) return false;
+						try {
+							return !changes.size || this.aggregateCoordinator.projectTaskUpdateFields(
+								changes, new Map(effects.map(effect => [effect.operonId, effect.requestedCanonicalFields])),
+							).size === 0;
+						} catch {
+							// A stale sibling during recovery must leave the existing receipt unresolved.
+							return false;
+						}
 					}
 					if (
 						request.plan.spec.operation === 'update'
@@ -7736,7 +7732,8 @@ export default class OperonPlugin extends Plugin {
 				if (!source) return commit;
 				const observed = await this.readAgentRuntimeMutationSource(source.resourceKey);
 				return refreshRuntimeInlineTaskUpdateSettlementEvidenceV1(
-					preparedMutation,
+					observed.content === commit.primaryTaskSourceCommitEvidence?.content
+						? preparedMutation : this.agentRuntimePostWritePreparation(preparedMutation, commit),
 					commit,
 					observed.content,
 					this.settings.keyMappings,
@@ -9291,6 +9288,108 @@ export default class OperonPlugin extends Plugin {
 		return sha256HexV1(canonicalJsonV1(toJsonValueV1(material)));
 	}
 
+	/** One final state for every edit in the plan, with one guarded write per source. */
+	private async prepareAgentRuntimeUpdateSources(
+		prepared: RuntimeTaskFieldMutationPreparationV1 | RuntimeTaskUpdateBatchPreparationV1,
+		effectiveAt: string,
+		periodic = false,
+	) {
+		const batch = prepared.kind === 'task-field-batch';
+		const items = batch ? prepared.items : [{ preparation: prepared }];
+		const first = items[0].preparation.task;
+		const primary: GuardedTaskSourceFieldUpdate[] = [];
+		const sources = new Map([[first.locator.filePath, { content: first.sourceContent, updates: primary }]]);
+		const direct = new Map<string, GuardedTaskSourceFieldUpdate>();
+		const changes = new Map<string, Record<string, string>>();
+		const parents = new Map<string, Record<string, string>>();
+		const datetimeModified = toLocalDatetime(new Date(effectiveAt));
+		for (const { preparation: item } of items) {
+			if (item.noChange) continue;
+			const { operonId, fieldValues } = item.task;
+			const update = runtimeTaskSourceUpdate(item);
+			primary.push(update);
+			direct.set(operonId, update);
+			if (item.parentOperonId) parents.set(item.parentOperonId, { datetimeModified });
+			if (periodic || item.operation !== 'update') continue;
+			const patch = runtimeAggregateChanges(fieldValues, item.fieldValues);
+			if (patch) changes.set(operonId, patch);
+		}
+
+		// A parent may itself be a batch target, even if its requested bound already matches.
+		const requestedFields = batch && changes.size
+			? new Map(prepared.items.map(item => [item.preparation.task.operonId, item.requestedCanonicalFields]))
+			: undefined;
+		if (changes.size) {
+			try {
+				for (const [id, fields] of this.aggregateCoordinator.projectTaskUpdateFields(changes, requestedFields)) {
+					parents.set(id, { ...fields, datetimeModified });
+				}
+			} catch {
+				const id = !batch && prepared.parentOperonId;
+				const code = id && !this.indexer.getTask(id) ? 'entity-not-found'
+					: id && this.indexer.hasDuplicateOperonIdConflict(id) ? 'duplicate-operon-id' : 'stale-source';
+				return { ok: false, code, reason: 'The exact task hierarchy could not be verified.' } as const;
+			}
+		}
+
+		for (const [operonId, fields] of parents) {
+			const parent = this.indexer.getTask(operonId);
+			if (!parent || this.indexer.hasDuplicateOperonIdConflict(operonId)) {
+				return {
+					ok: false, code: parent ? 'duplicate-operon-id' : 'entity-not-found',
+					reason: 'The exact parent task required for mutation postflight is unavailable.',
+				} as const;
+			}
+			const { filePath, format, lineNumber } = parent.primary;
+			if (batch && (format !== 'inline' || filePath !== first.locator.filePath)) {
+				return { ok: false, code: 'invalid-request', reason: 'Batch parent effects must remain inline in the same source.' } as const;
+			}
+			const existing = direct.get(operonId);
+			if (existing) {
+				Object.assign(existing.fieldValues, fields);
+				continue;
+			}
+			let source = sources.get(filePath);
+			if (!source) {
+				const { content } = await this.readAgentRuntimeMutationSource(filePath);
+				if (content === null) return { ok: false, code: 'stale-source', reason: 'The parent task source is unavailable.' } as const;
+				source = { content, updates: [] };
+				sources.set(filePath, source);
+			}
+			source.updates.push({ operonId, format, lineNumber, fieldValues: fields });
+		}
+		return { ok: true, sources, parents, changes, requestedFields } as const;
+	}
+
+	/** Only a committed YAML edit in this source can shift the expected inline target. */
+	private agentRuntimePostWritePreparation(
+		mutation: RuntimePreparedMutationV1,
+		commit: RuntimePreparedMutationCommitV1,
+	): RuntimePreparedMutationV1 {
+		const prepared = mutation.token as RuntimeTaskFieldMutationPreparationV1 & RuntimeUpdateSources;
+		const content = commit.primaryTaskSourceCommitEvidence?.content;
+		if (prepared?.kind !== 'task-fields' || !content) return mutation;
+		const { locator, sourceContent } = prepared.task;
+		if (locator.representation !== 'inline'
+			|| !prepared.sources.get(locator.filePath)?.updates.some(update => update.format === 'yaml')) return mutation;
+		const shift = this.getFrontmatterLineCount(content) - this.getFrontmatterLineCount(sourceContent);
+		if (!shift) return mutation;
+		const task = { ...prepared.task, locator: { ...locator, lineNumber: locator.lineNumber + shift } };
+		return { ...mutation, token: { ...prepared, task } };
+	}
+
+	private verifyAgentRuntimeUpdateAggregates(plan: RuntimeUpdateSources): boolean {
+		for (const [id, fields] of plan.parents) {
+			const task = this.indexer.getTask(id);
+			if (!task || this.indexer.hasDuplicateOperonIdConflict(id)) return false;
+			for (const [field, expected] of Object.entries(fields)) {
+				const actual = task.fieldValues[field] ?? '';
+				if (field === 'datetimeModified' ? actual < expected : actual !== expected) return false;
+			}
+		}
+		return !plan.changes.size || this.aggregateCoordinator.projectTaskUpdateFields(plan.changes, plan.requestedFields).size === 0;
+	}
+
 	private async prepareAgentRuntimeTaskMutation(
 		request: MutationPreviewRequestV1,
 		effectiveAt: string,
@@ -9934,47 +10033,13 @@ export default class OperonPlugin extends Plugin {
 			});
 			if (!preparation.ok) return preparation;
 			const prepared = preparation.value;
-			const updates = new Map<string, {
-				operonId: string;
-				format: 'inline';
-                inlinePropertyDraft?: readonly InlinePropertyChange[];
-				lineNumber: number;
-				fieldValues: Record<string, string>;
-			}>();
-			for (const item of prepared.items) {
-				const locator = item.preparation.task.locator;
-				if (locator.representation !== 'inline') {
-					return { ok: false, code: 'invalid-request', reason: 'Batch update supports inline tasks only.' };
-				}
-				updates.set(item.preparation.task.operonId, {
-					operonId: item.preparation.task.operonId,
-					format: 'inline',
-					lineNumber: locator.lineNumber,
-					fieldValues: { ...item.preparation.fieldValues },
-                            inlinePropertyDraft: item.preparation.inlinePropertyDraft,
-				});
-			}
-			for (const parent of prepared.parentTasks) {
-				if (parent.locator.representation !== 'inline') {
-					return { ok: false, code: 'invalid-request', reason: 'Batch parent effects must remain inline.' };
-				}
-				const current = updates.get(parent.operonId);
-				updates.set(parent.operonId, {
-					operonId: parent.operonId,
-					format: 'inline',
-                    inlinePropertyDraft: current?.inlinePropertyDraft,
-					lineNumber: parent.locator.lineNumber,
-					fieldValues: {
-						...(current?.fieldValues ?? {}),
-						datetimeModified: toLocalDatetime(new Date(effectiveAt)),
-					},
-				});
-			}
-			const rendered = this.writer.renderGuardedTaskSourceContent(
-				prepared.filePath,
-				prepared.sourceContent,
-				[...updates.values()],
-			);
+			const plan = await this.prepareAgentRuntimeUpdateSources(prepared, effectiveAt);
+			if (!plan.ok) return plan;
+			const rendered = prepared.noChange
+				? { ok: true as const, content: prepared.sourceContent }
+				: this.writer.renderGuardedTaskSourceContent(
+					prepared.filePath, prepared.sourceContent, plan.sources.get(prepared.filePath)!.updates,
+				);
 			if (!rendered.ok) {
 				return {
 					ok: false,
@@ -10009,14 +10074,15 @@ export default class OperonPlugin extends Plugin {
 						action: 'update',
 						summary: prepared.noChange
 							? 'All exact task fields already match the batch request.'
-							: `Update ${prepared.items.length} exact tasks atomically.`,
+							: `Update ${prepared.items.length} exact tasks atomically.${plan.parents.size ? ' Include affected parent fields.' : ''}`,
 					}],
 					warnings: [],
 					updateBatchEffects: buildRuntimeTaskUpdateBatchEffectsV1(
 						prepared,
 						sha256HexV1(rendered.content),
+						new Set(plan.parents.keys()),
 					),
-					token: prepared,
+					token: { ...prepared, ...plan, plannedContent: rendered.content },
 				},
 			};
 		}
@@ -10076,7 +10142,7 @@ export default class OperonPlugin extends Plugin {
 			})),
 		});
 		if (!preparation.ok) return preparation;
-		let prepared = preparation.value;
+		const prepared = preparation.value;
 		if (prepared.operation === 'transition') {
 			const allowUnavailableAncestors = internalPolicy?.allowUnavailableAncestors === true;
 			const snapshots = new Map<string, RuntimeExactTaskMutationSnapshotV1>([
@@ -10339,54 +10405,26 @@ export default class OperonPlugin extends Plugin {
 			action: 'update',
 			summary: prepared.summary,
 		}];
-		if (prepared.parentOperonId) {
-			const parent = this.indexer.getTaskSnapshot(prepared.parentOperonId);
-			if (!parent || this.indexer.hasDuplicateOperonIdConflict(prepared.parentOperonId)) {
-				return {
-					ok: false,
-					code: parent ? 'duplicate-operon-id' : 'entity-not-found',
-					reason: 'The exact parent task required for mutation postflight is unavailable.',
-				};
+		const plan = await this.prepareAgentRuntimeUpdateSources(prepared, effectiveAt, allowPeriodicUpdateSemantics);
+		if (!plan.ok) return plan;
+		for (const [filePath, source] of plan.sources) {
+			const hasAggregates = source.updates.some(update => {
+				const fields = plan.parents.get(update.operonId);
+				return fields && (fields.totalEstimate !== undefined || fields.dateStarted || fields.dateDue);
+			});
+			if (filePath === prepared.task.locator.filePath) {
+				if (hasAggregates) predictedEffects[0].summary += ' Refresh affected hierarchy totals or date bounds.';
+				continue;
 			}
-			const parentSource = await this.readAgentRuntimeMutationSource(parent.primary.filePath);
-			if (parentSource.content === null) {
-				return { ok: false, code: 'stale-source', reason: 'The parent task source is unavailable.' };
-			}
-			prepared = {
-				...prepared,
-				parentTask: {
-					operonId: parent.operonId,
-					locator: parent.primary.format === 'yaml'
-						? {
-							representation: 'file',
-							filePath: parent.primary.filePath,
-						}
-						: {
-							representation: 'inline',
-							filePath: parent.primary.filePath,
-							lineNumber: parent.primary.lineNumber,
-						},
-					description: parent.description,
-					checkbox: parent.checkbox,
-					fieldValues: { ...parent.fieldValues },
-					tags: [...parent.tags],
-					sourceContent: parentSource.content,
-					duplicate: false,
-				},
-			};
-			if (parent.primary.filePath !== prepared.task.locator.filePath) {
-				affectedResources.push({
-					resourceKind: 'task-source',
-					resourceKey: parent.primary.filePath,
-					revision: sourceRevisionForTaskCreationV1(parent.primary.filePath, parentSource.content),
-				});
-				predictedEffects.push({
-					resourceKind: 'task-source',
-					resourceKey: parent.primary.filePath,
-					action: 'update',
-					summary: `Refresh parent task metadata for ${prepared.parentOperonId}.`,
-				});
-			}
+			affectedResources.push({
+				resourceKind: 'task-source', resourceKey: filePath,
+				revision: sourceRevisionForTaskCreationV1(filePath, source.content),
+			});
+			predictedEffects.push({
+				resourceKind: 'task-source', resourceKey: filePath, action: 'update',
+				summary: hasAggregates ? 'Refresh affected ancestor totals or date bounds and modification times.'
+					: `Refresh parent task metadata for ${prepared.parentOperonId}.`,
+			});
 		}
 		if (prepared.transition?.finalizeActiveTimer) {
 			affectedResources.push({
@@ -10435,17 +10473,12 @@ export default class OperonPlugin extends Plugin {
 			order: 0,
 			resources: primaryGroupResources,
 		}];
-		if (
-			prepared.parentTask
-			&& prepared.parentTask.locator.filePath !== prepared.task.locator.filePath
-		) {
+		for (const filePath of plan.sources.keys()) {
+			if (filePath === prepared.task.locator.filePath) continue;
 			atomicGroups.push({
-				groupId: boundRuntimeTransactionIdV1(`task-source:${prepared.parentTask.locator.filePath}`),
+				groupId: boundRuntimeTransactionIdV1(`task-source:${filePath}`),
 				order: atomicGroups.length,
-				resources: [{
-					resourceKind: 'task-source',
-					resourceKey: prepared.parentTask.locator.filePath,
-				}],
+				resources: [{ resourceKind: 'task-source', resourceKey: filePath }],
 			});
 		}
 		if (
@@ -10476,7 +10509,7 @@ export default class OperonPlugin extends Plugin {
 				atomicGroups,
 				predictedEffects,
 				warnings: [],
-				token: prepared,
+				token: { ...prepared, ...plan },
 			},
 		};
 	}
@@ -10636,7 +10669,11 @@ export default class OperonPlugin extends Plugin {
 					const primaryPrepared = {
 						...currentPlan.prepared,
 						noChange: false,
-						parentTask: undefined,
+						// Transition ancestors belong to their own sealed steps.
+						sources: new Map([[currentPlan.prepared.task.locator.filePath, {
+							content: currentPlan.prepared.task.sourceContent,
+							updates: [runtimeTaskSourceUpdate(currentPlan.prepared)],
+						}]]),
 						transition: currentPlan.prepared.transition
 							? {
 								...currentPlan.prepared.transition,
@@ -11161,7 +11198,7 @@ export default class OperonPlugin extends Plugin {
 					: { reason: 'Timer control did not reach a verified terminal state.' }),
 			};
 		}
-		const prepared = preparedMutation.token as RuntimeTaskFieldMutationPreparationV1;
+		const prepared = preparedMutation.token as RuntimeTaskFieldMutationPreparationV1 & RuntimeUpdateSources;
 		if (!prepared || prepared.kind !== 'task-fields') {
 			return {
 				status: 'failed',
@@ -11194,40 +11231,16 @@ export default class OperonPlugin extends Plugin {
 				affectedFilePaths: [],
 			};
 		}
-		const commitFields = async (
-			extraFields: Record<string, string> = {},
-		): Promise<import('./src/core/task-writer').TaskSourceMutationResult> => (
-			await this.writer.applyGuardedTaskSourceMutation({
+		const [primary, ...sameFileParents] = prepared.sources.get(filePath)!.updates;
+		const commitFields = (extraFields: Record<string, string> = {}) => (
+			this.writer.applyGuardedTaskSourceMutation({
 				filePath,
 				expectedContent: prepared.task.sourceContent,
 				nextContent: prepared.task.sourceContent,
-				taskUpdates: [{
-					operonId: prepared.task.operonId,
-                    inlinePropertyDraft: prepared.inlinePropertyDraft,
-					format: prepared.task.locator.representation === 'file' ? 'yaml' : 'inline',
-					...(prepared.task.locator.representation === 'inline'
-						? { lineNumber: prepared.task.locator.lineNumber }
-						: {}),
-					fieldValues: {
-						...extraFields,
-						...prepared.fieldValues,
-					},
-				}, ...(
-					prepared.parentTask?.locator.filePath === filePath
-						? [{
-							operonId: prepared.parentTask.operonId,
-							format: prepared.parentTask.locator.representation === 'file'
-								? 'yaml' as const
-								: 'inline' as const,
-							...(prepared.parentTask.locator.representation === 'inline'
-								? { lineNumber: prepared.parentTask.locator.lineNumber }
-								: {}),
-							fieldValues: {
-								datetimeModified: toLocalDatetime(new Date(effectiveAt)),
-							},
-						}]
-						: []
-				)],
+				taskUpdates: [
+					{ ...primary, fieldValues: { ...extraFields, ...primary.fieldValues } },
+					...sameFileParents,
+				],
 			})
 		);
 		const writeState: {
@@ -11302,29 +11315,20 @@ export default class OperonPlugin extends Plugin {
 			],
 		}];
 		const affectedFilePaths = [filePath];
-		if (prepared.parentTask && prepared.parentTask.locator.filePath !== filePath) {
-			const parent = prepared.parentTask;
+		for (const [parentPath, source] of prepared.sources) {
+			if (parentPath === filePath) continue;
 			const parentWrite = await this.writer.applyGuardedTaskSourceMutation({
-				filePath: parent.locator.filePath,
-				expectedContent: parent.sourceContent,
-				nextContent: parent.sourceContent,
-				taskUpdates: [{
-					operonId: parent.operonId,
-					format: parent.locator.representation === 'file' ? 'yaml' : 'inline',
-					...(parent.locator.representation === 'inline'
-						? { lineNumber: parent.locator.lineNumber }
-						: {}),
-					fieldValues: {
-						datetimeModified: toLocalDatetime(new Date(effectiveAt)),
-					},
-				}],
+				filePath: parentPath,
+				expectedContent: source.content,
+				nextContent: source.content,
+				taskUpdates: source.updates,
 			});
 			if (parentWrite.outcome !== 'committed') {
 				groupResults.push({
-					groupId: boundRuntimeTransactionIdV1(`task-source:${parent.locator.filePath}`),
+					groupId: boundRuntimeTransactionIdV1(`task-source:${parentPath}`),
 					status: 'outcome-unknown',
 					error: runtimeUnavailableError(
-						'The child task committed, but the parent modified timestamp was not verified.',
+						'The child task committed, but the parent update was not verified.',
 					),
 				});
 				return {
@@ -11334,15 +11338,15 @@ export default class OperonPlugin extends Plugin {
 					reason: 'The task source changed, but parent metadata reconciliation was not verified.',
 				};
 			}
-			const parentContent = parentWrite.committedContent ?? parent.sourceContent;
-			affectedFilePaths.push(parent.locator.filePath);
+			const parentContent = parentWrite.committedContent ?? source.content;
+			affectedFilePaths.push(parentPath);
 			groupResults.push({
-				groupId: boundRuntimeTransactionIdV1(`task-source:${parent.locator.filePath}`),
+				groupId: boundRuntimeTransactionIdV1(`task-source:${parentPath}`),
 				status: 'committed',
 				resourceRevisions: [{
 					resourceKind: 'task-source',
-					resourceKey: parent.locator.filePath,
-					revision: sourceRevisionForTaskCreationV1(parent.locator.filePath, parentContent),
+					resourceKey: parentPath,
+					revision: sourceRevisionForTaskCreationV1(parentPath, parentContent),
 				}],
 			});
 		}
@@ -12066,7 +12070,7 @@ export default class OperonPlugin extends Plugin {
 			&& typeof preparedMutation.token === 'object'
 			&& (preparedMutation.token as { kind?: unknown }).kind === 'task-field-batch'
 		) {
-			const prepared = preparedMutation.token as RuntimeTaskUpdateBatchPreparationV1;
+			const prepared = preparedMutation.token as RuntimeTaskUpdateBatchPreparationV1 & RuntimeUpdateSources;
 			if (commit.status !== 'committed') return false;
 			const observedSource = await this.readAgentRuntimeMutationSource(prepared.filePath);
 			const evidence = resolveRuntimeTaskFieldMutationPostflightEvidenceV1(
@@ -12104,17 +12108,10 @@ export default class OperonPlugin extends Plugin {
 				exactSnapshot,
 				evidence,
 			)) return false;
-			const expectedModified = toLocalDatetime(new Date(createdAt));
-			for (const parentTask of prepared.parentTasks) {
-				const parent = exactSnapshot(parentTask.operonId);
-				if (
-					!parent
-					|| (parent.fieldValues['datetimeModified'] ?? '').localeCompare(expectedModified) < 0
-				) return false;
-			}
-			return true;
+			return this.verifyAgentRuntimeUpdateAggregates(prepared);
 		}
-		const prepared = preparedMutation.token as RuntimeTaskFieldMutationPreparationV1;
+		const prepared = this.agentRuntimePostWritePreparation(preparedMutation, commit).token as
+			RuntimeTaskFieldMutationPreparationV1 & RuntimeUpdateSources;
 		if (!prepared || prepared.kind !== 'task-fields' || commit.status !== 'committed') return false;
 		await this.timeTracker.flushPendingTransitions();
 		const indexed = this.indexer.getTaskSnapshot(prepared.task.operonId);
@@ -12192,16 +12189,14 @@ export default class OperonPlugin extends Plugin {
 			requirements.finishedTaskUnpinned
 			&& this.pinnedCache?.isPinned(prepared.task.operonId) === true
 		) return false;
-		if (requirements.parentModified && prepared.parentTask) {
-			const parent = this.indexer.getTaskSnapshot(prepared.parentTask.operonId);
-			const expectedModified = prepared.fieldValues['datetimeModified'] ?? '';
-			if (
-				!parent
-				|| this.indexer.hasDuplicateOperonIdConflict(prepared.parentTask.operonId)
-				|| (parent.fieldValues['datetimeModified'] ?? '').localeCompare(expectedModified) < 0
-			) return false;
+		for (const path of prepared.sources.keys()) {
+			if (path === prepared.task.locator.filePath) continue;
+			const observed = await this.readAgentRuntimeMutationSource(path);
+			if (!resolveRuntimeTaskFieldMutationPostflightEvidenceV1(
+				path, commit.groupResults.flatMap(group => group.resourceRevisions ?? []), observed.content,
+			)) return false;
 		}
-		return true;
+		return this.verifyAgentRuntimeUpdateAggregates(prepared);
 	}
 
 	private async readAgentRuntimeMutationSource(filePath: string, origin: 'runtime' | 'plugin' = 'runtime'): Promise<{
