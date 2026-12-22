@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { EditorState, EditorSelection, type TransactionSpec } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorState, EditorSelection, RangeSet, type TransactionSpec } from '@codemirror/state';
+import { Decoration, type EditorView } from '@codemirror/view';
+import { plainCheckboxEditorRootField } from '../src/ui/plain-checkbox-popover';
 import type { App } from 'obsidian';
 import {
 	continueNoteBullet,
@@ -32,6 +33,19 @@ async function run(): Promise<void> {
 	equal(unprojectPlainCheckboxEditorValue(projectedCheckboxes), indentedCheckboxes);
 	equal(projectPlainCheckboxEditorValue(projectedCheckboxes), projectedCheckboxes);
 	equal(unprojectPlainCheckboxEditorValue(indentedCheckboxes), indentedCheckboxes);
+
+	for (const indent of ['', '\t']) {
+		const doc = projectPlainCheckboxEditorValue(indent + '- [x] First\n- [x] Second');
+		const state = EditorState.create({ doc, extensions: [plainCheckboxEditorRootField] });
+		const starts = [state.doc.line(2).from, state.doc.line(3).from];
+		const checked = Decoration.line({ class: 'HyperMD-task-line', attributes: { 'data-task': 'x' } });
+		const visible: number[] = [];
+		RangeSet.spans([state.field(plainCheckboxEditorRootField), Decoration.set(starts.map(pos => checked.range(pos)))], 0, doc.length, {
+			span() {},
+			point(from, _to, value) { if (value === checked) visible.push(from); },
+		});
+		deepEqual(visible, starts, 'the hidden root must preserve both checked line decorations');
+	}
 
 	let embeddedCalls = 0;
 	let textareaCalls = 0;

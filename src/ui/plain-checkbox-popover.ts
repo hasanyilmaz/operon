@@ -90,7 +90,7 @@ const PLAIN_CHECKBOX_INDENT_STEP = '\t';
 const PLAIN_CHECKBOX_PHONE_MAX_WIDTH = 700;
 const PLAIN_CHECKBOX_PHONE_INITIAL_TOP_RATIO = 0.10;
 const PLAIN_CHECKBOX_PHONE_VIEWPORT_RATIO = 0.90;
-const plainCheckboxEditorRootField = StateField.define<DecorationSet>({
+export const plainCheckboxEditorRootField = StateField.define<DecorationSet>({
 	create: state => buildPlainCheckboxEditorRootDecorations(state.doc),
 	update: (decorations, transaction) => transaction.docChanged
 		? buildPlainCheckboxEditorRootDecorations(transaction.newDoc)
@@ -470,7 +470,8 @@ function buildPlainCheckboxEditorRootDecorations(document: { lines: number; line
 	const firstLine = document.line(1);
 	if (firstLine.text !== PLAIN_CHECKBOX_EDITOR_ROOT_LINE) return Decoration.none;
 	return Decoration.set([
-		Decoration.replace({ block: true }).range(firstLine.from, firstLine.to + 1),
+		// The first visible task's line decorations start at the end of the hidden newline.
+		Decoration.replace({ block: true, inclusiveEnd: false }).range(firstLine.from, firstLine.to + 1),
 	]);
 }
 
