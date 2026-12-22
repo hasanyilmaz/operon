@@ -7520,8 +7520,18 @@ export default class OperonPlugin extends Plugin {
 						=== aggregateAncestorIds.size;
 			},
 			reindexAffectedSources: async (filePaths, requireAllSources) => {
-				await this.indexer.reindexCommittedMutationSources(filePaths, { notify: false, requireAllSources });
-				await this.taskSourceModifyReconciler?.awaitReconciliations(filePaths);
+				const watcher = this.taskSourceModifyReconciler;
+				const pending = watcher?.capturePending(filePaths);
+				await this.indexer.reindexCommittedMutationSources(filePaths, {
+					notify: false, requireAllSources,
+					deferPersistWhile: () => this.agentRuntimeMutationGateway?.isWritingVault(this.agentRuntimeVaultIdentityHash) ?? false,
+					onCommittedScan: pending && ((file, scan) => {
+						if (!pending(scan.filePath)) return false;
+						this.rememberIndexedSourceScan(file, scan);
+						return true;
+					}),
+				});
+				await watcher?.awaitReconciliations(filePaths);
 			},
 			settleAfterMutation: async requestId => {
 				await this.awaitAgentRuntimeSettlement({
@@ -23882,7 +23892,7 @@ export default class OperonPlugin extends Plugin {
 						refresh: async (paths, renamedFrom, committed) => {
 							const onCommittedScan = typeof request === 'function' && committed.size
 								? (file: TFile, scan: FileScanResult) => {
-									if (committed.get(file) === scan.content) this.rememberAutoSourceScan(file, scan);
+									if (committed.get(file) === scan.content) this.rememberIndexedSourceScan(file, scan);
 								} : undefined;
 							await this.indexer.reindexCommittedMutationSources([...paths], { notify: false, requireAllSources: true, renamedFrom, onCommittedScan });
 							this.refreshViews();
@@ -29357,7 +29367,7 @@ export default class OperonPlugin extends Plugin {
 		this.taskSourceModifyReconciler?.markInternalWrite(filePath);
 	}
 
-	private rememberAutoSourceScan(file: TFile, scan: FileScanResult): void {
+	private rememberIndexedSourceScan(file: TFile, scan: FileScanResult): void {
 		const generation = this.indexer.getGeneration();
 		const mappings = JSON.stringify(scan.keyMappings);
 		this.taskSourceModifyReconciler?.rememberIndexedSource(scan.filePath, (current, content) =>
@@ -29381,8 +29391,14 @@ export default class OperonPlugin extends Plugin {
 		}
 		const protectedSource = this.tasksConversionSettledSources.get(filePath);
 		const owned = this.tasksConversionOwnedSources.get(filePath);
-		const source = await this.app.vault.read(file);
-  if (canContinue && !canContinue()) return;
+		let source: string;
+		try {
+			source = await this.app.vault.read(file);
+		} catch (error) {
+			if (!matchIndexedSource) throw error;
+			return this.indexer.forceReindexFilePathAfterMutation(filePath);
+		}
+		if (canContinue && !canContinue()) return;
 		if ((owned?.written && (source === owned.before || source === owned.after)) || (protectedSource !== undefined && source === protectedSource)) {
 			await this.indexer.forceReindexFilePathAfterMutation(filePath, { notify: false });
 			return;
@@ -29550,11 +29566,9 @@ export default class OperonPlugin extends Plugin {
 
 		if (canContinue && !canContinue()) return;
 		const indexedTasks = (canContinue && this.startupPreviousTasks.get(filePath))
-   || this.indexer.getAllTasks().filter(task => task.primary.filePath === filePath);
-		if (indexedTasks.length === 0) {
-			this.indexer.scheduleReindex(filePath);
-			return;
-		}
+			|| Array.from(this.indexer.secondary.getTasksInFile(filePath), id => this.indexer.getTask(id))
+				.filter((task): task is IndexedTask => task?.primary.filePath === filePath);
+		if (indexedTasks.length === 0) return;
 
 		const scan = covered?.(file, resolvedContent) ?? await scanFileWithMappings(this.app, file, this.settings.keyMappings, canContinue ? resolvedContent : undefined);
   if (canContinue && !canContinue()) return;

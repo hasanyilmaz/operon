@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
+- **Agent task edits** finish faster. Operon reuses the latest scan of each updated note and checks again if its contents change during the save.
 - **Auto** rules skip unrelated edits. For example, changing **Scheduled** no longer makes a rule that watches **Type** scan your tasks.
 
 ### Changed

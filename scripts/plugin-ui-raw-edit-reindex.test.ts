@@ -174,27 +174,39 @@ function createIndexerHarness(initialContent: string) {
 	};
 }
 
-test('Runtime reindex waits for the delayed modify of the committed source before returning', async () => {
+test('Runtime reconciles committed edits before returning without waiting for the modify timer', async () => {
 	const source = (type: string) => `---\noperonId: yaml001\nstatus: Project.Inbox\ntaskType: ${type}\n---\nTask body`;
 	const harness = createIndexerHarness(source('Before'));
 	const clock = new FakeClock();
 	const reconciled: string[] = [];
+	const reconcile = runtimeMainMethod('reconcileTaskSourceModify', { TFile });
+	let release: () => void;
+	let normalized = 0;
 	const reconciler = new TaskSourceModifyReconciler({
 		suppressionMs: 750,
 		settleDelayMs: 25,
 		now: () => clock.now,
 		setTimer: clock.setTimer,
 		clearTimer: clock.clearTimer,
-		reconcile: async filePath => {
-			reconciled.push(filePath);
-			if (filePath === harness.filePath) await harness.indexer.forceReindexFilePathAfterMutation(filePath);
+		reconcile: async (path, mode, match) => {
+			reconciled.push(path);
+			if (mode === 'immediate') return harness.indexer.forceReindexFilePathAfterMutation(path);
+			await reconcile.call(host, path, mode, undefined, match);
 		},
 	});
+	const host = {
+		indexer: harness.indexer, settings: DEFAULT_SETTINGS, taskSourceModifyReconciler: reconciler,
+		app: { vault: { getAbstractFileByPath: () => harness.file, read: async () => harness.content.value } },
+		tasksConversionSettledSources: new Map(), tasksConversionOwnedSources: new Map(),
+		rememberIndexedSourceScan: runtimeMainMethod('rememberIndexedSourceScan', {}),
+		normalizeWorkflowStateAfterRawEdit: () => new Promise<void>(resolve => { normalized++; release = resolve; }),
+	};
 	await harness.indexer.fullReindex();
-	const reindexCommitted = runtimeTransactionPort('reindexAffectedSources', {}, {
-		indexer: harness.indexer,
-		taskSourceModifyReconciler: reconciler,
-	});
+	let updates = 0;
+	harness.indexer.onIndexUpdated = () => { updates++; };
+	const reindexCommitted = runtimeTransactionPort('reindexAffectedSources', {}, host);
+	await reindexCommitted([harness.filePath]);
+	assert.equal(updates, 0, 'a silent refresh without a queued modify stays silent');
 	const changeSource = (type: string) => {
 		harness.content.value = source(type);
 		harness.file.stat.mtime += 1;
@@ -207,13 +219,16 @@ test('Runtime reindex waits for the delayed modify of the committed source befor
 		changeSource(type);
 		assert.equal(reconciler.handleModify(harness.filePath), 'deferred');
 		let published = false;
-		const postflight = reindexCommitted([harness.filePath]).then(() => { published = true; });
-		await harness.indexer.awaitRamSettlement();
-		await clock.advanceTo(start + 774);
+		const generation = harness.indexer.getGeneration();
+		const postflight = reindexCommitted([harness.filePath, harness.filePath], true).then(() => { published = true; });
 		await new Promise<void>(resolve => setImmediate(resolve));
-		assert.equal(published, false, 'Runtime must not acknowledge a write with its modify still pending');
-		await clock.advanceTo(start + 775);
+		assert.equal(normalized, index + 1, 'reconcile immediately after the committed scan');
+		assert.equal(published, false, 'Runtime must not acknowledge unfinished reconciliation');
+		release!();
 		await postflight;
+		assert.equal(clock.pendingCount(), 0);
+		assert.equal(harness.indexer.getGeneration(), generation + 1, 'one RAM refresh per write');
+		assert.equal(updates, index + 1, 'one index notification per write');
 		assert.equal(reconciled.length, index + 1);
 		assert.equal(harness.indexer.getTask('yaml001')?.fieldValues.taskType, type);
 		const revisionAfterApply = harness.indexer.getGeneration();
@@ -227,6 +242,40 @@ test('Runtime reindex waits for the delayed modify of the committed source befor
 	await harness.indexer.awaitRamSettlement();
 	assert.ok(harness.indexer.getGeneration() > sealedGeneration, 'An external edit still invalidates the earlier RAM revision');
 	assert.equal(harness.indexer.getTask('yaml001')?.fieldValues.taskType, 'External edit');
+	reconciler.destroy();
+	harness.indexer.destroy();
+});
+
+test('a later write in the same tick keeps its own modify window and notification', async () => {
+	const { indexer, filePath, content } = createIndexerHarness('- [ ] First {{operonId:: task001}}');
+	const clock = new FakeClock();
+	const scheduler = new TaskSourceModifyReconciler<FakeTimer>({
+		suppressionMs: 750, settleDelayMs: 25, now: () => clock.now,
+		setTimer: clock.setTimer, clearTimer: clock.clearTimer,
+		reconcile: path => indexer.forceReindexFilePathAfterMutation(path),
+	});
+	const reindex = runtimeTransactionPort('reindexAffectedSources', {}, {
+		indexer, settings: DEFAULT_SETTINGS, taskSourceModifyReconciler: scheduler,
+		rememberIndexedSourceScan: runtimeMainMethod('rememberIndexedSourceScan', {}),
+	});
+	try {
+		await indexer.fullReindex();
+		let updates = 0;
+		indexer.onIndexUpdated = () => { updates++; };
+		scheduler.markInternalWrite(filePath);
+		scheduler.handleModify(filePath);
+		const committed = reindex([filePath]);
+		scheduler.markInternalWrite(filePath);
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(clock.pendingCount(), 1);
+		assert.equal(updates, 0);
+		content.value = content.value.replace('First', 'Later');
+		scheduler.handleModify(filePath);
+		await clock.advanceTo(775);
+		await committed;
+		assert.equal(updates, 1);
+		assert.equal(indexer.getTask('task001')?.description, 'Later');
+	} finally { scheduler.destroy(); indexer.destroy(); }
 });
 
 async function verifyDeferredSourceChange(input: {
@@ -336,15 +385,17 @@ test('a source removed before deferred reconciliation uses the file-delete path'
 	assert.equal(removedCount, 1);
 });
 
-test('deferred Auto notifications reuse only the exact committed file and preserve intervening edits', async () => {
+for (const channel of ['Auto', 'Runtime']) test(`${channel} reuses only the exact committed file and preserves intervening edits`, async () => {
 	const before = '---\noperonId: yaml001\ntaskType: Before\n---\n';
 	const harness = createIndexerHarness(before);
 	const { file, filePath, indexer, content } = harness;
 	const clock = new FakeClock();
 	const reconcile = runtimeMainMethod('reconcileTaskSourceModify', { TFile });
-	const remember = runtimeMainMethod('rememberAutoSourceScan', {});
+	const remember = runtimeMainMethod('rememberIndexedSourceScan', {});
+	const externalEdit = () => { content.value = before.replace('Before', 'Edited'); };
 	let changeDuringNormalization: (() => void) | undefined;
-	let readCount = 0, failFinalRead = false, forcedScans = 0;
+	let changeBeforeRead = false;
+	let readCount = 0, failRead = 0, forcedScans = 0;
 	const capture = indexer.forceReindexFilePathAfterMutation.bind(indexer);
 	indexer.forceReindexFilePathAfterMutation = async (...args) => { forcedScans++; await capture(...args); };
 	const scheduler = new TaskSourceModifyReconciler<FakeTimer>({
@@ -355,34 +406,39 @@ test('deferred Auto notifications reuse only the exact committed file and preser
 		app: { vault: {
 			getAbstractFileByPath: () => file,
 			read: () => {
-				if (++readCount === 2 && failFinalRead) throw Error('transient verification read');
+				if (readCount === 0 && changeBeforeRead) externalEdit(); // Identical size and mtime.
+				if (++readCount === failRead) throw Error('transient verification read');
 				return Promise.resolve(content.value);
 			},
 		} },
 		settings: DEFAULT_SETTINGS, indexer, taskSourceModifyReconciler: scheduler,
+		rememberIndexedSourceScan: remember,
 		tasksConversionSettledSources: new Map(), tasksConversionOwnedSources: new Map(),
 		normalizeWorkflowStateAfterRawEdit: async () => { changeDuringNormalization?.(); },
 	};
 	try {
 		await indexer.fullReindex();
-		// The lightweight harness has no durable coordinator, so isolate verified RAM authority.
-		indexer.getLiveReadAuthoritySnapshot = () => ({ state: 'verified' } as ReturnType<typeof indexer.getLiveReadAuthoritySnapshot>);
-		for (const variant of ['same', 'external', 'during', 'read-error']) {
+		const reindex = runtimeTransactionPort('reindexAffectedSources', {}, host);
+		for (const variant of ['same', 'external', 'during', 'first-read-error', 'read-error']) {
 			content.value = before;
 			file.stat.size = before.length;
 			scheduler.markInternalWrite(filePath);
 			scheduler.handleModify(filePath);
-			await indexer.reindexCommittedMutationSources([filePath], {
-				onCommittedScan: (f, scan) => { remember.call(host, f, scan); },
-			});
-			const externalEdit = () => { content.value = before.replace('Before', 'Edited'); };
-			if (variant === 'external') externalEdit(); // Identical size and mtime.
+			changeBeforeRead = variant === 'external' || variant === 'first-read-error';
 			changeDuringNormalization = variant === 'during' ? externalEdit : undefined;
 			readCount = 0;
-			failFinalRead = variant === 'read-error';
+			failRead = variant === 'first-read-error' ? 1 : variant === 'read-error' ? 2 : 0;
 			const previousScans = forcedScans;
-			await clock.advanceTo(clock.now + 750);
-			await scheduler.awaitReconciliations([filePath]);
+			if (channel === 'Runtime') {
+				await reindex([filePath]);
+				assert.equal(clock.pendingCount(), 0);
+			} else {
+				await indexer.reindexCommittedMutationSources([filePath], {
+					onCommittedScan: (f, scan) => { remember.call(host, f, scan); },
+				});
+				await clock.advanceTo(clock.now + 750);
+				await scheduler.awaitReconciliations([filePath]);
+			}
 			assert.equal(forcedScans - previousScans, variant === 'same' ? 0 : 1, variant);
 			assert.equal(indexer.getTask('yaml001')?.fieldValues.taskType, content.value.includes('Edited') ? 'Edited' : 'Before');
 		}

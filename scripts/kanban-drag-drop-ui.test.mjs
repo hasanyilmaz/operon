@@ -101,10 +101,9 @@ test('Kanban UI writes full status and swimlane payloads without Runtime admissi
 });
 
 test('Runtime mutation settlement forces fresh committed-source visibility', () => {
-	assert.match(
-		mainSource,
-		/reindexAffectedSources: async \(filePaths, requireAllSources\) => \{\s*await this\.indexer\.reindexCommittedMutationSources\(filePaths, \{ notify: false, requireAllSources \}\);\s*await this\.taskSourceModifyReconciler\?\.awaitReconciliations\(filePaths\);\s*\}/u,
-	);
+	const port = mainSource.slice(mainSource.indexOf('reindexAffectedSources: async'), mainSource.indexOf('settleAfterMutation: async'));
+	assert.match(port, /await this\.indexer\.reindexCommittedMutationSources\(filePaths, \{\s*notify: false, requireAllSources,/u);
+	assert.match(port, /onCommittedScan:[\s\S]*?\}\);\s*await watcher\?\.awaitReconciliations\(filePaths\);/u);
 });
 
 test('forward manual-order write uses the same expected-state CAS fence', () => {

@@ -318,6 +318,10 @@ export class RuntimeMutationGatewayV1 {
 	private journalLeaseOwner: string | null = null;
 	constructor(private readonly ports: RuntimeMutationGatewayPortsV1) {}
 
+	isWritingVault(vaultIdentityHash: string | null): boolean {
+		return vaultIdentityHash !== null && VAULT_MUTATION_TAILS_V1.has(vaultIdentityHash);
+	}
+
 	async preview(
 		value: unknown,
 		context?: RuntimeInvocationContextV1,

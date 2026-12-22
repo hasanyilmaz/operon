@@ -282,9 +282,9 @@ async function testParityAndPrivacy(): Promise<void> {
 	}
 }
 
-async function testAutoPersistWindow(
+async function testWritePersistWindow(
 	indexer: OperonIndexer,
-	queue: (path: string) => Promise<void>,
+	queue: (path: string, deferPersistWhile?: () => boolean) => Promise<void>,
 	batches: ReadonlyArray<{ dirtySourcePaths: ReadonlySet<string> }>,
 ): Promise<void> {
 	const scheduler = new ManualPersistenceScheduler();
@@ -338,6 +338,27 @@ async function testAutoPersistWindow(
 		explicit();
 		await scheduler.advanceBy(1_350);
 		equal(batches.length, initial + 5);
+
+		let writing = true;
+		await queue('Runtime.md', () => writing);
+		writing = false;
+		await scheduler.advanceBy(350);
+		equal(batches.length, initial + 6, 'a completed write keeps the original debounce');
+
+		writing = true;
+		await queue('Sibling.md');
+		await queue('Runtime.md', () => writing);
+		await scheduler.advanceBy(350);
+		equal(batches.length, initial + 6, 'a pending receipt gets one bounded turn before disk preparation');
+		await queue('Runtime.md');
+		await scheduler.advanceBy(1_000);
+		equal(batches.length, initial + 7, 'a slow receipt cannot postpone persistence again');
+		deepEqual([...batches.at(-1)!.dirtySourcePaths], ['Sibling.md', 'Runtime.md']);
+
+		await queue('Runtime.md', () => writing);
+		await scheduler.advanceBy(350);
+		await indexer.flushPendingPersist();
+		equal(batches.length, initial + 8, 'an explicit flush bypasses the Runtime grace period');
 		equal(scheduler.pendingTimerCount, 0);
 	} finally {
 		Object.assign(activeWindow, original);
@@ -409,6 +430,7 @@ async function testIndexerV8PrimaryOrderingAndSealedSnapshot(): Promise<void> {
 		coherenceBasis: 'verified-full-scan';
 		lastFullScanAt: string;
 		persistIndex(options: {
+			deferPersistWhile?: () => boolean;
 			immediate?: boolean;
 			dirtySourcePaths?: Iterable<string>;
 			affectedOperonIds?: Iterable<string>;
@@ -514,7 +536,8 @@ async function testIndexerV8PrimaryOrderingAndSealedSnapshot(): Promise<void> {
 	deepEqual([...dirtyBatches.at(-1)!.dirtySourcePaths].sort(), ['Fresh.md', 'Retry.md']);
 	deepEqual([...dirtyBatches.at(-1)!.affectedOperonIds].sort(), ['new', 'old']);
 
-	await testAutoPersistWindow(indexer, path => mutable.persistIndex({ dirtySourcePaths: [path] }), dirtyBatches);
+	await testWritePersistWindow(indexer, (path, deferPersistWhile) =>
+		mutable.persistIndex({ dirtySourcePaths: [path], deferPersistWhile }), dirtyBatches);
 
 	const copiesBeforeInvalidation = copies;
 	await mutable.persistIndex({ dirtySourcePaths: ['Before-settings.md'] });

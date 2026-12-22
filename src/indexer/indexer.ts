@@ -196,7 +196,9 @@ export interface ReindexOptions {
 }
 
 interface CommittedMutationReindexOptions extends ReindexOptions {
-	onCommittedScan?: (file: TFile, scan: FileScanResult) => void;
+	deferPersistWhile?: () => boolean;
+	/** Return false if the watcher has already taken over this source's notification. */
+	onCommittedScan?: (file: TFile, scan: FileScanResult) => boolean | void;
 	requireAllSources?: boolean;
 	/** Destination to previous path for confirmed moves, including rolled-back moves. */
 	renamedFrom?: ReadonlyMap<string, string>;
@@ -313,6 +315,7 @@ function compareDuplicateInstances(left: IndexedTaskInstance, right: IndexedTask
 }
 
 interface PersistIndexOptions {
+	deferPersistWhile?: () => boolean;
 	immediate?: boolean;
 	unchangedSources?: boolean;
 	coherenceBasis?: IndexV8CoherenceBasis;
@@ -330,6 +333,7 @@ export interface IndexV8DirtyBatch {
 }
 
 interface PendingIndexChanges {
+	deferPersistWhile?: () => boolean;
 	indexedAtMs: number;
 	dirtySourcePaths: Set<string>;
 	affectedOperonIds: Set<string>;
@@ -427,7 +431,7 @@ export class OperonIndexer {
 	private persistTimer: WindowTimeoutHandle | null = null;
 	private persistRetryScheduled = false;
 	private readonly persistDebounceMs = 350;
-	private readonly autoWriteGraceMs = 1_000;
+	private readonly writeGraceMs = 1_000;
 	private autoWriteWindow?: { flushDue: boolean };
 	private indexOperationTail: Promise<void> = Promise.resolve();
 	private coherentWorkflowStatusSemanticsSignature: string | null = null;
@@ -1490,6 +1494,7 @@ export class OperonIndexer {
 			unchangedSources,
 			dirtySourcePaths: filePaths,
 			affectedOperonIds,
+			deferPersistWhile: options.deferPersistWhile,
 			perfContext: this.resolveIndexPerfContext(options.perfContext, 'reindex-batch'),
 		});
 		const persistScheduleMs = enginePerfNow() - persistStartedAt;
@@ -1512,8 +1517,11 @@ export class OperonIndexer {
 		);
 		if (failure) throw failure;
 		if (scans && options.onCommittedScan) {
-			for (const [file, scan] of scans) options.onCommittedScan(file, scan);
-			if (scans.size && options.notify === false) this.notifyIndexUpdated();
+			let notify = false;
+			for (const [file, scan] of scans) {
+				if (options.onCommittedScan(file, scan) !== false) notify = true;
+			}
+			if (notify && options.notify === false) this.notifyIndexUpdated();
 		}
 	}
 
@@ -2007,6 +2015,7 @@ export class OperonIndexer {
 		this.queuePersistChanges({
 			indexedAtMs: Date.now(),
 			dirtySourcePaths: paths,
+			deferPersistWhile: options.deferPersistWhile,
 			affectedOperonIds: new Set(options.affectedOperonIds),
 			forceFull: options.forceFull === true,
 			retry: false,
@@ -2028,9 +2037,11 @@ export class OperonIndexer {
 		if (this.persistTimer) clearWindowTimeout(this.persistTimer);
 		this.persistRetryScheduled = false;
 		this.persistTimer = setWindowTimeout(() => {
-			if (this.autoWriteWindow) {
-				this.autoWriteWindow.flushDue = true;
-				this.persistTimer = setWindowTimeout(() => this.flushScheduledPersist(), this.autoWriteGraceMs);
+			// Give an active receipt the same bounded grace as Auto. Never defer the second timer.
+			const pending = this.pendingPersistData;
+			if (this.autoWriteWindow || (pending && !pending.forceFull && !pending.retry && pending.deferPersistWhile?.())) {
+				if (this.autoWriteWindow) this.autoWriteWindow.flushDue = true;
+				this.persistTimer = setWindowTimeout(() => this.flushScheduledPersist(), this.writeGraceMs);
 			} else {
 				this.flushScheduledPersist();
 			}
@@ -2070,6 +2081,7 @@ export class OperonIndexer {
 		pending.indexedAtMs = Math.max(pending.indexedAtMs, changes.indexedAtMs);
 		pending.forceFull ||= changes.forceFull;
 		pending.retry &&= changes.retry;
+		pending.deferPersistWhile ??= changes.deferPersistWhile;
 		pending.requestCount += changes.requestCount;
 		pending.perfContext = this.mergeIndexPerfContexts(pending.perfContext, changes.perfContext);
 	}

@@ -124,7 +124,11 @@ function normalizationHarness() {
  h.resolveOperonIdPlaceholdersInContent = (value: string) => value; h.resolveTemplatedFileTaskContent = (value: string) => value.replace('template-id', 'task001');
  const old = { operonId: 'task001', fieldValues: { status: 'Project.Done', dateCompleted: '2026-01-01' }, primary: { filePath: file.path, format: 'inline', lineNumber: 0 } };
  let indexed = [old]; const scheduled: string[] = [], writes: any[] = [];
- h.indexer = { getAllTasks: () => indexed, hasDuplicateOperonIdConflict: () => false, scheduleReindex: (path: string) => scheduled.push(path) };
+ h.indexer = {
+  getAllTasks: () => indexed, secondary: { getTasksInFile: () => new Set(indexed.map(task => task.operonId)) },
+  getTask: (id: string) => indexed.find(task => task.operonId === id),
+  hasDuplicateOperonIdConflict: () => false, scheduleReindex: (path: string) => scheduled.push(path),
+ };
  h.buildTerminalDateRemovalNormalization = () => ({ status: 'Project.Inbox', dateCompleted: '' });
  h.writer = { writeTaskFields: async (_id: string, payload: unknown, options: unknown) => { writes.push({ payload, options }); return true; } };
  h.refreshViews = () => {};
@@ -157,7 +161,7 @@ test('startup template identity normalization works for newly created inline and
   f.h.isTemplatedFileTaskCreationCandidate = () => true; f.h.hasTemplatedFileTaskIdentity = () => true;
   await f.h.normalizeWorkflowStateAfterRawEdit('Task.md', () => true);
   assert.ok(f.content.includes('task001')); assert.ok(!f.content.includes('template-id'));
-  assert.deepEqual(f.scheduled, ['Task.md', 'Task.md']);
+  assert.deepEqual(f.scheduled, ['Task.md'], 'the normalization finalizer schedules the new file once');
  }
 });
 

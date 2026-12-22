@@ -45,11 +45,25 @@ export class TaskSourceModifyReconciler<TTimer> {
 			filePath,
 			Math.max(this.suppressUntilByPath.get(filePath) ?? 0, until),
 		);
-		const pending = this.pendingByPath.get(filePath);
-		if (pending) {
-			pending.matchIndexedSource = undefined;
+		if (this.pendingByPath.has(filePath)) {
+			// A new write supersedes the event even when both deadlines are identical.
+			this.cancelPending(filePath);
 			this.scheduleDeferred(filePath);
 		}
+	}
+
+	/** Only a notification already pending when the scan began can share its result. */
+	capturePending(filePaths: readonly string[]): ((path: string) => boolean) | undefined {
+		if (!this.pendingByPath.size) return;
+		const events = new Set<PendingTaskSourceReconciliation<TTimer>>();
+		for (const path of filePaths) {
+			const event = this.pendingByPath.get(path);
+			if (event) events.add(event);
+		}
+		if (events.size) return path => {
+			const current = this.pendingByPath.get(path);
+			return !!current && events.has(current);
+		};
 	}
 
 	/** Attach evidence only to a delayed notification that still needs reconciliation. */
@@ -108,10 +122,18 @@ export class TaskSourceModifyReconciler<TTimer> {
 	async awaitReconciliations(filePaths: readonly string[]): Promise<void> {
 		const pending: Promise<void>[] = [];
 		for (const filePath of new Set(filePaths)) {
-			if (!this.pendingByPath.has(filePath) && !this.runningByPath.has(filePath)) continue;
+			const event = this.pendingByPath.get(filePath);
+			if (!event && !this.runningByPath.has(filePath)) continue;
 			const waiters = this.waitersByPath.get(filePath) ?? new Set<() => void>();
 			this.waitersByPath.set(filePath, waiters);
 			pending.push(new Promise<void>(resolve => { waiters.add(resolve); }));
+			// A fresh committed scan lets the watcher check the actual bytes now.
+			// A later write clears that evidence and keeps its own quiet period.
+			if (event?.matchIndexedSource && !this.runningByPath.has(filePath)) {
+				this.cancelPending(filePath);
+				this.suppressUntilByPath.delete(filePath);
+				void this.runReconciliation(filePath, 'deferred', event.matchIndexedSource);
+			}
 		}
 		await Promise.all(pending);
 	}
