@@ -187,6 +187,7 @@ export interface RuntimeMutationGatewayPortsV1 {
 	/** Optional monotonic clock used only when the timing sink is enabled. */
 	timingNow?: () => number;
 	isReady(): boolean;
+	runSerializedSessionMutation?<T>(operation: () => Promise<T>): Promise<T>;
 	sampleContextRevision(): Promise<ContextRevisionV1> | ContextRevisionV1;
 	prepareCreation(
 		requestId: string,
@@ -254,7 +255,7 @@ export interface RuntimeMutationGatewayPortsV1 {
 		journal: GraphTransactionJournalV1,
 		postflightRevision: ContextRevisionV1,
 	): Promise<boolean>;
-	reindexAffectedSources(filePaths: readonly string[]): Promise<void>;
+	reindexAffectedSources(filePaths: readonly string[], requireAllSources?: boolean): Promise<void>;
 	settleAfterMutation(requestId: string): Promise<void>;
 	reconcileCreatedHierarchy(
 		prepared: Extract<RuntimeTaskCreationPreparationV1, { ok: true }>,
@@ -1529,10 +1530,10 @@ export class RuntimeMutationGatewayV1 {
 			journal = advanceGraphTransactionJournalV1(journal, value);
 			await receiptStore.persistJournal(journal, journalLeaseOwner);
 		};
-		let commit: RuntimePreparedMutationCommitV1;
+		let attempt: RuntimePreparedMutationCommitV1 | undefined;
 		const applyStartedAtEpochMs = this.ports.nowEpochMs();
 		try {
-			commit = await this.measureMutation(
+			attempt = await this.measureMutation(
 				request.requestId,
 				'mutation-apply',
 				'commit',
@@ -1552,7 +1553,14 @@ export class RuntimeMutationGatewayV1 {
 				'apply-completed',
 				'Mutation transaction stopped after execution began.',
 			);
+		} finally {
+			// Interrupted sessions do not reach normal postflight. Publish only the already written prefix.
+			if (request.plan.mutationKind === 'timer.session' && attempt?.status !== 'committed' && journal.completedStepCount) {
+				const paths = journal.steps.slice(0, journal.completedStepCount).map(step => step.resourceKey);
+				await this.ports.reindexAffectedSources(paths).catch(() => undefined);
+			}
 		}
+		let commit = attempt;
 		if (commit.status !== 'committed') {
 			if (commit.status !== 'failed') {
 				return await this.outcomeUnknownAfterAuditFence(
@@ -1616,7 +1624,7 @@ export class RuntimeMutationGatewayV1 {
 				'mutation-apply',
 				'reindex',
 				undefined,
-				() => this.ports.reindexAffectedSources(commit.affectedFilePaths),
+				() => this.ports.reindexAffectedSources(commit.affectedFilePaths, request.plan.mutationKind === 'timer.session'),
 			);
 			await this.measureMutation(
 				request.requestId,
@@ -1812,7 +1820,7 @@ export class RuntimeMutationGatewayV1 {
 		}
 		if (recovery.status === 'compensated') {
 			try {
-				await this.ports.reindexAffectedSources(recovery.affectedFilePaths);
+				await this.ports.reindexAffectedSources(recovery.affectedFilePaths, request.plan.mutationKind === 'timer.session');
 				await this.ports.settleAfterMutation(request.requestId);
 				if (!await verifyState(journal, 'before')) throw new Error();
 				if (!await receiptStore.deleteJournal(
@@ -1861,7 +1869,7 @@ export class RuntimeMutationGatewayV1 {
 			};
 		}
 		try {
-			await this.ports.reindexAffectedSources(recovery.affectedFilePaths);
+			await this.ports.reindexAffectedSources(recovery.affectedFilePaths, request.plan.mutationKind === 'timer.session');
 			await this.ports.settleAfterMutation(request.requestId);
 			if (!await verifyState(journal, 'after')) throw new Error();
 		} catch {
@@ -2430,6 +2438,10 @@ export class RuntimeMutationGatewayV1 {
 		RECEIPT_SCOPE_TAILS_V1.set(key, tail);
 		await previous;
 		try {
+			// Acquire the tracker after the vault lock, including recovery and the final receipt.
+			if (scope.mutationKind === 'timer.session' && this.ports.runSerializedSessionMutation) {
+				return await this.ports.runSerializedSessionMutation(operation);
+			}
 			return await operation();
 		} finally {
 			release();

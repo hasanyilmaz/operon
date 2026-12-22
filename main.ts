@@ -1441,6 +1441,10 @@ type AgentRuntimeIndexedTaskSnapshot = NonNullable<
 	ReturnType<OperonIndexer['getTaskSnapshot']>
 >;
 
+interface RuntimeSessionMutation extends RuntimeTimerSessionPreparationV1 {
+	readonly aggregatePatches: readonly CreationAggregateProjectionPatch[];
+}
+
 interface RuntimeUpdateSources {
 	readonly sources: Map<string, { content: string; updates: GuardedTaskSourceFieldUpdate[] }>;
 	readonly parents: Map<string, Record<string, string>>;
@@ -5287,9 +5291,7 @@ export default class OperonPlugin extends Plugin {
 		const buildTaskFieldGraphUpdates = (
 			task: AgentRuntimeIndexedTaskSnapshot,
 			fieldValues: Record<string, string>,
-			noChange: boolean,
-			modifiedAt: string,
-			aggregateAncestorOperonIds: readonly string[] | undefined,
+			aggregatePatches: readonly CreationAggregateProjectionPatch[],
 		): Map<string, Map<string, GraphSourceUpdate>> => {
 			const updatesByFile = new Map<string, Map<string, GraphSourceUpdate>>();
 			mergeGraphSourceUpdate(updatesByFile, task.primary.filePath, {
@@ -5300,13 +5302,7 @@ export default class OperonPlugin extends Plugin {
 					: { lineNumber: task.primary.lineNumber }),
 				fieldValues,
 			});
-			for (const patch of this.planAgentRuntimeTaskFieldAggregatePatches(
-				task,
-				fieldValues,
-				noChange,
-				modifiedAt,
-				aggregateAncestorOperonIds,
-			)) {
+			for (const patch of aggregatePatches) {
 				mergeGraphSourceUpdate(updatesByFile, patch.filePath, {
 					operonId: patch.operonId,
 					format: patch.format,
@@ -5373,6 +5369,7 @@ export default class OperonPlugin extends Plugin {
 		let sourceTransitionPostTrashProbeArmed = OPERON_AGENT_RUNTIME_PROBE_ENABLED;
 		this.agentRuntimeMutationGateway = new RuntimeMutationGatewayV1({
 			isReady: () => this.agentRuntimeLifecycle.getPhase() === 'ready',
+			runSerializedSessionMutation: operation => this.timeTracker.runSerializedSessionMutation(operation),
 			sampleContextRevision: () => this.sampleAgentRuntimeRevision().contextRevision,
 			...(this.agentRuntimeTimingProbe
 				? { timingSink: this.agentRuntimeTimingProbe }
@@ -6339,7 +6336,7 @@ export default class OperonPlugin extends Plugin {
 					return { ok: true as const, steps };
 				}
 				const taskFields = prepared.token as
-					| RuntimeTimerSessionPreparationV1
+					| RuntimeSessionMutation
 					| RuntimeTaskRecurrencePreparationV1;
 				if (
 					(taskFields?.kind === 'timer-session'
@@ -6357,13 +6354,16 @@ export default class OperonPlugin extends Plugin {
 							reason: `${label} task is unavailable.`,
 						};
 					}
-					const updatesByFile = buildTaskFieldGraphUpdates(
-						indexed,
-						taskFields.fieldValues,
-						taskFields.noChange,
-						modifiedAt,
-						taskFields.aggregateAncestorOperonIds,
-					);
+					const patches = taskFields.kind === 'timer-session'
+						? taskFields.aggregatePatches
+						: this.planAgentRuntimeTaskFieldAggregatePatches(
+							indexed,
+							taskFields.fieldValues,
+							taskFields.noChange,
+							modifiedAt,
+							taskFields.aggregateAncestorOperonIds,
+						);
+					const updatesByFile = buildTaskFieldGraphUpdates(indexed, taskFields.fieldValues, patches);
 					const resources = request.plan.atomicGroups.flatMap(group => group.resources);
 					if (
 						request.plan.atomicGroups.length !== 1
@@ -6567,6 +6567,8 @@ export default class OperonPlugin extends Plugin {
 						status: 'failed' as const, groupResults: [], affectedFilePaths: [],
 						reason: 'Conversion identity or source no longer matches the sealed transaction.',
 					};
+					// Batch and session steps are sealed independently. Reindex their changed sources together before postflight.
+					const batchReindex = request.plan.spec.operation === 'update-batch' || request.plan.mutationKind === 'timer.session';
 					let execution: Awaited<ReturnType<typeof executeRuntimeGraphTransactionCommitV1>>;
 					try {
 						execution = await executeRuntimeGraphTransactionCommitV1(
@@ -6574,8 +6576,7 @@ export default class OperonPlugin extends Plugin {
 						async step => await applyGraphStep(
 							step, 'forward',
 							request.plan.spec.operation === 'convert' ? internalPolicy?.conversionSources : undefined,
-							// A single-source batch has no dependent steps. The gateway reindexes before verification.
-							request.plan.spec.operation !== 'update-batch',
+							!batchReindex,
 						),
 						checkpoint,
 						(step, index) => {
@@ -6668,7 +6669,7 @@ export default class OperonPlugin extends Plugin {
 					));
 					const affectedFilePaths = completedSteps
 						.filter(step => step.resourceKind === 'task-source'
-							&& (request.plan.spec.operation !== 'update-batch' || !graphStatesMatch(step.before, step.after)))
+							&& (!batchReindex || !graphStatesMatch(step.before, step.after)))
 						.map(step => step.resourceKey);
 					const groupResults = [...completedResourceSteps.reduce((groups, step) => {
 						const resourceRevision = {
@@ -7409,7 +7410,8 @@ export default class OperonPlugin extends Plugin {
 							=== (request.plan.spec.nextTrackers ?? '')
 						&& Number(task.fieldValues['duration'] ?? '0')
 							=== request.plan.spec.nextDuration
-						&& await verifyGraphSteps(journal.steps, 'after');
+						&& (request.plan.spec.expectedTrackers === request.plan.spec.nextTrackers
+							|| this.aggregateCoordinator.verifySessionAggregateState(task));
 				}
 				if (request.plan.spec.operation === 'update-recurrence') {
 					const operonId = request.plan.targets[0]?.operonId;
@@ -7517,8 +7519,8 @@ export default class OperonPlugin extends Plugin {
 						.verifyExactTaskAggregateState([...aggregateAncestorIds]).size
 						=== aggregateAncestorIds.size;
 			},
-			reindexAffectedSources: async filePaths => {
-				await this.indexer.reindexCommittedMutationSources(filePaths, { notify: false });
+			reindexAffectedSources: async (filePaths, requireAllSources) => {
+				await this.indexer.reindexCommittedMutationSources(filePaths, { notify: false, requireAllSources });
 				await this.taskSourceModifyReconciler?.awaitReconciliations(filePaths);
 			},
 			settleAfterMutation: async requestId => {
@@ -9458,14 +9460,15 @@ export default class OperonPlugin extends Plugin {
 					},
 				);
 				if (!preparation.ok) return preparation;
-				const aggregatePatches = this.planAgentRuntimeTaskFieldAggregatePatches(
-					indexed,
-					preparation.value.fieldValues,
-					preparation.value.noChange,
-					effectiveAt,
-				);
-				const timerSession: RuntimeTimerSessionPreparationV1 = {
+				const aggregatePatches = preparation.value.noChange
+					? []
+					: this.aggregateCoordinator.planSessionAggregatePatches(indexed.operonId, preparation.value.fieldValues);
+				if (!aggregatePatches) {
+					return { ok: false, code: 'stale-source', reason: 'The timer session hierarchy is inconsistent.' };
+				}
+				const timerSession: RuntimeSessionMutation = {
 					...preparation.value,
+					aggregatePatches,
 					aggregateAncestorOperonIds: aggregatePatches
 						.map(patch => patch.operonId)
 						.filter(operonId => operonId !== indexed.operonId),
@@ -14766,11 +14769,11 @@ export default class OperonPlugin extends Plugin {
   const sessionPreimages = new Map<string, string>();
   if (observeSessionCreation) {
    const ids = request.plan.targets.map(target => target.operonId);
-   const activeId = this.timeTracker.getActiveState()?.operonId;
+   const activeId = request.plan.mutationKind === 'timer.control' ? this.timeTracker.getActiveState()?.operonId : null;
    if (activeId) ids.push(activeId);
    for (const id of ids) if (id) sessionPreimages.set(id, this.indexer.getTask(id)?.fieldValues['trackers'] ?? '');
   }
-  const target = (this.excalidrawTaskIntegration || this.timeTracker?.getActiveOperonId()) && request.plan.spec.operation === 'delete' ? this.indexer.getTask(request.plan.targets[0]?.operonId ?? '') : null;
+  const target = request.plan.spec.operation === 'delete' && (this.excalidrawTaskIntegration || this.timeTracker?.getActiveOperonId()) ? this.indexer.getTask(request.plan.targets[0]?.operonId ?? '') : null;
   const deletedTasks = target ? target.primary.format === 'yaml'
    ? this.indexer.getAllTasks().filter(task => task.primary.filePath === target.primary.filePath) : [target] : [];
   const releaseDeletion = this.excalidrawTaskIntegration?.beginDeletion(deletedTasks);
@@ -14797,9 +14800,7 @@ export default class OperonPlugin extends Plugin {
    }
    return apply();
   };
-  const result = request.plan.mutationKind === 'timer.session'
-			? await this.timeTracker.runSerializedSessionMutation(execute)
-			: await execute();
+  const result = await execute();
   if (result.status === 'applied') {
    for (const [id, previousTrackers] of sessionPreimages) this.timeTracker.notifyCreatedSessions(id, previousTrackers);
   }

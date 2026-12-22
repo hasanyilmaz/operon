@@ -213,12 +213,9 @@ export class AggregateCoordinator {
 				datetimeModified: task.fieldValues['datetimeModified'] ?? modifiedTimestamp,
 			} as IndexedTask);
 		}
-		const children = indexProjectionChildren(tasks);
+		const targets = new Set(createdTasks.map(task => task.operonId));
 		const affected = new Set<string>();
-		for (const rootOperonId of [
-			...createdTasks.map(task => task.operonId),
-			...additionalAffectedOperonIds,
-		]) {
+		for (const rootOperonId of [...targets, ...additionalAffectedOperonIds]) {
 			let currentId = rootOperonId;
 			const visited = new Set<string>();
 			while (currentId && !visited.has(currentId) && visited.size < MAX_BOTTOM_UP_AGGREGATE_DEPTH) {
@@ -227,9 +224,53 @@ export class AggregateCoordinator {
 				currentId = (tasks.get(currentId)?.fieldValues['parentTask'] ?? '').trim();
 			}
 		}
+		return this.planProjectedAggregatePatches(
+			{ tasks, children: indexProjectionChildren(tasks) }, targets, affected, modifiedTimestamp,
+		);
+	}
+
+	/** Session edits preserve the hierarchy. Overlay only the edited task on the indexed family. */
+	planSessionAggregatePatches(operonId: string, fields: Record<string, string>): CreationAggregateProjectionPatch[] | null {
+		const task = this.indexer.getTask(operonId);
+		if (!task) return null;
+		const updated = this.buildTaskWithPayload(task, fields);
+		const affected = this.sessionAggregateChain(updated);
+		if (!affected) return null;
+		return this.planProjectedAggregatePatches({
+			tasks: { get: id => id === operonId ? updated : this.indexer.getTask(id) },
+			children: { get: id => this.indexer.secondary.getChildIds(id) },
+		}, new Set([operonId]), affected, updated.datetimeModified);
+	}
+
+	verifySessionAggregateState(task: Pick<IndexedTask, 'operonId' | 'fieldValues'>): boolean {
+		const affected = this.sessionAggregateChain(task);
+		return !!affected && this.verifyExactTaskAggregateState(affected).size === affected.size;
+	}
+
+	private sessionAggregateChain(task: Pick<IndexedTask, 'operonId' | 'fieldValues'>): Set<string> | null {
+		const ids = new Set([task.operonId]);
+		let current = task;
+		for (;;) {
+			const parentId = current.fieldValues.parentTask?.trim();
+			if (!parentId) return ids;
+			if (ids.has(parentId) || ids.size >= MAX_BOTTOM_UP_AGGREGATE_DEPTH
+				|| !this.indexer.secondary.getChildIds(parentId).has(current.operonId)
+				|| this.indexer.hasDuplicateOperonIdConflict(parentId)) return null;
+			const parent = this.indexer.getTask(parentId);
+			if (!parent) return null;
+			ids.add(parentId);
+			current = parent;
+		}
+	}
+
+	private planProjectedAggregatePatches(
+		projection: AggregateProjectionGraph,
+		targets: ReadonlySet<string>,
+		affected: ReadonlySet<string>,
+		modifiedTimestamp: string,
+	): CreationAggregateProjectionPatch[] {
+		const { tasks } = projection;
 		const cache = new Map<string, AggregateSubtreeContribution>();
-		const projection = { tasks, children };
-		const createdIds = new Set(createdTasks.map(task => task.operonId));
 		const patches: CreationAggregateProjectionPatch[] = [];
 		for (const operonId of affected) {
 			const task = tasks.get(operonId);
@@ -239,7 +280,7 @@ export class AggregateCoordinator {
 				'full',
 				this.calculateAggregateSummaryBottomUp(task, cache, projection),
 			);
-			if (!createdIds.has(operonId) || Object.keys(payload).length > 0) {
+			if (!targets.has(operonId) || Object.keys(payload).length > 0) {
 				payload['datetimeModified'] = modifiedTimestamp;
 			}
 			if (Object.keys(payload).length === 0) continue;
