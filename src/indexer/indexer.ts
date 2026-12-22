@@ -62,6 +62,7 @@ import {
 	IndexV8PersistenceCoordinator,
 	sealIndexData,
 	type IndexV8PersistenceInput,
+	type IndexV8PrimaryInput,
 	type IndexV8RuntimePhase,
 } from './persistence/index-v8-persistence-coordinator';
 import type { IndexV8MaintenanceRunResult } from './persistence/index-v8-maintenance-scheduler';
@@ -809,7 +810,7 @@ export class OperonIndexer {
 							lastFullReindex: decision.manifest.lastFullScanAt,
 							tasks: Object.fromEntries(staged.tasks),
 							taskInstances: Object.fromEntries(staged.taskInstances),
-						});
+						}, loaded.manifest);
 					}
 					this.startupV8SourceStats = startupSourceStats;
 					this.startupV8CommittedAtMs = this.lastSavedAt;
@@ -2086,22 +2087,78 @@ export class OperonIndexer {
 		pending.perfContext = this.mergeIndexPerfContexts(pending.perfContext, changes.perfContext);
 	}
 
-	private buildPersistenceInput(sequence: number, workflowSignature: string, indexedAtMs: number, forceFull = false): IndexV8PersistenceInput {
+	/** Reuse membership only when every source in each replacement shard still has exactly its original IDs. */
+	private selectContentEdit(changes: PendingIndexChanges, signature: string) {
+		const base = this.indexV8PersistenceCoordinator?.verifiedBaseline;
+		if (!base || changes.forceFull || !changes.dirtySourcePaths.size) return;
+		const { manifest, membership } = base;
+		if (manifest.coherenceBasis !== 'verified-full-scan' || manifest.indexSemanticsSignature !== signature
+			|| Date.parse(manifest.lastFullScanAt) > changes.indexedAtMs
+			|| manifest.totals.sourceCount !== this.sourceInstanceKeys.size
+			|| manifest.totals.taskInstanceCount !== this.taskInstances.size
+			|| membership.sourcePathsByOperonId.size !== this.taskInstances.size
+			|| this.tasks.size !== this.taskInstances.size) return;
+
+		const shards = new Set<IndexV8ShardId>();
+		for (const path of changes.dirtySourcePaths) {
+			if (!this.sourceInstanceKeys.has(path)) return;
+			shards.add(getIndexV8ShardId(path));
+		}
+		for (const id of changes.affectedOperonIds) {
+			const path = membership.sourcePathsByOperonId.get(id);
+			if (typeof path !== 'string') return;
+			shards.add(getIndexV8ShardId(path));
+		}
+		const tasks = new Map<string, IndexedTask>();
+		const taskInstances = new Map<string, IndexedTaskInstance>();
+		const sourceInstanceKeys = new Map<string, Set<string>>();
+		const sourcePathsByShard = new Map<IndexV8ShardId, Set<string>>();
+		for (const shard of shards) {
+			const paths = this.sourcePathsByShard.get(shard);
+			const descriptor = manifest.shards[parseInt(shard, 16)];
+			if (!paths || paths.size !== descriptor.sourceCount) return;
+			sourcePathsByShard.set(shard, new Set(paths));
+			for (const path of paths) {
+				const keys = this.sourceInstanceKeys.get(path);
+				if (!keys || keys.size !== membership.sourceOperonIds.get(path)?.length || getIndexV8ShardId(path) !== shard) return;
+				sourceInstanceKeys.set(path, new Set(keys));
+				for (const key of keys) {
+					const instance = this.taskInstances.get(key);
+					if (!instance || membership.sourcePathsByOperonId.get(instance.operonId) !== path
+						|| tasks.has(instance.operonId) || instance.primary.filePath !== path) return;
+					const task = this.tasks.get(instance.operonId);
+					if (!task || this.buildInstanceKey(task.primary) !== key || this.buildInstanceKey(instance.primary) !== key) return;
+					tasks.set(instance.operonId, task);
+					taskInstances.set(key, instance);
+				}
+			}
+		}
+		return { base, indexes: { sourceInstanceKeys, sourcePathsByShard }, tasks, taskInstances };
+	}
+
+	private buildPersistenceInput(sequence: number, workflowSignature: string, changes: PendingIndexChanges): IndexV8PrimaryInput {
 		// Startup reconciles newer Markdown against this watermark, including edits during the debounce.
-		const committedAt = new Date(indexedAtMs).toISOString();
+		const committedAt = new Date(changes.indexedAtMs).toISOString();
+		const indexSemanticsSignature = this.coherentIndexV8SemanticsSignature
+			?? buildIndexV8SemanticsSignature(this.storage.getSettings({ committedMappings: true }));
+		const edit = this.selectContentEdit(changes, indexSemanticsSignature);
 		const state = this.getLiveIndexState();
+		if (edit) {
+			state.tasks = edit.tasks;
+			state.taskInstances = edit.taskInstances;
+		}
 		const sourceStats = this.buildSourceStatsFromState(state);
 		return {
 			sequence,
+			contentEdit: edit && { base: edit.base, indexes: edit.indexes },
 			indexData: this.sealIndexStateData(state, workflowSignature, committedAt),
 			sourceStats,
 			nativeSources: getNativePropertyIndex(this.app).snapshot(sourceStats),
 			committedAt,
 			lastFullScanAt: this.lastFullScanAt || committedAt,
-			indexSemanticsSignature: this.coherentIndexV8SemanticsSignature
-				?? buildIndexV8SemanticsSignature(this.storage.getSettings({ committedMappings: true })),
+			indexSemanticsSignature,
 			coherenceBasis: 'verified-full-scan',
-			incrementalParityProjection: forceFull ? undefined : projectIndexV8IncrementalParity(this.tasks, this.secondary),
+			incrementalParityProjection: changes.forceFull ? undefined : projectIndexV8IncrementalParity(state.tasks, this.secondary, !!edit),
 		};
 	}
 
@@ -2142,11 +2199,11 @@ export class OperonIndexer {
 
 		const startedAt = enginePerfNow();
 		let primaryResult;
-		let input: IndexV8PersistenceInput;
+		let input: IndexV8PrimaryInput;
 		let snapshotBuildMs: number;
 		const sequence = ++this.persistenceSequence;
 		try {
-			input = this.buildPersistenceInput(sequence, signature, changes.indexedAtMs, changes.forceFull);
+			input = this.buildPersistenceInput(sequence, signature, changes);
 			snapshotBuildMs = enginePerfNow() - startedAt;
 			primaryResult = await this.indexV8PersistenceCoordinator.persistPrimary(
 				input,
@@ -2198,8 +2255,8 @@ export class OperonIndexer {
 			`requestCount=${requestCount}`,
 			`snapshotBuildMs=${Math.round(snapshotBuildMs)}`,
 			...formatEnginePerfTraceMetadata(perfContext.trace),
-			`tasks=${Object.keys(input.indexData.tasks).length}`,
-			`taskInstances=${Object.keys(input.indexData.taskInstances ?? {}).length}`,
+			`tasks=${this.tasks.size}`,
+			`taskInstances=${this.taskInstances.size}`,
 			`dirtySources=${changes.dirtySourcePaths.size}`,
 			`affectedIds=${changes.affectedOperonIds.size}`,
 			`dirtyShards=${primaryResult.dirtyShardCount}`,
@@ -2814,7 +2871,7 @@ export class OperonIndexer {
 			const mtime = state.fileMtimes.get(path);
 			const size = state.fileSizes.get(path);
 			// A staged recovery must only use the stats captured with its own Markdown.
-			const file = state.taskInstances === this.taskInstances && (mtime === undefined || size === undefined)
+			const file = state.fileMtimes === this.fileMtimes && (mtime === undefined || size === undefined)
 				? this.app.vault.getAbstractFileByPath(path) : null;
 			stats.set(path, {
 				mtimeMs: mtime ?? (file instanceof TFile ? file.stat.mtime : 0),

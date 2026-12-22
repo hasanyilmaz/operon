@@ -209,9 +209,26 @@ export async function compileIndexV8Incremental(
 
 	const indexes = input.sourceIndexes ?? buildIndexV8RamSourceIndexes(input.indexData);
 	const closure = collectIndexV8DirtyClosure(input.indexData, indexes, input.dirtyBatch, input.baseMembership);
-	const dirtyShardIds = [...closure.shardIds].sort(compareText);
+	return compileIndexV8DirtyShards(input, baseManifest, indexes, closure.currentMembership, {
+		shardIds: [...closure.shardIds], canonicalInstanceKeys, totals: countAuthority(indexes),
+	});
+}
+
+/** Content-only edits replace whole shards and retain the verified counts and unique IDs. */
+export async function compileIndexV8DirtyShards(
+	input: CompileIndexV8IncrementalInput,
+	baseManifest: IndexManifestV8,
+	indexes: IndexV8RamSourceIndexes,
+	currentMembership: IndexV8BaselineMembership,
+	changes?: {
+		shardIds: IndexV8ShardId[];
+		canonicalInstanceKeys: ReadonlySet<string>;
+		totals: IndexManifestV8['totals'];
+	},
+): Promise<IndexV8IncrementalCompileResult> {
+	const dirtyShardIds = (changes?.shardIds ?? [...indexes.sourcePathsByShard.keys()]).sort(compareText);
 	if (dirtyShardIds.length === 0) {
-		return unchangedResult(input, baseManifest, 'incremental', [], closure.currentMembership);
+		return unchangedResult(input, baseManifest, 'incremental', [], currentMembership);
 	}
 	const normalizedStats = normalizeSourceStats(input.sourceStats);
 	assertSourceMetadata(indexes, normalizedStats, input.coherenceBasis);
@@ -228,7 +245,7 @@ export async function compileIndexV8Incremental(
 		const records = Array.from(indexes.sourcePathsByShard.get(shardId) ?? [], path => {
 			const source = buildSourceInput(path, indexes, getAuthorityInstance, normalizedStats);
 			source.native = input.nativeSources?.get(path);
-			return projectIndexV8Source(source, canonicalInstanceKeys);
+			return projectIndexV8Source(source, changes?.canonicalInstanceKeys);
 		});
 		const encoded = await encodeIndexV8Shard(shardId, records);
 		const descriptorIndex = descriptors.findIndex(descriptor => descriptor.shardId === shardId);
@@ -238,11 +255,11 @@ export async function compileIndexV8Incremental(
 			changedShardPayloads.set(shardId, encoded.payload);
 		}
 	}
-	const totals = countAuthority(indexes);
+	const totals = changes?.totals ?? baseManifest.totals;
 	const metadataChanged = baseManifest.totals.sourceCount !== totals.sourceCount
 		|| baseManifest.totals.taskInstanceCount !== totals.taskInstanceCount;
 	if (changedShardPayloads.size === 0 && !metadataChanged) {
-		return unchangedResult(input, baseManifest, 'incremental', dirtyShardIds, closure.currentMembership);
+		return unchangedResult(input, baseManifest, 'incremental', dirtyShardIds, currentMembership);
 	}
 	const encodedManifest = await buildIndexV8Manifest({
 		committedAt: input.committedAt,
@@ -268,7 +285,7 @@ export async function compileIndexV8Incremental(
 		bytesWritten: Array.from(changedShardPayloads, ([shardId, payload]) => (
 			descriptors.find(descriptor => descriptor.shardId === shardId)?.bytes ?? new TextEncoder().encode(payload).length
 		)).reduce((total, bytes) => total + bytes, 0),
-		baselineMembership: closure.currentMembership,
+		baselineMembership: currentMembership,
 	};
 }
 
