@@ -99,16 +99,28 @@ try{
    await page.locator('.operon-plain-checkbox-popover-cancel').click();await panel.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>writes),0,'Cancel discards draft with no write');
    if(mode==='codemirror'&&initial){
     await page.addStyleTag({content:'.cm-indent{display:inline-block;min-width:2.25em}'});
-    const siblings='    - [ ] First\n    - [x] Second\n    - [ ] Third';
-    await page.evaluate(({representation,siblings})=>openCheckboxes(representation,siblings,false),{representation,siblings});
-    await panel.waitFor({state:'visible'});
-    const positions=await editor.evaluate(el=>Array.from(el.querySelectorAll('.cm-line'),line=>{
+    const markerPositions=()=>editor.evaluate(el=>Array.from(el.querySelectorAll('.cm-line'),line=>{
      const text=line.lastChild, start=text.textContent.indexOf('['), range=document.createRange();
      range.setStart(text,start);range.setEnd(text,start+1);
-     return range.getBoundingClientRect().left;
+     return range.getBoundingClientRect().left-el.getBoundingClientRect().left;
     }));
-    assert.equal(positions.length,3,'no extra row above the list');
-    assert.ok(positions[0]>0&&Math.max(...positions)-Math.min(...positions)<0.5,'same-level checkbox markers must align, including the first');
+    await page.evaluate(rep=>openCheckboxes(rep,'- [ ] ',false),representation);
+    await panel.waitFor({state:'visible'});
+    const [normal]=await markerPositions();
+    await page.locator('.operon-plain-checkbox-popover-cancel').click();await panel.waitFor({state:'detached'});
+    const secondIndent=surface==='modal'?'    ':'\t';
+    const siblings='    - [ ] First\n'+secondIndent+'- [x] Second\n        - [ ] Nested\n    - [ ] Third';
+    await page.evaluate(({representation,siblings})=>openCheckboxes(representation,siblings,false),{representation,siblings});
+    await panel.waitFor({state:'visible'});
+    await page.locator('.operon-plain-checkbox-popover-add').click();
+    const positions=await markerPositions();
+    assert.equal(positions.length,5,'four items and the new empty row');
+    assert.ok([0,1,3,4].every(i=>Math.abs(positions[i]-normal)<0.5),'siblings and the added row start at the unindented empty checkbox');
+    assert.ok(positions[2]>normal,'a real child stays indented');
+    await page.locator('.operon-plain-checkbox-popover-save').click();
+    await page.waitForFunction(()=>window.writes===1);
+    assert.ok(await page.evaluate(text=>window.content.endsWith(text+'\n    - [ ]'),siblings),'source indentation survives save');
+    assert.deepEqual(await markerPositions(),positions,'reloading the saved draft does not shift the list');
     await page.locator('.operon-plain-checkbox-popover-cancel').click();await panel.waitFor({state:'detached'});
    }
    // Reopening creates a fresh editor; ownership also supports the modal's Escape routing.

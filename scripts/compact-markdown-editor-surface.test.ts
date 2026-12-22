@@ -10,6 +10,8 @@ import {
 } from '../src/ui/compact-markdown-editor-surface';
 import {
 	PLAIN_CHECKBOX_EDITOR_ROOT_LINE,
+	getPlainCheckboxBaseIndent,
+	getPlainCheckboxEditorIndent,
 	projectPlainCheckboxEditorValue,
 	unprojectPlainCheckboxEditorValue,
 } from '../src/ui/plain-checkbox-editor-buffer';
@@ -27,6 +29,21 @@ function deepEqual(actual: unknown, expected: unknown, message?: string): void {
 }
 
 async function run(): Promise<void> {
+	const baseIndent = (...indents: string[]) => getPlainCheckboxBaseIndent(indents.map(indent => ({ indent })));
+	equal(baseIndent(), '');
+	equal(baseIndent('    '), '    ');
+	equal(baseIndent('    ', '        ', '    '), '    ');
+	equal(baseIndent('\t\t', '\t', '\t  '), '\t');
+	equal(baseIndent('  ', ''), '');
+	equal(baseIndent('    ', '\t', '        '), '    ');
+	equal(baseIndent('\t\t', '  ', '    '), '  ');
+	equal(baseIndent('  ', '    ', '        ', '    '), '  ');
+	const indents = ['  ', '\t', '        ', '    '];
+	const common = baseIndent(...indents);
+	deepEqual(indents.map(indent => getPlainCheckboxEditorIndent(indent, common)), ['', '  ', '      ', '  ']);
+	equal(getPlainCheckboxEditorIndent('\t\t', '\t'), '\t');
+	equal(getPlainCheckboxEditorIndent('    ', '\t'), '');
+
 	const indentedCheckboxes = '\t- [ ] First\n\t- [ ] Second\n- [ ] Third';
 	const projectedCheckboxes = projectPlainCheckboxEditorValue(indentedCheckboxes);
 	equal(projectedCheckboxes, `${PLAIN_CHECKBOX_EDITOR_ROOT_LINE}\n${indentedCheckboxes}`);
