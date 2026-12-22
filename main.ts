@@ -64,12 +64,12 @@ import { prepareCreationCommit, type PreparedCreationContent } from './src/core/
 import { creationDraftParentFields, CreationDraftProperties, type CreationDraftPropertyContext, type CreationDraftFieldInput } from './src/core/task-creation-draft-properties';
 import { PreparedTaskCreatorDraft, type PreparedTaskCreatorSubmission, type PreparedCreatorResult } from './src/ui/task-creator-prepared-draft';
 import { getNativePropertyIndex } from './src/indexer/native-property-index';
-import { fileTaskMoveMatches, planAutomationChanges, type AutomationChangePlan, type AutomationPlanSnapshot, type AutoTriggers, type AutomationPlanOptions } from './src/core/automation-change-plan';
-import { automationRuleUsesNative, automationRuleVersion, currentAutomationRules, isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from './src/core/automation-rules';
+import { fileTaskMoveMatches, planAutomationChanges, prepareAutomationTriggers, type AutomationChangePlan, type AutomationPlanSnapshot, type AutoTriggers, type MovePlanOptions } from './src/core/automation-change-plan';
+import { hasNativeCondition, automationRuleUsesNative, automationRuleVersion, currentAutomationRules, isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from './src/core/automation-rules';
 import { AutomationRuleMembership } from './src/systems/automation-rule-membership';
 import { AutomationFileMoves, type WaitingMove } from './src/systems/automation-file-moves';
 import { AutoAutomationEvents, automationTaskImage, createAutomationSourceObserver } from './src/systems/auto-automation-events';
-import { deactivateAutomationRules, isSavedAutomationRequest, selectMoveInputs, AutomationRunner, type AutoRunBatch, type ExplicitAutomationRequest } from './src/systems/manual-automation-run';
+import { deactivateAutomationRules, isSavedAutomationRequest, selectAutomationInputs, AutomationRunner, type AutoRunBatch, type ExplicitAutomationRequest } from './src/systems/manual-automation-run';
 import { captureAutomationReadState } from './src/systems/automation-read-state';
 import { prepareAutomationWork } from './src/systems/automation-task-writes';
 import { automationApprovalModal, showAutomationResult } from './src/ui/manual-automation-feedback';
@@ -23760,6 +23760,11 @@ export default class OperonPlugin extends Plugin {
 		});
 		const events = this.autoAutomationEvents = new AutoAutomationEvents({
 			configDir: this.app.vault.configDir,
+			triggers: (rules, ids, day, restore) => {
+				const snapshot = this.automationPlanSnapshot(rules, { asOf: day }, ids, true);
+				if (restore) snapshot.tasks = snapshot.tasks.concat(restore);
+				return prepareAutomationTriggers(snapshot);
+			},
 			moveMatches: (rule, ids, day, restore) => {
 				const snapshot = this.automationPlanSnapshot([rule], { asOf: day }, ids);
 				if (restore) snapshot.tasks = snapshot.tasks.concat(restore);
@@ -23784,7 +23789,7 @@ export default class OperonPlugin extends Plugin {
 		this.startupAutomationRuns.clear();
 		this.register(this.indexer.subscribeIndexReconciliation(event => {
 			if (event.kind === 'full') events.rebase();
-			else events.reconcile(event.affectedOperonIds, false, event.sourcePaths);
+			else events.reconcile(event.affectedOperonIds, false, event.sourcePaths, event.changes);
 			membership.reconcile(event);
 		}));
 		this.register(pins.subscribe(() => events.pinsChanged()));
@@ -23955,7 +23960,7 @@ export default class OperonPlugin extends Plugin {
 		}
 	}
 
-	async automationMoveProtection(preview = false): Promise<NonNullable<AutomationPlanOptions['protectedFile']>> {
+	async automationMoveProtection(preview = false): Promise<NonNullable<MovePlanOptions['protectedFile']>> {
 		const configs = await this.resolveHistoricalPeriodicParentConfigs();
 		// Avoid parsing the same date paths on every edit. Registry state is always live.
 		const paths = preview ? new Map<string, boolean>() : undefined;
@@ -23973,10 +23978,10 @@ export default class OperonPlugin extends Plugin {
 	/** Drafts use cached frontmatter. Executions supply the source documents used to prepare writes. */
 	planAutomationRules(rules: readonly AutomationRule[], confirmation: AutomationConfirmation,
 		options: Partial<Pick<AutomationPlanSnapshot, 'asOf' | 'actionReferenceDay' | 'getFrontmatter' | 'includePreviewTaskIds'>> & {
-			triggers?: AutoTriggers; moveOptions?: AutomationPlanOptions; captureInputs?: (tasks?: IndexedTask[]) => void;
+			triggers?: AutoTriggers; moveOptions?: MovePlanOptions; captureInputs?: (tasks?: IndexedTask[]) => void;
 		} = {}) {
 		const { triggers } = options;
-		const ids = selectMoveInputs(rules, triggers, this.indexer);
+		const ids = selectAutomationInputs(rules, triggers, this.indexer);
 		const snapshot = this.automationPlanSnapshot(rules, options, ids);
 		options.captureInputs?.(ids ? snapshot.tasks : undefined);
 		return planAutomationChanges(snapshot, rules, confirmation, triggers, options.moveOptions);
@@ -23985,14 +23990,14 @@ export default class OperonPlugin extends Plugin {
 	private automationPlanSnapshot(rules: readonly AutomationRule[],
 		{ asOf = localNow(), actionReferenceDay, includePreviewTaskIds, getFrontmatter = task => this.getSourceContextFrontmatter(task.primary.filePath) }:
 			Partial<Pick<AutomationPlanSnapshot, 'asOf' | 'actionReferenceDay' | 'getFrontmatter' | 'includePreviewTaskIds'>>,
-		ids?: ReadonlySet<string>): AutomationPlanSnapshot {
-		const focused = ids && !rules.some(rule => automationFilterNeedsGraph(rule.scope) || automationFilterNeedsGraph(rule.target));
+		ids?: ReadonlySet<string>, triggersOnly = false): AutomationPlanSnapshot {
+		const focused = ids && (triggersOnly || !rules.some(rule => automationFilterNeedsGraph(rule.scope) || automationFilterNeedsGraph(rule.target)));
 		const tasks = focused
 			? Array.from(ids, id => this.indexer.getTask(id)).filter((task): task is IndexedTask => !!task)
 			: this.indexer.getAllTasks();
 		const catalog = new FilterFieldCatalog({ keyMappings: this.settings.keyMappings, getRootGroup: () => undefined, getSettings: () => this.settings });
 		const expandParentDates = this.settings.autoExpandParentTaskDateRange;
-		const base = rules.some(automationRuleUsesNative) ? this.getTableFilePropertySnapshot(tasks) : null;
+		const base = rules.some(triggersOnly ? rule => hasNativeCondition(rule.target) : automationRuleUsesNative) ? this.getTableFilePropertySnapshot(tasks) : null;
 		return {
 			moveVault: this.app.vault,
 			weekNumbering: localWeekNumbering(this.settings.weeklyNoteFormat),
@@ -24004,7 +24009,7 @@ export default class OperonPlugin extends Plugin {
 			fileRenameState: (task, destination) => {
 				const path = task.primary.filePath;
 				if (this.app.vault.getAbstractFileByPath(destination)) return 'occupied';
-				if (tasks.some(other => other.operonId !== task.operonId && other.primary.filePath === path)
+				if (this.indexer.getTaskIdsInFileSnapshot(path).some(id => id !== task.operonId)
 					|| Object.values(this.app.metadataCache.resolvedLinks).some(links => links[path])) return 'unknown';
 				return this.app.vault.getAbstractFileByPath(path) instanceof TFile ? 'available' : 'unknown';
 			},

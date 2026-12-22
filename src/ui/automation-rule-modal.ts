@@ -1,3 +1,4 @@
+import { conditionSignature } from '../core/filter-evaluator';
 import { isWeekNumberOperator } from '../core/calendar-row-week';
 import { App, Modal, Notice, setIcon } from 'obsidian';
 import type { AutomationChangePlan, AutomationPlanIssue, AutomationPreviewTaskIds, MovePlanOptions } from '../core/automation-change-plan';
@@ -98,17 +99,6 @@ function canMatchType(node: FilterNode, type: 'file' | 'inline', expected = true
 	const childExpected = node.logic === 'none' ? !expected : expected;
 	const possible = (child: FilterNode) => canMatchType(child, type, childExpected);
 	return (node.logic === 'all') === childExpected ? node.children.every(possible) : node.children.some(possible);
-}
-
-function conditionSignature(node: FilterNode): string {
-	if ('children' in node) {
-		const children = node.children.map(conditionSignature).sort();
-		return '[' + [JSON.stringify(node.logic), ...children].join(',') + ']';
-	}
-	const { field, fieldType, operator, value, values } = node;
-	const operand = operator === 'isAnyOf' || operator === 'isNoneOf' ? values?.slice().sort()
-		: field === 'trackedOn' && operator === 'between' ? values : NO_VALUE_OPERATORS.has(operator) ? undefined : value;
-	return JSON.stringify([field, fieldType, operator, operand]);
 }
 
 export function shouldRunSavedRule(previous: AutomationRule | undefined, saved: AutomationRule, ctx: ActionEditorContext): boolean {

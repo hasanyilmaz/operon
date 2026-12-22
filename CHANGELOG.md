@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Improved
+
+- **Auto** rules skip unrelated edits. For example, changing **Scheduled** no longer makes a rule that watches **Type** scan your tasks.
+
+### Changed
+
+- When you create or edit tasks, **Auto** acts only on tasks that start matching the trigger group and meet the rule’s **Scope**. Entering Scope alone no longer triggers a run.
+- Saving or enabling an **Auto** rule checks existing matches once. Rules with relative date triggers also check current matches when you open the vault, except for rules that move files.
+
 ### Fixed
 
 - Fixed task counts showing **Could not calculate** in the automation editor while the task index was recovering, even when up-to-date task data was available.
@@ -18,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,355/5,355** local regression tests and **433/433** automation tests.
+- Passed **5,355/5,355** local regression tests and **444/444** automation tests.
 
 ## [4.11.1] - 2026-12-21
 

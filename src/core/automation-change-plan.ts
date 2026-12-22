@@ -3,11 +3,11 @@ import { planVaultFileMoves, type PlannedVaultFileMove } from '../storage/vault-
 import type { WeekNumbering } from './calendar-row-week';
 import { canonicalizeLocalDatetime } from './local-time';
 import type { IndexedTask } from '../types/fields';
-import type { FilterGroup, FilterFieldType, FilterSetCondition, OperonSettings } from '../types/settings';
+import type { FilterFieldType, FilterSetCondition, OperonSettings } from '../types/settings';
 import { resolveAutomationWorkflowStatus, resolveReverseWorkflowFromTerminalDate, resolveWorkflowStatus, shouldTriggerOneShotAutomation } from '../types/pipeline';
 import { isOperonExcludedPath } from './operon-path-exclusions';
 import { DEFAULT_MOVE_CONFIRMATION, type MoveConfirmation, createAutomationConditionValidator, hasFileTaskMove, isFileTaskMove, type AutomationAction, type AutomationConfirmation, type AutomationRule } from './automation-rules';
-import { getOperatorsForField, prepareFilterGroupMatcher, type FilterEvaluationOptions } from './filter-evaluator';
+import { conditionSignature, getOperatorsForField, prepareFilterGroupMatchers, type FilterEvaluationOptions } from './filter-evaluator';
 import { parseDependencyIdList, getDependencyEdgeForField, validateDependencyEdgeSet,
 	resolveActiveBlockers, resolveDependencyStatusChangeAttempt, isScheduledDependencyPlanningTransition } from './dependency-graph';
 import { parseRepeatRule, serializeRepeatRule } from './repeat-rule';
@@ -705,7 +705,7 @@ function combineBatches(ctx: PlanContext, batches: IntentBatch[], issues: Automa
 	}
 }
 
-function automationFilters(snapshot: AutomationPlanSnapshot) {
+function automationFilters(snapshot: AutomationPlanSnapshot, shareConditions = false) {
 	const nativeFields = new Map(snapshot.native?.fields.map(field => [field.key, field]));
 	const options: FilterEvaluationOptions = { today: snapshot.asOf.slice(0, 10), pipelines: snapshot.settings.pipelines,
 		weekStart: snapshot.settings.calendarWeekStart,
@@ -714,7 +714,7 @@ function automationFilters(snapshot: AutomationPlanSnapshot) {
 	const pins = snapshot.pins;
 	const invalidCondition = createAutomationConditionValidator(snapshot.settings.projectSerialScopes);
 	const readableConditions = new WeakMap<FilterSetCondition, boolean>();
-	const matcher = (root: FilterGroup) => prepareFilterGroupMatcher(root, snapshot.tasks, pins && { isPinned: id => pins.has(id) }, options, (condition, task) => {
+	const matcher = prepareFilterGroupMatchers(snapshot.tasks, pins && { isPinned: id => pins.has(id) }, options, (condition, task) => {
 		if (condition.field === 'pinned') return pins !== null;
 		if (!condition.field.startsWith('file.property:')) {
 			let readable = readableConditions.get(condition);
@@ -730,7 +730,7 @@ function automationFilters(snapshot: AutomationPlanSnapshot) {
 		if (!field || field.unavailable || field.type !== condition.fieldType) return false;
 		const cell = snapshot.native?.getCell(task, field.key);
 		return !!cell?.nativeState && cell.readOnlyReason !== 'unavailable' && cell.readOnlyReason !== 'type-conflict';
-	});
+	}, shareConditions);
 	return { matcher, invalidCondition, nativeFields };
 }
 
@@ -738,7 +738,45 @@ function fileTask(task: IndexedTask): boolean {
 	return task.primary.format === 'yaml' && task.primary.filePath.toLowerCase().endsWith('.md');
 }
 
-/** Use the same three-valued filters for baseline, transitions and final planning. */
+export type TriggerRead = (rule: AutomationRule, ids?: Iterable<string>) => {
+	matches: ReadonlyMap<string, boolean | undefined>;
+	previous: (task: IndexedTask) => boolean | undefined;
+};
+
+/** Share condition results within one event. Context tasks are not automatically candidates. */
+export function prepareAutomationTriggers(snapshot: AutomationPlanSnapshot): TriggerRead {
+	const { matcher, invalidCondition } = automationFilters(snapshot, true);
+	const shared = new Map<string, (ids?: Iterable<string>) => ReturnType<TriggerRead>>();
+	const tasks = new Map<string, IndexedTask | undefined>();
+	for (const task of snapshot.tasks) {
+		const id = task.operonId;
+		tasks.set(id, snapshot.unavailableIds.has(id) || tasks.has(id) ? undefined : task);
+	}
+	return (rule, ids) => {
+		const key = conditionSignature(rule.target);
+		let read = shared.get(key);
+		if (!read) {
+			const test = invalidCondition(rule.target) ? undefined : matcher(rule.target);
+			const evaluate = (task: IndexedTask) => {
+				const truth = test?.(task);
+				return truth === 'true' ? true : truth === 'false' ? false : undefined;
+			};
+			const matches = new Map<string, boolean | undefined>();
+			read = selected => {
+				for (const id of selected ?? tasks.keys()) {
+					if (matches.has(id)) continue;
+					const task = tasks.get(id);
+					matches.set(id, task && evaluate(task));
+				}
+				return { matches, previous: evaluate };
+			};
+			shared.set(key, read);
+		}
+		return read(ids);
+	};
+}
+
+/** Router checks include scope. Trigger admission reads only the target above. */
 export function fileTaskMoveMatches(snapshot: AutomationPlanSnapshot, rule: AutomationRule, ids?: ReadonlySet<string>) {
 	const { matcher, invalidCondition } = automationFilters(snapshot);
 	const scope = matcher(rule.scope), target = matcher(rule.target);
@@ -762,7 +800,7 @@ export function fileTaskMoveMatches(snapshot: AutomationPlanSnapshot, rule: Auto
 	return matches;
 }
 
-/** Explicit saves use the entire scope. For moves, a set contains only new entries. */
+/** Only explicit full evaluations use 'all'. An event carries the exact candidates for each rule. */
 export type AutoTriggers = ReadonlyMap<string, ReadonlySet<string> | 'all'>;
 
 export interface MovePlanOptions {
@@ -772,11 +810,6 @@ export interface MovePlanOptions {
 	admitMove?: (task: IndexedTask, rule: AutomationRule) => boolean;
 }
 
-export interface AutomationPlanOptions extends MovePlanOptions {
-	/** A late event must still match its original rule before it can admit the other tasks. */
-	recheck?: ReadonlySet<string>;
-}
-
 function exceeds(limit: AutomationConfirmation | MoveConfirmation, count: number): boolean {
 	return limit === 'always' ? count > 0 : typeof limit === 'number' && count > limit;
 }
@@ -784,7 +817,7 @@ function exceeds(limit: AutomationConfirmation | MoveConfirmation, count: number
 /** The caller chooses rules for a draft or a run. All matchers and actions read one original graph. */
 export function planAutomationChanges(
 	snapshot: AutomationPlanSnapshot, rules: readonly AutomationRule[], confirmation: AutomationConfirmation,
-	triggerTasks?: AutoTriggers, moveOptions?: AutomationPlanOptions,
+	triggerTasks?: AutoTriggers, moveOptions?: MovePlanOptions,
 ): AutomationChangePlan {
 	const tasks = new Map(snapshot.tasks.map(task => [task.operonId, task]));
 	const issues: AutomationPlanIssue[] = [];
@@ -809,9 +842,9 @@ export function planAutomationChanges(
 			// A draft can still preview Scope and Triggers, never its companion actions.
 			if (!snapshot.includePreviewTaskIds) continue;
 		}
-		const scope = matcher(rule.scope);
 		const trigger = triggerTasks?.get(rule.id);
 		if (triggerTasks && !trigger) continue;
+		const scope = matcher(rule.scope);
 		if (trigger && trigger !== 'all' && !move && !Array.from(trigger).some(id => {
 			const task = tasks.get(id);
 			return task && scope(task) !== 'false';
@@ -825,11 +858,7 @@ export function planAutomationChanges(
 		if (invalidTarget) issues.push({ reason: 'condition-unavailable', field: 'target', ruleId: rule.id, ...invalidTarget });
 		if (invalidScope) continue;
 		const target = invalidTarget ? null : matcher(rule.target);
-		if (trigger && trigger !== 'all' && !move && moveOptions?.recheck?.has(rule.id) && !Array.from(trigger).some(id => {
-			const task = tasks.get(id);
-			return task && scope(task) === 'true' && target?.(task) === 'true';
-		})) continue;
-		const candidates = move && trigger && trigger !== 'all' ? trigger : tasks.keys();
+		const candidates = trigger && trigger !== 'all' ? trigger : tasks.keys();
 		for (const id of candidates) {
 			const task = tasks.get(id);
 			if (!task || (move && (!fileTask(task) || moveOptions?.protectedFile?.(task)

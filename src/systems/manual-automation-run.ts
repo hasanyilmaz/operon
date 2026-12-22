@@ -1,5 +1,5 @@
 import { TFile, type Vault } from 'obsidian';
-import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers, AutomationPlanOptions } from '../core/automation-change-plan';
+import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers, MovePlanOptions } from '../core/automation-change-plan';
 import { automationRuleIdentity, automationRuleUsesNative, automationRuleVersion, currentAutomationRules, hasFileTaskMove, readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
 import { readFileTaskPropertyDocument } from '../core/file-task-property-draft';
 import type { AutomationFileMoves, WaitingMove } from './automation-file-moves';
@@ -7,25 +7,25 @@ import type { OperonIndexer } from '../indexer/indexer';
 import type { OperonStorage } from '../storage/operon-storage';
 
 // Only independent actions can be planned without a workflow, dependency or repeat graph.
-const localMoveFields = new Set(['tags', 'pinned', 'priority', 'description', 'note', 'taskIcon']);
+const localActionFields = new Set(['tags', 'pinned', 'priority', 'description', 'note', 'taskIcon', 'taskColor']);
 
-export function selectMoveInputs(rules: readonly AutomationRule[], triggers: AutoTriggers | undefined,
+export function selectAutomationInputs(rules: readonly AutomationRule[], triggers: AutoTriggers | undefined,
 	index: Pick<OperonIndexer, 'getTask' | 'secondary'>): Set<string> | undefined {
 	if (!triggers) return;
 	const ids = new Set<string>();
 	let aggregates = false;
 	for (const rule of rules) {
 		const entries = triggers.get(rule.id);
-		if (entries === 'all' || !hasFileTaskMove(rule)) return;
+		if (entries === 'all') return;
 		for (const action of rule.actions) {
 			if (action.operation === 'move') continue;
-			if (!localMoveFields.has(action.field)) return;
+			if (!localActionFields.has(action.field)) return;
 			if (action.field !== 'pinned') aggregates = true;
 		}
 		for (const id of entries ?? []) ids.add(id);
 	}
 	// A native condition can depend on field types discovered in other files.
-	if (rules.some(rule => rule.actions.length > 1) && rules.some(automationRuleUsesNative)) return;
+	if (rules.some(automationRuleUsesNative) && rules.some(rule => !hasFileTaskMove(rule) || rule.actions.length > 1)) return;
 	if (aggregates) {
 		// Aggregate projection trims parent IDs. The secondary index retains the raw spelling.
 		for (const id of ids) if (index.getTask(id)?.fieldValues.parentTask) return;
@@ -88,8 +88,8 @@ export interface AutomationRunPorts {
 	settingsRevision?(): unknown;
 	now(): string;
 	plan(rules: AutomationRule[], confirmation: AutomationRulesSettings['confirmation'], asOf: string,
-		triggers: AutoTriggers | undefined, getFrontmatter: AutomationPlanSnapshot['getFrontmatter'] | undefined, actionReferenceDay: string, moves?: AutomationPlanOptions): AutomationChangePlan;
-	moveProtection?(): Promise<AutomationPlanOptions['protectedFile']>;
+		triggers: AutoTriggers | undefined, getFrontmatter: AutomationPlanSnapshot['getFrontmatter'] | undefined, actionReferenceDay: string, moves?: MovePlanOptions): AutomationChangePlan;
+	moveProtection?(): Promise<MovePlanOptions['protectedFile']>;
 	moveRevision?(): string;
 	updateApproval?(plan: AutomationChangePlan | null, rules: AutomationRule[]): void;
 	planAutoIfNoChanges?(rules: readonly AutomationRule[], triggers: AutoTriggers): AutomationChangePlan | null;
@@ -226,7 +226,7 @@ export class AutomationRunner {
 			let indexPending = false;
 			const { plan, sources } = await planWithYamlSources(ports.vault, getFrontmatter => {
 				const calculated = ports.plan(rules, settings.confirmation, asOf, triggers, getFrontmatter, actionReferenceDay,
-					hasMoves || batch?.recheck ? { confirmation: settings.moveConfirmation, protectedFile, admitMove: observation?.matched, recheck: batch?.recheck } : undefined);
+					hasMoves ? { confirmation: settings.moveConfirmation, protectedFile, admitMove: observation?.matched } : undefined);
 				indexPending = calculated.issues.some(issue => issue.reason === 'index-unavailable') && ports.indexSettling?.() === true;
 				return calculated;
 			});
