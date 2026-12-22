@@ -7,13 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed task counts showing **Could not calculate** in the automation editor while the task index was recovering, even when up-to-date task data was available.
+- If the index is still updating a note needed for an **Auto** run, Operon waits and rechecks the affected tasks before making any changes.
+
 ### Removed
 
 - Removed unnecessary background **Auto** notices during task edits. Operon still alerts you to conflicting edits and failed saves.
 
 ### Validation
 
-- Passed **5,354/5,354** local regression tests and **415/415** automation tests.
+- Passed **5,355/5,355** local regression tests and **433/433** automation tests.
 
 ## [4.11.1] - 2026-12-21
 

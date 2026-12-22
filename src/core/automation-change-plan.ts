@@ -772,6 +772,11 @@ export interface MovePlanOptions {
 	admitMove?: (task: IndexedTask, rule: AutomationRule) => boolean;
 }
 
+export interface AutomationPlanOptions extends MovePlanOptions {
+	/** A late event must still match its original rule before it can admit the other tasks. */
+	recheck?: ReadonlySet<string>;
+}
+
 function exceeds(limit: AutomationConfirmation | MoveConfirmation, count: number): boolean {
 	return limit === 'always' ? count > 0 : typeof limit === 'number' && count > limit;
 }
@@ -779,7 +784,7 @@ function exceeds(limit: AutomationConfirmation | MoveConfirmation, count: number
 /** The caller chooses rules for a draft or a run. All matchers and actions read one original graph. */
 export function planAutomationChanges(
 	snapshot: AutomationPlanSnapshot, rules: readonly AutomationRule[], confirmation: AutomationConfirmation,
-	triggerTasks?: AutoTriggers, moveOptions?: MovePlanOptions,
+	triggerTasks?: AutoTriggers, moveOptions?: AutomationPlanOptions,
 ): AutomationChangePlan {
 	const tasks = new Map(snapshot.tasks.map(task => [task.operonId, task]));
 	const issues: AutomationPlanIssue[] = [];
@@ -820,6 +825,10 @@ export function planAutomationChanges(
 		if (invalidTarget) issues.push({ reason: 'condition-unavailable', field: 'target', ruleId: rule.id, ...invalidTarget });
 		if (invalidScope) continue;
 		const target = invalidTarget ? null : matcher(rule.target);
+		if (trigger && trigger !== 'all' && !move && moveOptions?.recheck?.has(rule.id) && !Array.from(trigger).some(id => {
+			const task = tasks.get(id);
+			return task && scope(task) === 'true' && target?.(task) === 'true';
+		})) continue;
 		const candidates = move && trigger && trigger !== 'all' ? trigger : tasks.keys();
 		for (const id of candidates) {
 			const task = tasks.get(id);

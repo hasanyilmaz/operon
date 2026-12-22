@@ -68,6 +68,7 @@ export function createAutomationSourceObserver(index: OperonIndexer, events: Aut
 
 interface Change { resume?: WaitingMove; silent?: boolean; removed?: number; source?: { before?: TaskImage; sequence: number }; pin?: boolean }
 interface Pin { pinned: boolean; updatedAt: string }
+interface IndexWait extends AutoRunBatch { paths: Set<string>; notified: boolean }
 interface MoveMembership {
 	rule: AutomationRule;
 	graph: boolean;
@@ -85,6 +86,7 @@ interface EventPorts {
 	settled(): boolean;
 	settle(): Promise<void>;
 	currentPath(id: string): string | undefined;
+	sourceCurrent(path: string): boolean;
 	today(): string;
 	foreground(): boolean;
 	run(take: () => Promise<AutoRunBatch>): Promise<unknown>;
@@ -102,6 +104,8 @@ export class AutoAutomationEvents {
 	private pending = new Map<string, Map<string, Change>>();
 	private inFlight?: AutoRunBatch;
 	private retry?: AutoRunBatch & { retryUntil: number };
+	private readonly waiting = new Set<IndexWait>();
+	private awaitingSettlement = false;
 	private retryTimer?: WindowTimeoutHandle;
 	private retryReady = false;
 	private dayRules = new Set<string>();
@@ -136,6 +140,10 @@ export class AutoAutomationEvents {
 			this.moves.delete(id);
 			this.pending.delete(id);
 			this.retry?.rules.delete(id);
+			for (const wait of this.waiting) {
+				wait.rules.delete(id);
+				if (!wait.rules.size) this.waiting.delete(wait);
+			}
 			this.inFlight?.rules.delete(id);
 			this.pendingFullScope.delete(id);
 			this.deferred.rules.delete(id);
@@ -205,7 +213,7 @@ export class AutoAutomationEvents {
 			const change = changes?.get(id);
 			const fresh = !state.matched.has(id) && (change?.source || change?.pin !== undefined || state.graph && changes?.size);
 			if (!fresh && !change?.resume && !this.pendingFullScope.has(ruleId)
-				&& ![this.inFlight, this.retry, this.deferred].some(batch => {
+				&& ![this.inFlight, this.retry, this.deferred, ...this.waiting].some(batch => {
 					const ids = batch?.rules.get(ruleId);
 					return ids === 'all' || ids?.has(id);
 				})) continue;
@@ -260,13 +268,53 @@ export class AutoAutomationEvents {
 	}
 
 	/** Retain trigger identities only. All scope, target and source reads are repeated before approval. */
-	deferIndexRetry(batch: AutoRunBatch, confirmAgain: boolean): boolean {
+	deferIndexRetry(batch: AutoRunBatch, confirmAgain: boolean, pending: () => Set<string>): boolean {
 		if (this.disposed || this.inFlight !== batch || !batch.rules.size) return false;
+		const rules = new Map(batch.rules);
+		for (const id of batch.recheck ?? []) rules.delete(id);
+		if (!rules.size) return false;
 		const now = Date.now();
 		const retryUntil = batch.retryUntil ?? now + 5000;
-		if (now >= retryUntil) return false;
-		this.retry = { rules: new Map(batch.rules), held: batch.held, confirmAgain, retryUntil };
+		if (now >= retryUntil) {
+			const wait = { rules, held: batch.held, confirmAgain, paths: pending(), notified: true };
+			for (const previous of this.waiting) {
+				if (previous.paths.size !== wait.paths.size || [...previous.paths].some(path => !wait.paths.has(path))) continue;
+				this.mergeTriggers(wait, previous);
+				this.waiting.delete(previous);
+			}
+			this.waiting.add(wait);
+			// A scan may already have finished between the failed preparation and registration.
+			this.wakeWaiting();
+			return true;
+		}
+		this.retry = { rules, held: batch.held, confirmAgain, retryUntil };
 		this.armRetry(batch.retryUntil === undefined ? 350 : retryUntil - now);
+		return true;
+	}
+
+	private wakeWaiting(sources?: ReadonlySet<string>): void {
+		let relevant = false;
+		for (const wait of this.waiting) {
+			if (!sources) wait.notified = true;
+			else for (const path of sources) if (wait.paths.has(path)) { wait.notified = true; break; }
+			relevant ||= wait.notified;
+		}
+		if (!relevant || this.awaitingSettlement) return;
+		if (!this.ports.settled()) {
+			this.awaitingSettlement = true;
+			void this.ports.settle().then(() => {
+				this.awaitingSettlement = false;
+				if (this.waiting.size && this.ports.settled()) this.schedule();
+			}).catch(error => this.ports.error(error));
+		} else this.schedule();
+	}
+
+	private ready(wait: IndexWait): boolean {
+		if (!wait.notified) return false;
+		for (const path of wait.paths) if (!this.ports.sourceCurrent(path)) {
+			wait.notified = false;
+			return false;
+		}
 		return true;
 	}
 
@@ -289,7 +337,7 @@ export class AutoAutomationEvents {
 		if (this.disposed || this.inFlight !== batch || this.ports.foreground()
 			|| (!batch.hasMoves && !Array.from(batch.rules.values()).includes('all'))) return false;
 		// Retain trigger identities only. The runner rebuilds both the plan and physical work on return.
-		this.deferred = { rules: new Map(batch.rules), held: batch.held, confirmAgain: alreadyShown || batch.confirmAgain };
+		this.deferred = { rules: new Map(batch.rules), held: batch.held, recheck: batch.recheck, confirmAgain: alreadyShown || batch.confirmAgain };
 		return true;
 	}
 
@@ -321,12 +369,18 @@ export class AutoAutomationEvents {
 		}
 	}
 
-	reconcile(ids: Iterable<string>, baseline = false): void {
+	reconcile(ids: Iterable<string>, baseline = false, source?: string | readonly string[]): void {
 		if (!this.watching) return;
 		this.routerMatches.clear();
 		const sequence = ++this.sequence;
+		// A successful scan can have no task IDs, including a formerly unreadable empty file.
+		const sources = this.waiting.size && !baseline ? new Set(typeof source === 'string' ? [source] : source) : undefined;
 		for (const id of ids) {
 			const before = this.known.get(id), next = this.ports.image(id);
+			if (sources && !source) {
+				const path = this.ports.currentPath(id);
+				if (path) sources.add(path);
+			}
 			if (!next) {
 				this.known.delete(id);
 				this.ownPins.delete(id);
@@ -345,6 +399,7 @@ export class AutoAutomationEvents {
 				this.record(id, change => { change.silent = true; }, false, true);
 			}
 		}
+		if (this.waiting.size) this.wakeWaiting(sources);
 		if (this.retry && this.ports.settled()) this.armRetry(Math.min(100, Math.max(0, this.retry.retryUntil - Date.now())));
 	}
 
@@ -385,7 +440,8 @@ export class AutoAutomationEvents {
 			}).catch(error => this.ports.error(error));
 		}
 		if (this.scheduled) return;
-		if (!this.retryReady && !this.pending.size && !this.pendingFullScope.size && !(this.deferred.rules.size && this.ports.foreground())) return;
+		if (!this.retryReady && !this.pending.size && !this.pendingFullScope.size && !(this.deferred.rules.size && this.ports.foreground())
+			&& !(this.waiting.size && this.ports.settled() && [...this.waiting].some(wait => this.ready(wait)))) return;
 		this.scheduled = true;
 		void this.ports.run(async () => {
 			if (!this.retry) await this.ports.settle();
@@ -400,16 +456,26 @@ export class AutoAutomationEvents {
 		});
 	}
 
+	private mergeTriggers(batch: AutoRunBatch, other: AutoRunBatch): void {
+		for (const [id, triggers] of other.rules) {
+			const existing = batch.rules.get(id);
+			batch.rules.set(id, existing === 'all' || triggers === 'all' ? 'all' : new Set([...existing ?? [], ...triggers]));
+		}
+		for (const [id, move] of other.held ?? []) (batch.held ??= new Map()).set(id, move);
+		batch.confirmAgain ||= other.confirmAgain;
+	}
+
 	private take(): AutoRunBatch {
 		const batch = this.deferred;
 		this.deferred = { rules: new Map(), confirmAgain: false };
-		if (this.retry) {
-			for (const [id, triggers] of this.retry.rules) {
-				const existing = batch.rules.get(id);
-				batch.rules.set(id, existing === 'all' || triggers === 'all' ? 'all' : new Set([...existing ?? [], ...triggers]));
-			}
-			for (const [id, move] of this.retry.held ?? []) (batch.held ??= new Map()).set(id, move);
-			batch.confirmAgain ||= this.retry.confirmAgain;
+		if (!this.retryReady && this.waiting.size && this.ports.settled()) for (const wait of this.waiting) {
+			if (!this.ready(wait)) continue;
+			this.waiting.delete(wait);
+			for (const id of wait.rules.keys()) (batch.recheck ??= new Set()).add(id);
+			this.mergeTriggers(batch, wait);
+		}
+		if (this.retry && (this.retryReady || !batch.recheck)) {
+			this.mergeTriggers(batch, this.retry);
 			batch.retryUntil = this.retry.retryUntil;
 			this.clearRetry();
 		}
@@ -499,6 +565,7 @@ export class AutoAutomationEvents {
 
 	private clear(): void {
 		this.clearRetry();
+		this.waiting.clear();
 		this.pending.clear(); this.known.clear(); this.pins.clear(); this.moves.clear();
 		this.ownSources.clear(); this.ownPins.clear(); this.activating.clear();
 		this.pendingFullScope.clear(); this.deferred = { rules: new Map(), confirmAgain: false };

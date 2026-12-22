@@ -64,7 +64,7 @@ import { prepareCreationCommit, type PreparedCreationContent } from './src/core/
 import { creationDraftParentFields, CreationDraftProperties, type CreationDraftPropertyContext, type CreationDraftFieldInput } from './src/core/task-creation-draft-properties';
 import { PreparedTaskCreatorDraft, type PreparedTaskCreatorSubmission, type PreparedCreatorResult } from './src/ui/task-creator-prepared-draft';
 import { getNativePropertyIndex } from './src/indexer/native-property-index';
-import { fileTaskMoveMatches, planAutomationChanges, type AutomationChangePlan, type AutomationPlanSnapshot, type AutoTriggers, type MovePlanOptions } from './src/core/automation-change-plan';
+import { fileTaskMoveMatches, planAutomationChanges, type AutomationChangePlan, type AutomationPlanSnapshot, type AutoTriggers, type AutomationPlanOptions } from './src/core/automation-change-plan';
 import { automationRuleUsesNative, automationRuleVersion, currentAutomationRules, isAutomationRulesSettings, readAutomationRules, type AutomationRule, type AutomationConfirmation } from './src/core/automation-rules';
 import { AutomationRuleMembership } from './src/systems/automation-rule-membership';
 import { AutomationFileMoves, type WaitingMove } from './src/systems/automation-file-moves';
@@ -17667,10 +17667,11 @@ export default class OperonPlugin extends Plugin {
 	}
 
 	private initializeIndexV8ManifestMonitor(): void {
-		const win = getActiveWindow();
-		const doc = getActiveDocument();
+		const win = getOwnerWindow(this.app.workspace.containerEl);
+		const doc = win.document;
 		const checkVisible = (): void => {
 			if (doc.hidden) return;
+			this.indexer.resumeIndexV8Wait();
 			void this.checkIndexV8ManifestStat();
 		};
 		const checkVisibleAfterResume = (): void => {
@@ -23755,7 +23756,7 @@ export default class OperonPlugin extends Plugin {
 			settle: () => this.indexer.awaitRamSettlement(), children: id => this.indexer.secondary.getChildIds(id),
 			unavailableIds: () => this.indexer.getUnavailableTaskIds(),
 			unavailable: id => this.indexer.hasDuplicateOperonIdConflict(id) || this.indexer.isTaskSourceTransitionActive(id),
-			generation: () => this.indexer.getGeneration(), verified: () => this.indexer.getLiveReadAuthoritySnapshot().state === 'verified',
+			generation: () => this.indexer.getGeneration(), verified: () => this.indexer.isAutomationIndexReady(),
 		});
 		const events = this.autoAutomationEvents = new AutoAutomationEvents({
 			configDir: this.app.vault.configDir,
@@ -23773,6 +23774,7 @@ export default class OperonPlugin extends Plugin {
 			settled: () => this.indexer.getLiveReadAuthoritySnapshot().settled,
 			settle: async () => { await this.indexer.awaitRamSettlement(); },
 			currentPath: id => this.indexer.getTask(id)?.primary.filePath,
+			sourceCurrent: path => this.indexer.isAutomationSourceCurrent(path),
 			today: localToday, foreground,
 			run: take => this.runAutomation(take),
 			error: error => console.error('Operon: automatic task observation failed', error),
@@ -23782,7 +23784,7 @@ export default class OperonPlugin extends Plugin {
 		this.startupAutomationRuns.clear();
 		this.register(this.indexer.subscribeIndexReconciliation(event => {
 			if (event.kind === 'full') events.rebase();
-			else events.reconcile(event.affectedOperonIds);
+			else events.reconcile(event.affectedOperonIds, false, event.sourcePaths);
 			membership.reconcile(event);
 		}));
 		this.register(pins.subscribe(() => events.pinsChanged()));
@@ -23790,7 +23792,7 @@ export default class OperonPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on('create', changed));
 		this.registerEvent(this.app.vault.on('modify', changed));
 		this.registerEvent(this.app.vault.on('rename', changed));
-		this.register(native.subscribeSource(path => events.reconcile(this.indexer.secondary.getTasksInFile(path))));
+		this.register(native.subscribeSource(path => events.reconcile(this.indexer.secondary.getTasksInFile(path), false, path)));
 		registerWorkspaceDayRefresh(this, this.app, () => {
 			events.wake();
 			if (this.backgroundAutomationApproval && !foreground()) this.backgroundAutomationApproval();
@@ -23890,8 +23892,9 @@ export default class OperonPlugin extends Plugin {
 					permit = owned;
 					try { return await operation(); } finally { permit = undefined; }
 				}),
-				indexSettling: () => this.indexer.getLiveReadAuthoritySnapshot().state === 'settling',
-				deferIndexRetry: (batch, shown) => this.autoAutomationEvents?.deferIndexRetry(batch, shown) ?? false,
+				indexSettling: () => this.indexer.isAutomationIndexPending(planInputs),
+				deferIndexRetry: (batch, shown) => this.autoAutomationEvents?.deferIndexRetry(batch, shown,
+					() => this.indexer.pendingAutomationSources(planInputs)) ?? false,
 				refreshBatch: batch => this.autoAutomationEvents?.refreshBatch(batch),
 				deferConfirmation: (batch, shown) => this.autoAutomationEvents?.deferConfirmation(batch, shown) ?? false,
 				updateApproval: (plan, rules) => {
@@ -23952,7 +23955,7 @@ export default class OperonPlugin extends Plugin {
 		}
 	}
 
-	async automationMoveProtection(preview = false): Promise<NonNullable<MovePlanOptions['protectedFile']>> {
+	async automationMoveProtection(preview = false): Promise<NonNullable<AutomationPlanOptions['protectedFile']>> {
 		const configs = await this.resolveHistoricalPeriodicParentConfigs();
 		// Avoid parsing the same date paths on every edit. Registry state is always live.
 		const paths = preview ? new Map<string, boolean>() : undefined;
@@ -23970,7 +23973,7 @@ export default class OperonPlugin extends Plugin {
 	/** Drafts use cached frontmatter. Executions supply the source documents used to prepare writes. */
 	planAutomationRules(rules: readonly AutomationRule[], confirmation: AutomationConfirmation,
 		options: Partial<Pick<AutomationPlanSnapshot, 'asOf' | 'actionReferenceDay' | 'getFrontmatter' | 'includePreviewTaskIds'>> & {
-			triggers?: AutoTriggers; moveOptions?: MovePlanOptions; captureInputs?: (tasks?: IndexedTask[]) => void;
+			triggers?: AutoTriggers; moveOptions?: AutomationPlanOptions; captureInputs?: (tasks?: IndexedTask[]) => void;
 		} = {}) {
 		const { triggers } = options;
 		const ids = selectMoveInputs(rules, triggers, this.indexer);
@@ -23983,19 +23986,18 @@ export default class OperonPlugin extends Plugin {
 		{ asOf = localNow(), actionReferenceDay, includePreviewTaskIds, getFrontmatter = task => this.getSourceContextFrontmatter(task.primary.filePath) }:
 			Partial<Pick<AutomationPlanSnapshot, 'asOf' | 'actionReferenceDay' | 'getFrontmatter' | 'includePreviewTaskIds'>>,
 		ids?: ReadonlySet<string>): AutomationPlanSnapshot {
-		const tasks = ids && !rules.some(rule => automationFilterNeedsGraph(rule.scope) || automationFilterNeedsGraph(rule.target))
+		const focused = ids && !rules.some(rule => automationFilterNeedsGraph(rule.scope) || automationFilterNeedsGraph(rule.target));
+		const tasks = focused
 			? Array.from(ids, id => this.indexer.getTask(id)).filter((task): task is IndexedTask => !!task)
 			: this.indexer.getAllTasks();
 		const catalog = new FilterFieldCatalog({ keyMappings: this.settings.keyMappings, getRootGroup: () => undefined, getSettings: () => this.settings });
 		const expandParentDates = this.settings.autoExpandParentTaskDateRange;
-		const indexState = this.indexer.getLiveReadAuthoritySnapshot();
 		const base = rules.some(automationRuleUsesNative) ? this.getTableFilePropertySnapshot(tasks) : null;
 		return {
 			moveVault: this.app.vault,
 			weekNumbering: localWeekNumbering(this.settings.weeklyNoteFormat),
 			tasks, asOf, actionReferenceDay, includePreviewTaskIds, conditionFields: new Map(catalog.getFieldOptions(true).map(option => [option.field, option.type])),
-			ready: this.startupReady && this.taskCardIndexState === 'ready' && indexState.settled
-				&& indexState.state !== 'unloading' && indexState.state !== 'recovery-required',
+			ready: this.startupReady && this.taskCardIndexState === 'ready' && this.indexer.isAutomationIndexReady(focused ? tasks : undefined),
 			settings: this.settings, pins: this.pinnedCache ? new Set(this.pinnedCache.getPinnedIds()) : null,
 			activeTimerId: this.timeTracker?.getActiveOperonId(),
 			getFrontmatter,
@@ -29360,7 +29362,7 @@ export default class OperonPlugin extends Plugin {
 		this.taskSourceModifyReconciler?.rememberIndexedSource(scan.filePath, (current, content) =>
 			current === file && file.path === scan.filePath && file.stat.mtime === scan.mtime && file.stat.size === scan.sizeBytes
 			&& content === scan.content && this.indexer.getGeneration() === generation && this.indexer.isIndexedSourceCurrent(file)
-			&& this.indexer.getLiveReadAuthoritySnapshot().state === 'verified' && JSON.stringify(this.settings.keyMappings) === mappings
+			&& this.indexer.isAutomationIndexReady() && JSON.stringify(this.settings.keyMappings) === mappings
 				? scan : undefined);
 	}
 

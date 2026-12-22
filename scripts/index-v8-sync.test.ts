@@ -1063,6 +1063,87 @@ async function testPeerWhileHealthy(): Promise<void> {
 	}
 }
 
+async function testRecoveryWaitLifetime(): Promise<void> {
+	// Use the production scheduler with a workspace window distinct from the active popout.
+	{
+		const adapter = new IndexV8MemoryAdapter();
+		const d = syncDevice(adapter);
+		let timer: (() => void) | undefined;
+		const owner = {
+			setTimeout(run: () => void, ms: number) { equal(ms, 1_000); timer = run; return 42; },
+			clearTimeout(id: number) { equal(id, 42); timer = undefined; },
+		};
+		Object.assign(d.app, { workspace: { containerEl: { ownerDocument: { defaultView: owner } } } });
+		const index = new OperonIndexer(d.app, d.storage as never, d.writer, d.store);
+		await index.fullReindex();
+		const active = (index as unknown as { requestIndexV8SyncRecovery(reason: string): Promise<void> }).requestIndexV8SyncRecovery('primary-cas');
+		check(!!timer, 'settle timer must belong to the workspace window');
+		await index.prepareForUnload();
+		await active;
+		equal(timer, undefined);
+	}
+	{
+		const d = await stalledDevice();
+		const late = [...d.timers.values()][0];
+		d.timers.clear();
+		d.adapter.setFile(d.path, d.payload);
+		await d.advance(10_000);
+		await d.indexer.retryIndexV8Recovery();
+		await late();
+		equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+		equal(d.counts.scans, 2, 'late retry callback must not re-enter a recovered index');
+		deepEqual(indexWrites(d.adapter), []);
+	}
+	for (const scenario of ['lost-delay', 'slow-read', 'stalled-read', 'close-delay', 'close-read']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const d = syncDevice(adapter);
+		await d.indexer.fullReindex();
+		const { manifestPayload } = await publishSameContent(adapter, DEVICE_A_TIME);
+		const scheduler = (d.indexer as unknown as { indexV8RecoveryScheduler: { delay(ms: number): Promise<void> } }).indexV8RecoveryScheduler;
+		const delay = scheduler.delay;
+		const load = d.store.load.bind(d.store);
+		let release!: () => void;
+		const blocked = new Promise<void>(resolve => { release = resolve; });
+		let reached!: () => void;
+		const started = new Promise<void>(resolve => { reached = resolve; });
+		let reads = 0;
+		const pauseRead = scenario.endsWith('read');
+		d.store.load = async () => {
+			if (++reads === 1 && pauseRead) { reached(); await blocked; }
+			return load();
+		};
+		if (!pauseRead) scheduler.delay = () => { scheduler.delay = delay; reached(); return blocked; };
+		const sync = (d.indexer as unknown as { requestIndexV8SyncRecovery(reason: string): Promise<void> }).requestIndexV8SyncRecovery('primary-cas');
+		const closes = scenario.startsWith('close');
+		let timer!: ReturnType<typeof setTimeout>;
+		const timeout = new Promise<void>((_, reject) => {
+			timer = setTimeout(() => reject(new Error('recovery stuck: ' + scenario)), 1000);
+		});
+		try {
+			await Promise.race([started, timeout]);
+			if (closes) {
+				await Promise.race([d.indexer.prepareForUnload(), timeout]);
+			} else {
+				await d.advance(999);
+				await d.indexer.retryIndexV8Recovery();
+				equal(reads, pauseRead ? 1 : 0, 'a focus event must not skip the settle delay');
+				await d.advance(1);
+				await d.indexer.retryIndexV8Recovery();
+				if (scenario === 'stalled-read') {
+					await d.advance(59_000); // No focus, visibility or manifest signal.
+				} else if (pauseRead) release();
+			}
+			await Promise.race([sync, timeout]);
+			equal(d.indexer.getLiveReadAuthoritySnapshot().state, closes ? 'unloading' : 'verified');
+			if (!closes) equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+		} finally { clearTimeout(timer); release(); }
+		await new Promise(resolve => setImmediate(resolve));
+		equal(adapter.files.get(paths.manifestPath), manifestPayload);
+		equal(d.timers.size, 0);
+		equal(d.counts.scans, closes ? 1 : 2);
+	}
+}
+
 async function testRecoveryReadAndShutdown(): Promise<void> {
 	const d = await stalledDevice();
 	d.adapter.setFile(d.path, d.payload);
@@ -1554,6 +1635,7 @@ async function run(): Promise<void> {
 	await testMonitorDuringCommit();
 	await testRecoverInSession();
 	await testPeerWhileHealthy();
+	await testRecoveryWaitLifetime();
 	await testRecoveryReadAndShutdown();
 	await testStartupRebuild();
 	await testMarkedRestart();

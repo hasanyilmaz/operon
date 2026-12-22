@@ -1,5 +1,5 @@
 import { TFile, type Vault } from 'obsidian';
-import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers, MovePlanOptions } from '../core/automation-change-plan';
+import type { AutomationChangePlan, AutomationPlanSnapshot, AutoTriggers, AutomationPlanOptions } from '../core/automation-change-plan';
 import { automationRuleIdentity, automationRuleUsesNative, automationRuleVersion, currentAutomationRules, hasFileTaskMove, readAutomationRules, type AutomationRule, type AutomationRulesSettings } from '../core/automation-rules';
 import { readFileTaskPropertyDocument } from '../core/file-task-property-draft';
 import type { AutomationFileMoves, WaitingMove } from './automation-file-moves';
@@ -61,6 +61,7 @@ export interface AutoRunBatch {
 	confirmAgain: boolean;
 	held?: Map<string, WaitingMove>;
 	retryUntil?: number;
+	recheck?: Set<string>;
 	hasMoves?: boolean;
 	refreshApproval?: () => void;
 }
@@ -87,8 +88,8 @@ export interface AutomationRunPorts {
 	settingsRevision?(): unknown;
 	now(): string;
 	plan(rules: AutomationRule[], confirmation: AutomationRulesSettings['confirmation'], asOf: string,
-		triggers: AutoTriggers | undefined, getFrontmatter: AutomationPlanSnapshot['getFrontmatter'] | undefined, actionReferenceDay: string, moves?: MovePlanOptions): AutomationChangePlan;
-	moveProtection?(): Promise<MovePlanOptions['protectedFile']>;
+		triggers: AutoTriggers | undefined, getFrontmatter: AutomationPlanSnapshot['getFrontmatter'] | undefined, actionReferenceDay: string, moves?: AutomationPlanOptions): AutomationChangePlan;
+	moveProtection?(): Promise<AutomationPlanOptions['protectedFile']>;
 	moveRevision?(): string;
 	updateApproval?(plan: AutomationChangePlan | null, rules: AutomationRule[]): void;
 	planAutoIfNoChanges?(rules: readonly AutomationRule[], triggers: AutoTriggers): AutomationChangePlan | null;
@@ -215,7 +216,7 @@ export class AutomationRunner {
 			if (now.slice(0, 10) !== asOf.slice(0, 10)) asOf = now;
 			const hasMoves = rules.some(hasFileTaskMove);
 			if (batch) batch.hasMoves = hasMoves;
-			if (!hasMoves && allowEmptyProof && batch && !batch.confirmAgain && batch.retryUntil === undefined) {
+			if (!hasMoves && allowEmptyProof && batch && !batch.confirmAgain && !batch.recheck && batch.retryUntil === undefined) {
 				const plan = ports.planAutoIfNoChanges?.(rules, batch.rules);
 				if (plan) return { stop: { status: 'finished', plan, applied: 0, uncertain: 0 } as const };
 			}
@@ -225,7 +226,7 @@ export class AutomationRunner {
 			let indexPending = false;
 			const { plan, sources } = await planWithYamlSources(ports.vault, getFrontmatter => {
 				const calculated = ports.plan(rules, settings.confirmation, asOf, triggers, getFrontmatter, actionReferenceDay,
-					hasMoves ? { confirmation: settings.moveConfirmation, protectedFile, admitMove: observation?.matched } : undefined);
+					hasMoves || batch?.recheck ? { confirmation: settings.moveConfirmation, protectedFile, admitMove: observation?.matched, recheck: batch?.recheck } : undefined);
 				indexPending = calculated.issues.some(issue => issue.reason === 'index-unavailable') && ports.indexSettling?.() === true;
 				return calculated;
 			});
@@ -234,7 +235,7 @@ export class AutomationRunner {
 			const preparation = preview?.key === key && preview.work.movePreviewCurrent?.()
 				? preview.work : plan.affectedTaskCount ? await ports.prepare(plan, sources, seriesIds, asOf) : null;
 			if (hasMoves && (revision !== ports.moveRevision?.() || ports.indexSettling?.())) indexPending = true;
-			const reason = indexPending ? 'index-pending' as const : typeof preparation === 'string' ? preparation : undefined;
+			const reason = typeof preparation === 'string' ? preparation : indexPending ? 'index-pending' as const : undefined;
 			const work = !reason && typeof preparation === 'object' ? preparation : null;
 			return { rules, plan, work, reason, hasMoves, observation, policy: settings.confirmation, limit, key };
 		};

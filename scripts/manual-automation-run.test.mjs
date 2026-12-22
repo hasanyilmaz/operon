@@ -181,7 +181,7 @@ async function fixture(files, opts = {}) {
 		}, app),
 		available: () => true, now: () => f.now ?? asOf, settings: opts.readRules ?? (() => structuredClone(config)),
 		plan: (saved, policy, clock, triggers, getFrontmatter = t => frontmatter.get(t.operonId), actionReferenceDay, moveOptions, includePreviewTaskIds = false) => planAutomationChanges({ moveVault: vault, actionReferenceDay, includePreviewTaskIds, tasks: [...tasks.values()], settings, asOf: clock, ready: f.planReady?.() ?? f.known,
-			conditionFields: new Map([['__taskDataType', 'text'], ['taskIcon', 'text'], ['description', 'text'], ['pinned', 'pinned'], ['dateDue', 'date'], ['tags', 'tags'], ['projectSerialScope', 'projectSerialScope'], ['blockedBy','list'], ['status','text']]), pins: new Set(pins.getPinnedIds()), activeTimerId: null,
+			conditionFields: new Map([['__taskDataType', 'text'], ['taskIcon', 'text'], ['taskType', 'text'], ['description', 'text'], ['pinned', 'pinned'], ['dateDue', 'date'], ['tags', 'tags'], ['projectSerialScope', 'projectSerialScope'], ['blockedBy','list'], ['status','text']]), pins: new Set(pins.getPinnedIds()), activeTimerId: null,
 			unavailableIds: new Set(duplicates.keys()), getDuplicateInstances: idx.getAllDuplicateInstanceSnapshots,
 			getInlineList: (task, name) => propertyIndex.readMappedInlineList(task, name), getFrontmatter, getRepeatSkipDates: () => [], native: f.native,
 			fileRenameState: (_, dest) => records.has(dest) ? 'occupied' : 'available',
@@ -193,7 +193,7 @@ async function fixture(files, opts = {}) {
 			const inputs = (!plan.changes.length || f.localMoveInputs) && plan.fileMoves
 				? plan.fileMoves.map(move=>tasks.get(move.taskId)).filter(Boolean) : [...tasks.values()];
 			const work = await prepareAutomationWork(plan, { app, writer, settings, pins, yamlSources, repeatStore, recurrence, seriesIds, asOf, native: f.native, getTask: idx.getTask, allTasks: inputs,
-				readState: captureAutomationReadState(vault, idx, pins, inputs, plan.changes, () => JSON.stringify(settings.projectSerialScopes), f.events?.watching), indexed: () => !f.staleIndex,
+				readState: captureAutomationReadState(vault, idx, pins, inputs, plan.changes, () => JSON.stringify(settings.projectSerialScopes), f.events?.watching), indexed: file => !f.staleIndex || !!f.stalePath && f.stalePath !== file.path,
 				validPath: async () => true, buffersMatch: name => name !== f.dirty, sync: () => { if (f.syncThrows) throw Error('lost editor acknowledgement'); return true; }, permit: () => permit,
 				withSources: (_, allowed, operation) => operation(allowed),
 				moving: f.moving, observeSource: f.observeSource, observePin: f.observePin,
@@ -208,7 +208,7 @@ async function fixture(files, opts = {}) {
 		confirm: async (plan, rules) => { f.prompts.push([plan, rules]); return f.confirm ? await f.confirm() : 'apply'; },
 		refreshBatch: batch => f.events?.refreshBatch(batch),
 		indexSettling: () => !f.known,
-		deferIndexRetry: (batch, shown) => f.events?.deferIndexRetry(batch, shown) ?? false,
+		deferIndexRetry: (batch, shown) => f.events?.deferIndexRetry(batch, shown, () => new Set(f.staleIndex ? [f.stalePath ?? 'Task.md'] : [])) ?? false,
 		deferConfirmation: (batch, shown) => f.events?.deferConfirmation(batch, shown) ?? false,
 		deactivate: saved => deactivateAutomationRules({
 			getSettings: () => ({ automationRules: config }), saveAutomationRules: async (prior, next) => {
@@ -719,6 +719,60 @@ test('one refresh covers all changed Markdown files and a no-op run skips refres
 	assert.equal(f.refreshes, 1);
 	assert.equal(f.writes.length, 2);
 });
+test('Automation keeps verified counts during V8 recovery and invalidates a failed source until its next scan', async t => {
+	const rows = Array.from({ length: 618 }, (_, i) => inline(id(i), i ? '' : ' {{taskType:: Football}} #follow'));
+	const f = await fixture({ 'Today.md': rows.slice(0, 617).join(''), 'Other.md': rows[617] },
+		{ rule: { target: rootGroup('taskType', 'text', 'is', 'Football') } });
+	const indexer = new OperonIndexer(f.app, { getSettings: () => DEFAULT_SETTINGS });
+	t.after(() => indexer.destroy());
+	f.planReady = () => indexer.isAutomationIndexReady();
+	const counts = () => {
+		const { scope, target, changed } = f.preview(f.rule).rules[0];
+		return [scope, target, changed];
+	};
+	assert.equal(f.planReady(), false);
+	await indexer.fullReindex();
+	assert.equal(indexer.getAllTasks().length, 618);
+	assert.deepEqual(counts(), [618, 1, 0]);
+	indexer.startupMarkerRequired = true;
+	const reader = t.mock.method(f.app.vault, 'read');
+	assert.equal(indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
+	assert.deepEqual(counts(), [618, 1, 0]);
+	assert.equal(reader.mock.callCount(), 0);
+	reader.mock.mockImplementationOnce(async () => { throw Error('unreadable'); });
+	await indexer.reindexFilePath('Other.md');
+	assert.deepEqual(counts(), [null, null, null]);
+	assert.deepEqual([...indexer.pendingAutomationSources()], ['Other.md']);
+	assert.equal(indexer.isAutomationIndexReady([indexer.getTask(id(0))]), true);
+	assert.equal(indexer.isAutomationIndexPending([indexer.getTask(id(0))]), false);
+	assert.equal(indexer.isAutomationIndexPending([indexer.getTask(id(617))]), true);
+	assert.equal(indexer.isAutomationIndexReady([indexer.getTask(id(617))]), false);
+	await indexer.reindexFilesBatch(['Other.md']);
+	assert.deepEqual(counts(), [618, 1, 0]);
+	indexer.invalidateV8Coherence();
+	assert.deepEqual(counts(), [null, null, null]);
+});
+
+for (const mode of ['manual', 'auto']) test(mode + ' verifies all targets before writing during disk recovery', async t => {
+	const f = await fixture(filesFor(3), { rule: { mode } });
+	const indexer = new OperonIndexer(f.app, { getSettings: () => DEFAULT_SETTINGS });
+	t.after(() => indexer.destroy());
+	await indexer.fullReindex();
+	indexer.startupMarkerRequired = true;
+	f.planReady = () => indexer.isAutomationIndexReady();
+	const run = () => mode === 'manual' ? f.run() : f.auto(new Map([[ruleId, new Set([id(0)])]]));
+	f.stalePath = id(2) + '.md';
+	f.staleIndex = true;
+	assert.equal((await run()).reason, 'index-pending');
+	assert.deepEqual(f.writes, []);
+	assert.equal(f.prompts.length, 0);
+	f.staleIndex = false;
+	assert.equal((await run()).applied, 3);
+	assert.equal(f.prompts.length, 1);
+	assert.deepEqual(f.writes.toSorted(), Object.keys(filesFor(3)));
+	assert.equal(indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
+});
+
 test('Auto checks unresolved duplicate IDs and active source transitions without scanning healthy tasks', async () => {
 	const f = await fixture({ 'Mixed.md': inline(id(0)) + inline(id(1)), 'Copy.md': inline(id(0)) });
 	const index = new OperonIndexer(f.app, { getSettings: () => DEFAULT_SETTINGS });
@@ -1999,6 +2053,7 @@ function watchCalendar(f) {
 	const results = [];
 	const { events } = eventFixture({
 		configDir: f.app.vault.configDir,
+		sourceCurrent: path => !f.staleIndex || path !== (f.stalePath ?? 'Task.md'),
 		today: () => f.now.slice(0,10), foreground: () => visible, currentPath: key => f.tasks.get(key)?.primary.filePath,
 		moveMatches: (rule, ids, day, restore=[]) => fileTaskMoveMatches({
 			tasks: [...f.tasks.values(),...restore], asOf: day, settings: DEFAULT_SETTINGS, unavailableIds: new Set(),
@@ -2172,8 +2227,7 @@ for (const outcome of ['ready', 'settled during planning', 'icon removed', 'inac
 			assert.deepEqual(f.writes, []);
 			assert.equal(f.prompts.length, outcome === 'dismissed' ? 1 : 0);
 			if (outcome === 'expired') {
-				assert.equal(run.status, 'unavailable');
-				assert.equal(run.reason, 'index-pending');
+				assert.equal(run.status, 'deferred');
 			}
 		}
 		const count = watcher.results.length;
@@ -2182,6 +2236,145 @@ for (const outcome of ['ready', 'settled during planning', 'icon removed', 'inac
 		assert.equal(watcher.results.length, count);
 	});
 }
+
+for (const scenario of ['unchanged', 'empty source', 'full', 'early', 'during registration', 'same trigger', 'edited', 'inactive', 'deleted', 'disposed', 'still stale', 'conflict']) {
+	test('Auto after the retry window: ' + scenario, async t => {
+		t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(asOf) });
+		t.mock.method(globalThis.activeWindow, 'setTimeout', globalThis.setTimeout);
+		t.mock.method(globalThis.activeWindow, 'clearTimeout', globalThis.clearTimeout);
+		const { f, watcher } = await pendingCarRule(false);
+		const { events, results, idle } = watcher;
+		t.after(() => events.dispose());
+		if (scenario === 'during registration') f.onPrepare = () => {
+			f.staleIndex = false;
+			events.reconcile([id(0)]);
+		};
+		t.mock.timers.tick(5001);
+		await idle();
+		if (scenario !== 'during registration') {
+			assert.deepEqual(f.writes, []);
+			assert.equal(results.length, 2);
+			events.reconcile([id(1)]);
+			await idle();
+			assert.equal(results.length, 2);
+		}
+		t.mock.timers.tick(2999);
+		if (scenario === 'inactive') f.rule.active = false;
+		if (scenario === 'deleted') f.config.rules = [];
+		if (scenario === 'edited') f.rule.name = 'Edited';
+		if (scenario === 'disposed') events.dispose();
+		if (scenario === 'conflict') f.dirty = 'Task.md';
+		events.configure(f.config.rules);
+		if (scenario === 'same trigger') f.tasks.get(id(0)).description += '!';
+		let release;
+		if (scenario === 'early') {
+			const barrier = new Promise(resolve => { release = resolve; });
+			events.ports.settled = () => !release;
+			events.ports.settle = () => barrier;
+		}
+		f.staleIndex = scenario === 'still stale';
+		if (scenario === 'unchanged') {
+			events.reconcile([id(1)]);
+			await idle();
+			assert.equal(results.length, 2, 'an unrelated source must not consume the wait');
+		}
+		if (scenario === 'full') events.rebase();
+		else if (scenario === 'empty source') events.reconcile([], false, ['Task.md']);
+		else {
+			events.reconcile([id(0)]);
+			events.reconcile([id(0)]);
+		}
+		if (release) {
+			await idle();
+			assert.equal(results.length, 2);
+			release();
+			release = undefined;
+		}
+		await idle();
+		const expected = ['unchanged', 'empty source', 'full', 'early', 'during registration', 'same trigger'].includes(scenario);
+		assert.deepEqual(f.writes, expected ? ['Task.md'] : []);
+		assert.equal(f.prompts.length, expected ? 1 : 0);
+		assert.equal(results.length, expected || scenario === 'conflict' ? 3 : 2);
+		f.staleIndex = false;
+		f.dirty = undefined;
+		if (scenario !== 'still stale') events.reconcile([id(0)]);
+		t.mock.timers.tick(120000);
+		await idle();
+		assert.equal(results.length, expected || scenario === 'conflict' ? 3 : 2);
+	});
+}
+
+test('A late Auto wait neither requeues itself nor consumes a different rule’s pending retry', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(asOf) });
+	t.mock.method(globalThis.activeWindow, 'setTimeout', globalThis.setTimeout);
+	t.mock.method(globalThis.activeWindow, 'clearTimeout', globalThis.clearTimeout);
+	const calls = [], current = new Set();
+	const { events, rule, settle } = eventFixture({
+		sourceCurrent: path => current.has(path),
+		run: async take => {
+			const batch = await take();
+			const names = [...batch.rules.keys()];
+			calls.push(names);
+			if (batch.recheck) {
+				assert.equal(events.deferIndexRetry(batch, false, () => new Set(['a'])), false);
+			} else if (!current.has(names[0])) {
+				assert.equal(events.deferIndexRetry(batch, false, () => new Set(names)), true);
+			}
+		},
+	});
+	const a = { ...rule, id: 'a' }, b = { ...rule, id: 'b' };
+	t.after(() => events.dispose());
+	events.configure([a, b]);
+	events.requestSavedRule(a);
+	await settle();
+	t.mock.timers.tick(5000);
+	await settle();
+	events.requestSavedRule(b);
+	await settle();
+	current.add('a');
+	events.reconcile(['a']);
+	await settle();
+	assert.deepEqual(calls, [['a'], ['a'], ['b'], ['a']]);
+	current.add('b');
+	t.mock.timers.tick(350);
+	await settle();
+	events.reconcile(['a', 'b']);
+	t.mock.timers.tick(60000);
+	await settle();
+	assert.deepEqual(calls, [['a'], ['a'], ['b'], ['a'], ['b']]);
+});
+
+for (const invalidated of [true, false]) test('Auto wakes on the third target and rechecks the trigger before admitting peers: ' + invalidated, async t => {
+	t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(asOf) });
+	t.mock.method(globalThis.activeWindow, 'setTimeout', globalThis.setTimeout);
+	t.mock.method(globalThis.activeWindow, 'clearTimeout', globalThis.clearTimeout);
+	const car = ' {{taskIcon:: car}}';
+	const f = await fixture({ 'Task.md': inline(id(0)), 'Two.md': inline(id(1), car), 'Three.md': inline(id(2), car) }, { rule: carRule });
+	f.now = asOf;
+	const watcher = watchCalendar(f);
+	t.after(() => watcher.events.dispose());
+	await f.editFile('Task.md', inline(id(0), car));
+	await f.reindexInline(id(0));
+	f.staleIndex = true;
+	f.stalePath = 'Three.md';
+	watcher.events.reconcile([id(0)]);
+	await watcher.idle();
+	t.mock.timers.tick(5000);
+	await watcher.idle();
+	assert.equal(watcher.results.length, 2);
+	assert.deepEqual(f.writes, []);
+	t.mock.timers.tick(3000);
+	if (invalidated) {
+		await f.editFile('Task.md', inline(id(0)));
+		await f.reindexInline(id(0));
+	}
+	f.staleIndex = false;
+	watcher.events.reconcile([id(2)]);
+	await watcher.idle();
+	assert.equal(watcher.results.length, 3);
+	assert.equal(f.prompts.length, invalidated ? 0 : 1);
+	assert.deepEqual(f.writes.toSorted(), invalidated ? [] : ['Task.md', 'Three.md', 'Two.md']);
+});
 
 test('local-day eligibility comes from filter operators on nested scope or target fields', () => {
 	for (const [field,type,operator,wanted] of [

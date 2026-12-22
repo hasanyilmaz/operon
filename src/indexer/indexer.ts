@@ -43,7 +43,7 @@ import {
 	IndexPerfContext,
 	isOperonEnginePerfDebugEnabled,
 } from '../core/engine-perf';
-import { WindowTimeoutHandle, clearWindowTimeout, setWindowTimeout } from '../core/dom-compat';
+import { WindowTimeoutHandle, clearWindowTimeout, getOwnerWindow, setWindowTimeout } from '../core/dom-compat';
 import { parseTaskStatsReadModel } from '../core/task-stats-read-model';
 import { isReadableTaskFieldCanonicalKey } from '../core/managed-task-fields';
 import { getManagedYamlAliases } from '../core/yaml-fields';
@@ -125,7 +125,7 @@ export interface IndexedTaskDelta {
 
 export type IndexReconciliationEvent =
 	| { kind: 'full'; generation: number }
-	| { kind: 'incremental'; generation: number; affectedOperonIds: string[]; changes?: readonly IndexedTaskDelta[] };
+	| { kind: 'incremental'; generation: number; affectedOperonIds: string[]; changes?: readonly IndexedTaskDelta[]; sourcePaths?: string | readonly string[] };
 
 export type IndexDurableRevisionState =
 	| 'available'
@@ -269,14 +269,14 @@ export interface IndexV8DiagnosticSnapshot {
 
 export interface IndexV8RecoveryScheduler {
 	now(): number;
-	delay(delayMs: number): Promise<void>;
+	delay?(delayMs: number): Promise<void>;
 	schedule?(delayMs: number, run: () => Promise<void>): () => void;
 }
 
 interface IndexRecovery {
 	started: number;
 	attempt: number;
-	cancel?: () => void;
+	wait?: { due: number; resume: () => void | Promise<void>; cancel?: () => void };
 	scannedIncomplete: boolean;
 	waitingForMarkdown?: string;
 	gap?: Extract<IndexV8LoadResult, { status: 'incomplete' }>;
@@ -442,6 +442,8 @@ export class OperonIndexer {
 		(snapshot: Readonly<IndexRamSettlementSnapshot>) => void
 	>();
 	private lastFullScanAt = '';
+	// A failed incremental scan keeps its last graph for display, not for fresh automation totals.
+	private readonly failedScans = new Set<string>();
 	private coherenceBasis: IndexV8RuntimeCoherenceBasis = 'unverified';
 	private startupV8SourceStats: Map<string, IndexV8SourceStat> | null = null;
  private startupScheduledReindex: Set<string> | null = null;
@@ -463,10 +465,10 @@ export class OperonIndexer {
 		private readonly indexV8Store: IndexV8ReadStore | null = null,
 		private readonly indexV8RecoveryScheduler: IndexV8RecoveryScheduler = {
 			now: () => Date.now(),
-			delay: delayMs => new Promise(resolve => setWindowTimeout(resolve, delayMs)),
 			schedule: (ms, run) => {
-				const timer = setWindowTimeout(() => { void run(); }, ms);
-				return () => clearWindowTimeout(timer);
+				const win = getOwnerWindow(app.workspace?.containerEl);
+				const timer = win.setTimeout(() => { void run(); }, ms);
+				return () => win.clearTimeout(timer);
 			},
 		},
 	) {
@@ -1035,7 +1037,7 @@ export class OperonIndexer {
 				affectedOperonIds: beforeById.keys(),
 				perfContext: this.resolveIndexPerfContext(options.perfContext, 'reindex-file-excluded'),
 			});
-			this.emitIncrementalReconciliation(beforeById.keys(), deltas);
+			this.emitIncrementalReconciliation(beforeById.keys(), deltas, filePath);
 			this.notifyTaskChanges(deltas, options);
 			if (options.notify !== false && removedTasks.length > 0) {
 				this.onTasksRemoved?.(removedTasks);
@@ -1071,6 +1073,7 @@ export class OperonIndexer {
 				knownContent,
 			);
 		} catch (error) {
+			this.failedScans.add(filePath);
 			getNativePropertyIndex(this.app).fail(filePath);
    console.warn(`Operon: failed to reindex ${filePath}; keeping previous index state`, error);
 			return;
@@ -1100,7 +1103,7 @@ export class OperonIndexer {
 		});
 		const persistScheduleMs = enginePerfNow() - persistStartedAt;
 		const removedTasks = this.collectActuallyRemovedTasks(removedCandidates);
-		this.emitIncrementalReconciliation(affectedOperonIds, deltas);
+		this.emitIncrementalReconciliation(affectedOperonIds, deltas, filePath);
 		this.notifyTaskChanges(deltas, options);
 		if (options.notify !== false && removedTasks.length > 0) {
 			this.onTasksRemoved?.(removedTasks, { kind: 'source-scan' });
@@ -1441,7 +1444,7 @@ export class OperonIndexer {
 			if (!(file instanceof TFile) || file.extension !== 'md') {
 				if (options.requireAllSources) failedPaths.push(fp);
 				const existing = this.snapshotCanonicalTasksByInstanceFile(fp);
-				if (existing.size) forgetPath(fp, existing);
+				if (existing.size || this.failedScans.has(fp)) forgetPath(fp, existing);
 				continue;
 			}
 			const staged = this.createEmptyIndexState();
@@ -1449,6 +1452,7 @@ export class OperonIndexer {
 			try {
 				fileScannedIds = await this.indexFile(file, staged, pipelines, workflowStatusIdentityIndex, undefined, undefined, undefined, scans);
 			} catch (error) {
+				this.failedScans.add(fp);
 				getNativePropertyIndex(this.app).fail(fp);
 				console.warn(`Operon: failed to reindex ${fp}; keeping previous index state`, error);
 				failedPaths.push(fp);
@@ -1490,7 +1494,7 @@ export class OperonIndexer {
 		});
 		const persistScheduleMs = enginePerfNow() - persistStartedAt;
 		const actuallyRemovedTasks = this.collectActuallyRemovedTasks(removedTasks);
-		this.emitIncrementalReconciliation(affectedOperonIds, deltas);
+		this.emitIncrementalReconciliation(affectedOperonIds, deltas, filePaths);
 		this.notifyTaskChanges(deltas, options);
 		if (options.notify !== false && actuallyRemovedTasks.length > 0) {
 			this.onTasksRemoved?.(actuallyRemovedTasks, { kind: 'source-scan', filePaths: [...scannedPaths] });
@@ -1534,7 +1538,7 @@ export class OperonIndexer {
 			affectedOperonIds: beforeById.keys(),
 			perfContext: this.resolveIndexPerfContext(options.perfContext, 'file-delete'),
 		});
-		this.emitIncrementalReconciliation(beforeById.keys(), deltas);
+		this.emitIncrementalReconciliation(beforeById.keys(), deltas, filePath);
 		this.notifyTaskChanges(deltas, options);
 		if (options.notify !== false && removedTasks.length > 0) {
 			this.onTasksRemoved?.(removedTasks, { kind: 'file-delete' });
@@ -1572,7 +1576,7 @@ export class OperonIndexer {
 				affectedOperonIds: beforeById.keys(),
 				perfContext: { source: 'file-rename-excluded' },
 			});
-			this.emitIncrementalReconciliation(beforeById.keys(), deltas);
+			this.emitIncrementalReconciliation(beforeById.keys(), deltas, oldPath);
 			this.notifyTaskChanges(deltas);
 			if (removedTasks.length > 0) this.onTasksRemoved?.(removedTasks);
 			this.notifyIndexUpdated();
@@ -1600,6 +1604,7 @@ export class OperonIndexer {
 			}
 		}
 
+		if (this.failedScans.delete(oldPath)) this.failedScans.add(newPath);
 		// Migrate any pending reindex from old path → new path
 		if (this.pendingFiles.has(oldPath)) {
 			this.pendingFiles.delete(oldPath);
@@ -1631,7 +1636,7 @@ export class OperonIndexer {
 			&& moved.every(task => this.operonIdInstances.get(task.operonId)?.size === 1)
 			? { from: oldPath, to: newPath, instances: moved, stamp: `${this.fileMtimes.get(newPath)}:${this.fileSizes.get(newPath)}` }
 			: undefined;
-		this.emitIncrementalReconciliation(beforeById.keys(), deltas, rename);
+		this.emitIncrementalReconciliation(beforeById.keys(), deltas, [oldPath, newPath], rename);
 		this.notifyTaskChanges(deltas);
 
 		// Notify views immediately so filter/editor show updated path
@@ -1815,6 +1820,7 @@ export class OperonIndexer {
 	private removeTasksByFile(filePath: string, state: IndexState = this.getLiveIndexState(),
 		instances: Iterable<IndexedTaskInstance> = this.instancesForFile(filePath, state)): IndexedTask[] {
 		const removedTasks: IndexedTask[] = [];
+		this.failedScans.delete(filePath);
 		state.nativeSources.delete(filePath);
 		if (state.taskInstances === this.taskInstances) this.nativePublicationPaths.add(filePath);
 		const affectedOperonIds = new Set<string>();
@@ -1881,6 +1887,7 @@ export class OperonIndexer {
 	}
 
 	private commitIndexState(state: IndexState): void {
+		this.failedScans.clear();
 		this.tasks = state.tasks;
 		this.taskInstances = state.taskInstances;
 		this.operonIdInstances = state.operonIdInstances;
@@ -2292,14 +2299,47 @@ export class OperonIndexer {
 		}
 	}
 
+	/** Only a delay or a read can be abandoned. Never race a rebase, a write or marker clearance. */
+	private async waitForRecovery<T>(recovery: IndexRecovery, operation: Promise<T> | number): Promise<T | undefined> {
+		const scheduler = this.indexV8RecoveryScheduler;
+		const delay = typeof operation === 'number';
+		const ms = delay ? operation : INDEX_V8_RETRY_AT_MS[INDEX_V8_RETRY_AT_MS.length - 1];
+		let cancel: (() => void) | undefined;
+		let resume!: () => void;
+		const interrupted = new Promise<undefined>(resolve => { resume = () => resolve(undefined); });
+		recovery.wait = { due: scheduler.now() + ms, resume };
+		try {
+			if (!delay || !scheduler.delay) cancel = scheduler.schedule?.(ms, async () => resume());
+			if (!delay) return await Promise.race([operation, interrupted]);
+			if (scheduler.delay) await Promise.race([scheduler.delay(ms), interrupted]);
+			else await interrupted;
+			return undefined;
+		} finally {
+			cancel?.();
+			recovery.wait = undefined;
+		}
+	}
+
+	/** Reuse the visible manifest monitor even if the manifest fingerprint has not changed. */
+	resumeIndexV8Wait(): void {
+		const wait = this.recovery?.wait;
+		if (wait && this.indexV8RecoveryScheduler.now() >= wait.due) void wait.resume();
+	}
+
 	private async settleIndexV8Manifest(recovery: IndexRecovery): Promise<Extract<IndexV8LoadResult, { status: 'loaded' }> | null> {
 		if (!this.indexV8Store) return null;
 		let previousPayload: string | null = null;
 		for (const delayMs of INDEX_V8_SETTLE_DELAYS_MS) {
-			await this.indexV8RecoveryScheduler.delay(delayMs);
+			await this.waitForRecovery(recovery, delayMs);
 			if (this.recovery !== recovery || this.recoveryRequired) return null;
-			if (recovery.gap && await this.indexV8Store.stillMissingShard?.(recovery.gap)) continue;
-			const loaded = await this.indexV8Store.load();
+			if (recovery.gap && this.indexV8Store.stillMissingShard) {
+				const missing = await this.waitForRecovery(recovery, this.indexV8Store.stillMissingShard(recovery.gap));
+				if (this.recovery !== recovery) return null;
+				if (missing !== false) continue;
+			}
+			const loaded = await this.waitForRecovery(recovery, this.indexV8Store.load());
+			if (this.recovery !== recovery) return null;
+			if (!loaded) { previousPayload = null; continue; }
 			recovery.gap = loaded.status === 'incomplete' ? loaded : undefined;
 			if (loaded.status === 'invalid' || loaded.status === 'unsupported') {
 				throw new IndexV8StorageError('INVALID_SNAPSHOT', `V8 recovery refused ${loaded.status} manifest`);
@@ -2402,8 +2442,10 @@ export class OperonIndexer {
 	}
 
 	private stopRecovery(): void {
-		this.recovery?.cancel?.();
+		const wait = this.recovery?.wait;
 		this.recovery = null;
+		if (wait?.cancel) wait.cancel();
+		else void wait?.resume();
 	}
 
 	/** Cancel before the editor and Runtime finish draining their last writes. */
@@ -2417,19 +2459,23 @@ export class OperonIndexer {
 		const scheduler = this.indexV8RecoveryScheduler;
 		const due = INDEX_V8_RETRY_AT_MS[recovery.attempt];
 		if (due === undefined || !scheduler.schedule) return;
-		recovery.cancel = scheduler.schedule(Math.max(0, recovery.started + due - scheduler.now()), async () => {
-			if (this.recovery !== recovery) return;
-			recovery.cancel = undefined;
+		const resume = async () => {
+			if (this.recovery !== recovery || recovery.wait?.resume !== resume) return;
+			recovery.wait.cancel?.();
+			recovery.wait = undefined;
 			recovery.attempt++;
 			await this.retryIndexV8Recovery();
 			if (this.recovery === recovery) this.scheduleRecovery(recovery);
-		});
+		};
+		const deadline = recovery.started + due;
+		recovery.wait = { due: deadline, resume, cancel: scheduler.schedule(Math.max(0, deadline - scheduler.now()), resume) };
 	}
 
 	/** Focus and real operations can reveal a late shard even with an unchanged manifest. */
 	async retryIndexV8Recovery(): Promise<void> {
 		const recovery = this.recovery;
-		if (!recovery || !this.recoveryRequired || recovery.cancel) return;
+		if (recovery?.wait) this.resumeIndexV8Wait();
+		if (!recovery || !this.recoveryRequired || recovery.wait?.cancel) return;
 		if (this.syncRecovery) return this.syncRecovery;
 		this.syncRecovery = this.probeRecovery(recovery)
 			.catch(error => {
@@ -2450,15 +2496,20 @@ export class OperonIndexer {
 		// Once a gap or a divergent peer is known, never hash the entire index
 		// just to learn that the same input is still missing.
 		const waiting = recovery.waitingForMarkdown;
-		if (waiting && await this.indexV8Store?.manifestPayloadMatches?.(waiting) && recovery.waitingForMarkdown === waiting) {
-			if (last && this.recovery === recovery) this.notifyManualRecovery();
-			return;
+		if (waiting && this.indexV8Store?.manifestPayloadMatches) {
+			const matches = await this.waitForRecovery(recovery, this.indexV8Store.manifestPayloadMatches(waiting));
+			if (this.recovery !== recovery || matches === undefined) return;
+			if (matches && recovery.waitingForMarkdown === waiting) {
+				if (last) this.notifyManualRecovery();
+				return;
+			}
 		}
-		if (recovery.gap && (!last || recovery.scannedIncomplete)
-			&& await this.indexV8Store?.stillMissingShard?.(recovery.gap)) return;
-		if (this.recovery !== recovery) return;
-		const base = await this.validateIndexV8Now();
-		if (this.recovery !== recovery) return;
+		if (recovery.gap && (!last || recovery.scannedIncomplete) && this.indexV8Store?.stillMissingShard) {
+			const missing = await this.waitForRecovery(recovery, this.indexV8Store.stillMissingShard(recovery.gap));
+			if (this.recovery !== recovery || missing !== false) return;
+		}
+		const base = await this.waitForRecovery(recovery, this.validateIndexV8Now());
+		if (this.recovery !== recovery || !base) return;
 		if (base.status === 'missing' || base.status === 'io-error') {
 			if (last) this.notifyManualRecovery();
 			return;
@@ -3084,6 +3135,30 @@ export class OperonIndexer {
 		return { tasks: state.tasks.values(), native };
 	}
 
+	/** Automation uses the settled local graph. Durable authority remains a separate Runtime decision. */
+	isAutomationIndexReady(inputs?: readonly IndexedTask[]): boolean {
+		return !this.shuttingDown && this.coherenceBasis === 'verified-full-scan' && !this.isAutomationIndexPending(inputs);
+	}
+
+	isAutomationIndexPending(inputs?: readonly IndexedTask[]): boolean {
+		return !this.isRamSettled() || this.failedScans.size > 0
+			&& (!inputs || inputs.some(task => this.failedScans.has(task.primary.filePath)));
+	}
+
+	isAutomationSourceCurrent(path: string): boolean {
+		if (this.failedScans.has(path)) return false;
+		const file = this.app.vault.getAbstractFileByPath(path);
+		return file instanceof TFile ? this.isIndexedSourceCurrent(file) : !this.fileMtimes.has(path);
+	}
+
+	/** Only needed when the short pre-write retries expire. No disk reads or retained task data. */
+	pendingAutomationSources(inputs?: readonly IndexedTask[]): Set<string> {
+		const paths = new Set(inputs ? [] : this.failedScans);
+		for (const task of inputs ?? this.tasks.values()) paths.add(task.primary.filePath);
+		for (const path of paths) if (this.isAutomationSourceCurrent(path)) paths.delete(path);
+		return paths;
+	}
+
 	/** Match the physical source to the revision that supplied the task graph. */
 	isIndexedSourceCurrent(file: TFile): boolean {
 		return this.fileMtimes.get(file.path) === file.stat.mtime && this.fileSizes.get(file.path) === file.stat.size;
@@ -3293,12 +3368,13 @@ export class OperonIndexer {
 		this.onTasksChanged(changes);
 	}
 
-	private emitIncrementalReconciliation(affectedOperonIds: Iterable<string>, changes: readonly IndexedTaskDelta[] = [], rename?: SourceRename): void {
+	private emitIncrementalReconciliation(affectedOperonIds: Iterable<string>, changes: readonly IndexedTaskDelta[] = [],
+		sourcePaths?: string | readonly string[], rename?: SourceRename): void {
 		this.emitIndexReconciliation({
 			kind: 'incremental',
 			generation: this.generation,
 			affectedOperonIds: [...new Set(affectedOperonIds)],
-			changes,
+			changes, sourcePaths,
 		}, rename);
 	}
 
