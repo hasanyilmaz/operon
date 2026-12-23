@@ -17599,8 +17599,9 @@ export default class OperonPlugin extends Plugin {
    if (hasCached && !requiresFullReindex && this.settings.fullReindexOnStartup) {
     setWindowTimeout(() => {
      runAsyncAction('startup full reindex failed', async () => {
-      await this.indexer.fullReindex();
-      await this.runStartupTaskStatsBackfill();
+      if (await this.indexer.verifyStartupIndex() && this.agentRuntimeLifecycle.getPhase() !== 'unloading') {
+       await this.runStartupTaskStatsBackfill();
+      }
      });
     }, 15_000);
    }

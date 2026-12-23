@@ -698,6 +698,87 @@ async function testEquivalentPublicationGuards(): Promise<void> {
 	deepEqual(indexWrites(adapter), [], 'invalid scan provenance must not be adopted or overwritten');
 }
 
+async function testBackgroundStartupScan(): Promise<void> {
+	for (const scenario of ['edit', 'delete', 'settings', 'unload', 'rebuild', 'aggregate', 'rename', 'failed']) {
+		const adapter = new IndexV8MemoryAdapter();
+		await syncDevice(adapter).indexer.fullReindex();
+		const { indexer, app, file, edit, counts } = syncDevice(adapter);
+		equal((await indexer.loadCachedIndex()).status, 'loaded');
+		const generation = indexer.getGeneration();
+		if (scenario === 'aggregate') edit('- [ ] Sibling {{operonId:: child31}}');
+		const read = app.vault.read;
+		let release!: () => void;
+		const paused = new Promise<void>(resolve => { release = resolve; });
+		let started!: () => void;
+		const reading = new Promise<void>(resolve => { started = resolve; });
+		app.vault.read = async source => {
+			const text = await read(source);
+			app.vault.read = read;
+			started();
+			await paused;
+			if (scenario === 'delete') throw Error('deleted during read');
+			return text;
+		};
+		const scan = indexer.verifyStartupIndex();
+		await reading;
+		equal(indexer.getLiveReadAuthoritySnapshot().state, 'verified', 'optional scan leaves the verified index available');
+		await indexer.awaitRamSettlement();
+		if (scenario === 'edit') {
+			edit('- [ ] Latest {{operonId:: child29}}');
+			await indexer.reindexFilePath(file.path);
+			await indexer.flushPendingPersist();
+			check(indexer.getTask('child29'), 'edit committed before the scan finished');
+		} else if (scenario === 'delete') {
+			await indexer.handleFileDelete(file.path);
+		} else if (scenario === 'rename') {
+			const old = file.path;
+			file.path = 'Weekly/Moved.md';
+			indexer.handleFileRename(old, file.path);
+			await indexer.awaitRamSettlement();
+			edit('- [ ] Moved {{operonId:: child32}}');
+			await indexer.forceReindexKnownFileAndResolveTaskAfterMutation(file, 'child32', {}, await read(file));
+		} else if (scenario === 'failed') {
+			app.vault.read = async () => { throw Error('source unavailable'); };
+			await indexer.reindexFilePath(file.path);
+		} else if (scenario === 'settings') {
+			indexer.invalidateV8Coherence();
+		} else if (scenario === 'unload') {
+			indexer.stopIndexRecoveryOnUnload();
+		} else if (scenario === 'aggregate') {
+			check(await indexer.commitAggregateFieldPatches([{ operonId: 'week051', payload: { totalEstimate: '1200' } }]));
+		} else {
+			edit('- [ ] Manual {{operonId:: child30}}');
+			await indexer.fullReindex();
+		}
+		release();
+		equal(await scan, ['edit', 'delete', 'aggregate', 'rename'].includes(scenario), scenario);
+		if (scenario === 'rename') {
+			equal(indexer.getTask('week051')?.primary.filePath, file.path);
+			equal(indexer.getTask('child32')?.description, 'Moved');
+			equal(indexer.getDuplicateRegistry().conflicts.length, 0);
+		} else if (scenario === 'aggregate') {
+			equal(indexer.getTask('week051')?.fieldValues.totalEstimate, '1200');
+			check(indexer.getTask('child31'), 'partial patches must retain newly discovered siblings');
+			equal(counts.reads, 1);
+		} else if (scenario === 'edit' || scenario === 'delete') {
+			equal(indexer.getGeneration(), generation + 2, 'publish the merged scan once');
+			const reopened = syncDevice(adapter);
+			equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
+			for (const view of [indexer, reopened.indexer]) {
+				if (scenario === 'edit') equal(view.getTask('child29')?.description, 'Latest');
+				else equal(view.taskCount, 0, 'a stale read cannot restore a deleted source');
+			}
+			equal(counts.scans, 1);
+			equal(counts.reads, scenario === 'edit' ? 2 : 1, 'reuse committed sources without another disk read');
+		} else if (scenario === 'rebuild') {
+			equal(indexer.getGeneration(), generation + 1);
+			check(indexer.getTask('child30'));
+		} else {
+			equal(indexer.getGeneration(), generation, 'discard an obsolete startup result');
+		}
+	}
+}
+
 async function testLocalManifestEcho(): Promise<void> {
 	for (const scenario of ['local', 'peer', 'missing', 'corrupt', 'race', 'touched']) {
 		const adapter = new IndexV8MemoryAdapter();
@@ -1681,6 +1762,7 @@ async function run(): Promise<void> {
 	await testEquivalentPublicationsConverge();
 	await testRebuildVerifiesCurrentSnapshot();
 	await testEquivalentPublicationGuards();
+	await testBackgroundStartupScan();
 	await testLocalManifestEcho();
 	await testMonitorDuringCommit();
 	await testRecoverInSession();
@@ -1720,6 +1802,7 @@ async function run(): Promise<void> {
 			'equivalent-publications-and-incremental-follow-up',
 			'full-rebuild-disk-integrity-and-late-winner',
 			'pending-local-edit-and-invalid-provenance',
+			'nonblocking-startup-scan-and-concurrent-writes',
 			'local-manifest-echo-and-peer-revalidation',
 			'monitor-and-edit-during-commit',
 			'late-shard-recovery-without-restart',

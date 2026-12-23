@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
+- When Operon opens with a verified index, you can keep editing tasks while the optional full startup scan checks your notes.
 - After you edit a task, Operon can check for synced changes without rereading the entire task index, reducing pauses between edits.
 - Editing a task note now skips unnecessary timer and sidebar refreshes, so you can make consecutive edits with less delay.
 - Operon prepares less index data when you edit a task, reducing pauses between changes in large vaults.
@@ -36,8 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,362/5,362** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
-- Passed **663** index sync checks, including edits made while another device updates the index.
+- Passed **5,363/5,363** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
+- Passed **712** index sync checks, including edits during startup scans and updates from another device.
 
 ## [4.11.1] - 2026-12-21
 
