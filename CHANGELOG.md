@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed successful parent changes being reported as uncertain when saving a **File Task** changed the file time or moved the subtask to another line.
 - Fixed **CLI** and **Developer API** reads failing when an inline task repeated a hashtag, mixed hashtags with tag fields or used custom text fields. ([#393](https://github.com/hasanyilmaz/operon/issues/393))
 - Editing a note or tracking time now preserves inline tag fields, including those on parent tasks.
+- Fixed the **CLI** and **Developer API** repeatedly asking you to retry when a **File Task** had an unquoted seven-digit `operonId` in YAML.
 
 ### Validation
 
@@ -35,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Verified 12 parent and deletion scenarios in three time zones. Rechecking each completed plan caused no additional writes or index scans.
 - Tested three tasks in Obsidian through the **CLI** and **Markdown**. Both workflows kept reminders intact during edits and restored the weekly note’s original task totals after deletion.
 - Verified that queries over notes with 41 and 89 tasks completed in one attempt without reindexing unchanged notes.
+- Verified that eight YAML task ID examples loaded on the first attempt and that replaying edits and time entries caused no duplicate writes.
 
 ## [4.11.2] - 2026-12-23
 

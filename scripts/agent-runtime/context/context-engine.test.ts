@@ -190,6 +190,75 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 			freshness: { ...fixture.execution.freshness, coherence: consistency === 'live-verified' ? 'verified' : 'settling', settled: consistency === 'live-verified' },
 		}),
 	});
+	const getById = (operonId: string) => coordinator.execute({
+		minimumConsistency: 'live-verified',
+		readInterruption: () => bridge.readInterruption(),
+		read: revision => bridge.getTask({
+			contractVersion: 1, requestId: webcrypto.randomUUID(), kind: 'task-get', consistency: 'live-verified',
+			selector: { kind: 'operon-id', operonId },
+			include: ['source-markdown', 'writable-fields'],
+		}, { ...fixture.execution, revision: revision.contextRevision }),
+	});
+
+	// Real YAML scalars, including a mapped key, must round-trip through both source paths.
+	const mappings = settings.keyMappings;
+	settings.keyMappings = mappings.map(mapping => mapping.canonicalKey === 'operonId'
+		? { ...mapping, visiblePropertyName: 'Task: ID' } : mapping);
+	const locateFile = () => source.resolveTaskAtLocator({
+		locator: { representation: 'file', filePath: file.path }, keyMappings: settings.keyMappings, resolveCheckbox: () => 'open',
+	});
+	for (const [line, id] of [
+		['operonId: 1234567', '1234567'],
+		['"Task: ID": 9999999 # task', '9999999'],
+		["'Task: ID': 1000000", '1000000'],
+		['operonId: 1234567\n"Task: ID": "1234567"', '1234567'],
+		['operonId: abc1234\n"Task: ID": " "', 'abc1234'],
+		['operonId: "1234567"', '1234567'],
+		["operonId: '0123456'", '0123456'],
+		['operonId: "12345e2"', '12345e2'],
+	] as const) {
+		content = ['---', line, 'tags: [one, two]', '---', 'Body'].join('\r\n');
+		await indexer.reindexFilePath(file.path, { notify: false });
+		const generation = indexer.getGeneration();
+		assert.equal(indexer.getTaskSnapshot(id)?.fieldValues.operonId, id, line);
+		const before = sourceReads;
+		const page = await query(1);
+		assert.ok(page.ok && page.value.ok, JSON.stringify({ line, attempts: page.attempts, mismatches }));
+		assert.deepEqual(page.value.tasks.map(task => task.identity.operonId), [id]);
+		assert.equal(page.attempts, 1);
+		assert.equal(sourceReads - before, 1);
+		source.invalidatePath(file.path);
+		const exact = await getById(id);
+		assert.ok(exact.ok && exact.value.ok, line);
+		assert.equal(exact.attempts, 1);
+		assert.equal(exact.value.task.sourceMarkdown, content);
+		assert.equal(sourceReads - before, 2);
+		assert.equal((await locateFile())?.operonId, id);
+		assert.equal(indexer.getGeneration(), generation);
+		assert.equal(mismatches, 0);
+	}
+	const unsafe = ['[1234567]', 'true', '0123456', '001234567', '12345e2', '1e6', '0x12d687', '+1234567', '1234567.0'];
+	for (const header of [
+		...unsafe.map(value => 'operonId: ' + value),
+		'operonId: 1e6\n# comment\u2028operonId: 1000000',
+		'operonId: 1234567\n"Task: ID": [7654321]',
+		'"Task: ID": 1234567\noperonId: 0123456',
+		'operonId: 7654321\n"Task: ID": 1234567',
+	]) {
+		content = '---\n' + header + '\nextra:\n  operonId: 1234567\n---\noperonId: 1234567';
+		await indexer.reindexFilePath(file.path, { notify: false });
+		assert.equal(await locateFile(), null, header);
+		const result = await query(1);
+		assert.ok(result.ok && result.value.ok && !result.value.tasks.length, header);
+	}
+	assert.equal(mismatches, 0);
+	settings.keyMappings = mappings.map(mapping => mapping.canonicalKey === 'operonId'
+		? { ...mapping, visiblePropertyName: 'estimate' } : mapping);
+	content = '---\nestimate: 1234567\n---';
+	assert.equal(await locateFile(), null, 'A canonical field cannot become a task ID through a display name');
+	settings.keyMappings = mappings;
+	console.log('Numeric YAML identity passed: query, exact read, mapped property, raw scalar and locator');
+
 	// A duplicate on the first task outside the page used to force both reads to reindex.
 	const tagRows = [
 		'- [ ] Agent #agent #pojem #agent #pojem #LLM #llm {{operonId:: z000029}}',
@@ -208,15 +277,7 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 	}
 	for (const [i, tags] of [['agent', 'pojem', 'LLM', 'llm'], ['a/b', 'hub', 'vízia', 'last']].entries()) {
 		source.invalidatePath(file.path);
-		const result = await coordinator.execute({
-			minimumConsistency: 'live-verified',
-			readInterruption: () => bridge.readInterruption(),
-			read: revision => bridge.getTask({
-				contractVersion: 1, requestId: webcrypto.randomUUID(), kind: 'task-get', consistency: 'live-verified',
-				selector: { kind: 'operon-id', operonId: i === 0 ? 'z000029' : 'z000030' },
-				include: ['source-markdown', 'writable-fields'],
-			}, { ...fixture.execution, revision: revision.contextRevision }),
-		});
+		const result = await getById(i === 0 ? 'z000029' : 'z000030');
 		assert.ok(result.ok && result.value.ok);
 		assert.equal(result.attempts, 1);
 		assert.equal(result.value.task.sourceMarkdown, tagRows[i]);
@@ -293,7 +354,7 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 	assert.ok(changed.value.tasks.some(task => task.description === 'Changed task'));
 
 	// Pagination and both read consistencies must verify the affected final task.
-	content = [...prefix, `- [ ] Terminal task #one #one {{tags:: one; two}} {{operonId:: z000017}} {{status:: ${pipeline.name}.${cancelled.label}}}`].join('\n');
+	content = ['---', 'operonId: 1234567', '---', ...prefix.slice(1), `- [ ] Terminal task #one #one {{tags:: one; two}} {{operonId:: z000017}} {{status:: ${pipeline.name}.${cancelled.label}}}`].join('\n');
 	await indexer.reindexFilePath(file.path, { notify: false });
 	mismatches = 0;
 	for (const consistency of ['live-verified', 'best-effort'] as const) {
@@ -402,12 +463,13 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 		['tags', original, original.replace('#before', '#after')],
 		['tag order', original + ' #after #before', original.replace('#before', '#after #before')],
 		['tag field', original + ' {{tags:: a; b}}', original + ' {{tags:: a; c}}'],
+		['numeric File Task identity', '---\noperonId: 1234567\n---', '---\noperonId: 1234568\n---'],
 		['identity', original, original.replace('z000017', 'z000018')],
 	] as const) {
 		content = before;
 		await indexer.reindexFilePath(file.path, { notify: false });
 		mismatches = 0;
-		const task = indexer.getTaskSnapshot('z000017');
+		const task = indexer.getTaskSnapshot(before.startsWith('---') ? '1234567' : 'z000017');
 		assert.ok(task);
 		const generation = indexer.getGeneration();
 		const hydrate = () => source.hydrate({ task, keyMappings: settings.keyMappings,
@@ -439,7 +501,7 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 	assert.equal(drifting.attempts, 2);
 	assert.equal(mismatches, 2);
 	assert.equal(indexer.getGeneration(), driftingGeneration + 2);
-	console.log('Semantic checkbox regressions passed: precedence, aliases, single task, cursor, both consistencies, eight source edits, bounded drift');
+	console.log('Semantic checkbox regressions passed: precedence, aliases, single task, cursor, both consistencies, nine source edits, bounded drift');
 
 }
 

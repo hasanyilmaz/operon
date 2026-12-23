@@ -823,6 +823,40 @@ test('batch recovery verifies a persisted step without a second write', async ()
 	assert.equal(f.get(root).totalEstimate, '3000');
 });
 
+test('numeric File Task IDs survive preview, apply, verification and replay', async () => {
+	for (const [line, id] of [['operonId: 1234567', '1234567'], ['Task ID: 1234567', '1234567'], ['operonId: "0123456"', '0123456']]) {
+		const f = await fixture([[id, { note: 'updated' }]], {
+			'Test.md': ['---', line, '---', 'Body'].join('\n'),
+		}, true, line.startsWith('Task ID') ? { operonId: 'Task ID' } : {});
+		await run(f);
+		assert.equal(f.get(id).operonId, id);
+		assert.equal(f.get(id).note, 'updated');
+		assert.equal(f.stats.writes, 1);
+		assert.equal(f.stats.scans, 1);
+		assert.ok(f.contents.get('Test.md').endsWith('\nBody'));
+	}
+});
+
+test('numeric File Task source changes cannot redirect or normalize a stale edit', async () => {
+	const make = () => fixture([['1234567', { note: 'must not write' }]], { 'Test.md': '---\noperonId: 1234567\n---\nBody' });
+	for (const value of ['1234567.0', '001234567', '+1234567', '1234568']) {
+		const f = await make();
+		const content = '---\noperonId: ' + value + '\n---\nBody';
+		f.contents.set('Test.md', content);
+		const preview = await f.preview();
+		const result = preview.ok ? await f.apply(preview.plan) : preview;
+		assert.equal(result.error?.code, 'stale-source', value);
+		assert.equal(f.stats.writes, 0);
+		assert.equal(f.contents.get('Test.md'), content);
+	}
+	const f = await make();
+	const preview = await f.preview();
+	assert.ok(preview.ok);
+	f.contents.set('Test.md', '---\noperonId: "1234567"\n---\nBody');
+	assert.equal((await f.apply(preview.plan)).error?.code, 'stale-source');
+	assert.equal(f.stats.writes, 0);
+});
+
 test('mapped YAML keys', async () => {
 	const names = {
 		datetimeModified: 'Updated',
@@ -1088,8 +1122,8 @@ test('after YAML growth, allowed modified-time drift uses the committed child li
 	assert.equal(f.get(parent).totalEstimate, '1800');
 });
 
-async function sessionFixture(files) {
-	const f = await fixture(single, files);
+async function sessionFixture(files, rows = single) {
+	const f = await fixture(rows, files);
 	const { probe, indexer, handles, stats } = f;
 	const lifecycle = new RuntimeLifecycleCoordinatorV1();
 	const startup = lifecycle.beginSettling();
@@ -1337,6 +1371,16 @@ test('timer session recovers the same plan without duplicating a persisted sessi
 	assert.equal(f.stats.writes, 3);
 	assert.equal(f.stats.resumes, 1);
 	checkSession(f);
+});
+
+test('timer session on a numeric File Task verifies and replays without another write', async () => {
+	const id = '1234567';
+	const f = await sessionFixture({ 'Test.md': '---\noperonId: 1234567\n---\nBody' }, [[id, { note: 'unused' }]]);
+	await run(f);
+	assert.equal(f.get(id).duration, '720');
+	assert.equal(f.probe.timeTracker.getTaskSessions(id).length, 1);
+	assert.equal(f.stats.writes, 1);
+	assert.equal(f.stats.scans, 1);
 });
 
 test('timer session preserves inline tag fields on both child and parent', async () => {

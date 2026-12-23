@@ -28,6 +28,7 @@ import {
 	YamlFrontmatterFormattingPlan,
 } from './task-writer-yaml';
 import { getManagedYamlAliases, getVisiblePropertyName, normalizeLegacyCreatedDatetime, readLosslessYamlListField } from './yaml-fields';
+import { readYamlOperonId } from './yaml-task-source';
 import { resolveYamlTaskCreatedBackfillValue, resolveYamlTaskEffectiveTimestamps } from './yaml-task-file-stat-sync';
 import { WriteQueue } from '../storage/write-queue';
 import { enginePerfLog, enginePerfNow } from './engine-perf';
@@ -477,13 +478,7 @@ export function tryPatchYamlTaskContent(
     }
     const mutable = frontmatter as Record<string, unknown>;
     const operonAliases = getManagedYamlAliases('operonId', keyMappings);
-    const exactIds = operonAliases
-        .filter(key => Object.prototype.hasOwnProperty.call(mutable, key))
-        .map(key => mutable[key])
-        .filter(value => typeof value === 'string' || typeof value === 'number')
-        .map(value => String(value).trim())
-        .filter(Boolean);
-    if (exactIds.length !== 1 || exactIds[0] !== operonId) {
+    if (readYamlOperonId(match[2], mutable, operonAliases, 'write')?.trim() !== operonId) {
         return { ok: false, content, fallbackReason: 'operonId-mismatch' };
     }
     const formattingPlan = applyYamlTaskFieldValues(

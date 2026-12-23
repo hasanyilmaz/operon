@@ -1,4 +1,3 @@
-import { parseYaml } from 'obsidian';
 import { sha256HexV1 } from '../contracts/v1/canonical';
 import {
 	type SourceRevisionV1,
@@ -7,11 +6,8 @@ import {
 import { parseTaskLine } from '../../core/parser';
 import { projectInlineTaskFields } from '../../core/inline-property-source';
 import type { InlinePropertyDefinitions } from '../../core/inline-property-definitions';
-import {
-	buildReverseMapping,
-	readLosslessYamlListField,
-	readYamlFields,
-} from '../../core/yaml-fields';
+import { readLosslessYamlListField } from '../../core/yaml-fields';
+import { parseYamlFrontmatter, readYamlTaskSource } from '../../core/yaml-task-source';
 import { TASK_STATS_CANONICAL_KEYS } from '../../types/keys';
 import type { IndexedTask } from '../../types/fields';
 import type { KeyMapping } from '../../types/settings';
@@ -109,7 +105,7 @@ export class RuntimeSourceHydratorV1 {
 				? { ok: true, value: fields[0].value }
 				: { ok: false };
 		}
-		const frontmatter = parseFrontmatter(options.snapshot.content);
+		const frontmatter = parseYamlFrontmatter(options.snapshot.content)?.values;
 		if (!frontmatter) return { ok: false };
 		return readLosslessYamlListField(
 			frontmatter,
@@ -148,10 +144,10 @@ export class RuntimeSourceHydratorV1 {
 				tier: parsed.checkbox === 'open' ? 'hot' : 'warm',
 			};
 		}
-		const frontmatter = parseFrontmatter(source.content);
-		if (!frontmatter) return null;
-		const fieldValues = readYamlFields(frontmatter, [...options.keyMappings]);
-		const operonId = fieldValues['operonId']?.trim() ?? '';
+		const task = readYamlTaskSource(source.content, [...options.keyMappings]);
+		if (!task) return null;
+		const { fieldValues, tags } = task;
+		const operonId = task.operonId.trim();
 		if (!operonId) return null;
 		const statusValue = fieldValues['status'] ?? '';
 		return {
@@ -159,7 +155,7 @@ export class RuntimeSourceHydratorV1 {
 			description: fileBasename(options.locator.filePath),
 			checkbox: options.resolveCheckbox(statusValue),
 			fieldValues,
-			tags: normalizeYamlTags(frontmatter['tags']),
+			tags,
 			primary: {
 				format: 'yaml',
 				filePath: options.locator.filePath,
@@ -308,21 +304,10 @@ function verifyTaskSource(
 		) return false;
 		return sameSourceFieldValues(task.fieldValues, sourceFields);
 	}
-	const frontmatter = parseFrontmatter(content);
-	if (!frontmatter) return false;
-	const reverse = buildReverseMapping([...keyMappings]);
-	let matchingOperonId = false;
-	for (const [propertyName, rawValue] of Object.entries(frontmatter)) {
-		const canonicalKey = reverse.get(propertyName) ?? propertyName;
-		if (canonicalKey !== 'operonId') continue;
-		matchingOperonId = typeof rawValue === 'string' && rawValue.trim() === task.operonId;
-		break;
-	}
-	if (!matchingOperonId) return false;
-	const sourceFields = readYamlFields(frontmatter, [...keyMappings]);
-	const sourceTags = normalizeYamlTags(frontmatter['tags']);
-	return sameSourceFieldValues(task.fieldValues, sourceFields)
-		&& sameStringArray(sourceTags, task.tags)
+	const source = readYamlTaskSource(content, [...keyMappings]);
+	return source !== null && source.operonId.trim() === task.operonId
+		&& sameSourceFieldValues(task.fieldValues, source.fieldValues)
+		&& sameStringArray(source.tags, task.tags)
 		&& task.description === fileBasename(task.primary.filePath);
 }
 
@@ -342,30 +327,6 @@ function sameSourceFieldValues(
 		return false;
 	}
 	return true;
-}
-
-function parseFrontmatter(content: string): Record<string, unknown> | null {
-	const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u);
-	if (!match) return null;
-	try {
-		const parsed: unknown = parseYaml(match[1]);
-		return isPlainRecord(parsed) ? parsed : null;
-	} catch {
-		return null;
-	}
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object'
-		&& value !== null
-		&& !Array.isArray(value)
-		&& Object.getPrototypeOf(value) === Object.prototype;
-}
-
-function normalizeYamlTags(value: unknown): string[] {
-	if (Array.isArray(value)) return value.map(item => String(item).trim()).filter(Boolean);
-	if (typeof value !== 'string') return [];
-	return value.split(/[;,]/u).map(item => item.trim()).filter(Boolean);
 }
 
 function sameStringArray(left: readonly string[], right: readonly string[]): boolean {
