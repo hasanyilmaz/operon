@@ -573,8 +573,8 @@ function syncDevice(adapter: IndexV8MemoryAdapter) {
 		}
 		now = Math.max(now, target);
 	};
-	const edit = (body: string) => {
-		note.text = '---\noperonId: week051\n---\n' + body;
+	const edit = (body: string, yaml = 'operonId: week051') => {
+		note.text = '---\n' + yaml + '\n---\n' + body;
 		file.stat.mtime += 5_000;
 		file.stat.size = note.text.length;
 	};
@@ -1342,6 +1342,93 @@ async function testStartupRebuild(): Promise<void> {
 	}
 }
 
+// A cold session has no verified local base. Neither matching file stats nor
+// identical task counts prove that the local Markdown belongs to the active index.
+async function testMarkedContentDifferences(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const peer = syncDevice(adapter);
+	const first = '- [ ] First {{operonId:: child21}} {{dateDue:: 2026-01-02}}';
+	const second = '- [ ] Other {{operonId:: child22}}';
+	const body = first + '\n' + second;
+	const yaml = 'operonId: week051\nVaultLabel: red';
+	peer.edit(body, yaml);
+	await peer.indexer.fullReindex();
+	const original = new Map(adapter.files);
+	check(peer.indexer.getTask('child21') && peer.indexer.getTask('child22') && peer.indexer.getTask('week051'));
+	const cases = {
+		identical: body,
+		add: body + '\n- [ ] Extra {{operonId:: child23}}',
+		delete: first,
+		move: body,
+		reorder: second + '\n' + first,
+		status: body.replace('[ ]', '[x]'),
+		field: body.replace('2026-01-02', '2026-01-03'),
+		native: body,
+		duplicate: body + '\n' + first,
+		progress: body + '\n    - [x] Plain child',
+		'file-task-mtime': body,
+	};
+	for (const [change, text] of Object.entries(cases)) {
+		const d = syncDevice(adapter);
+		d.edit(text, change === 'native' ? yaml.replace('red', 'sky') : yaml);
+		if (change === 'move') d.file.path = 'Moved/Week.md';
+		// A file task can derive its effective modification timestamp from the
+		// filesystem. This is different from the inline-only mtime benchmark.
+		if (change === 'file-task-mtime') d.file.stat.mtime += 5_000;
+		if (['identical', 'status', 'field', 'native', 'move', 'reorder'].includes(change)) {
+			deepEqual(d.file.stat, peer.file.stat, change);
+		}
+		adapter.operations.length = 0;
+		d.marker.status = 'required';
+		equal((await d.indexer.loadCachedIndex()).status, 'missing', change);
+		await d.indexer.fullReindex();
+		await (d.indexer as unknown as { syncRecovery: Promise<void> | null }).syncRecovery;
+		if (change === 'identical') {
+			equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'verified');
+			equal(d.marker.status, 'missing');
+			deepEqual(indexWrites(adapter), []);
+			deepEqual(adapter.files, original);
+			d.indexer.stopIndexRecoveryOnUnload();
+			continue;
+		}
+		const task = d.indexer.getTask('child21');
+		check(task, change);
+		switch (change) {
+			case 'add': check(d.indexer.getTask('child23')); break;
+			case 'delete': equal(d.indexer.getTask('child22'), undefined); break;
+			case 'move': equal(task.primary.filePath, d.file.path); break;
+			case 'reorder': equal(task.primary.lineNumber, peer.indexer.getTask('child22')?.primary.lineNumber); break;
+			case 'status': equal(task.checkbox, 'done'); break;
+			case 'field': equal(task.fieldValues.dateDue, '2026-01-03'); break;
+			case 'duplicate':
+				equal(d.indexer.getDuplicateInstanceSnapshots('child21').length, 2);
+				equal(d.indexer.taskCount, peer.indexer.taskCount);
+				break;
+			case 'progress': equal(d.indexer.getTask('child22')?.plainCheckboxProgress?.completed, 1); break;
+			case 'file-task-mtime': {
+				const modified = d.indexer.getTask('week051')?.datetimeModified;
+				check(modified && modified !== peer.indexer.getTask('week051')?.datetimeModified);
+				break;
+			}
+			case 'native': {
+				deepEqual(d.indexer.getAllTaskSnapshots(), peer.indexer.getAllTaskSnapshots());
+				const stats = new Map([[d.file.path, { mtimeMs: d.file.stat.mtime, sizeBytes: d.file.stat.size }]]);
+				const native = getNativePropertyIndex(d.app).snapshot(stats).get(d.file.path);
+				check(native && 'file' in native && native.file?.some(([key, value]) => key === 'VaultLabel' && value === 'sky'));
+				break;
+			}
+		}
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required', change);
+		await d.advance(60_000);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required', change);
+		equal(d.marker.status, 'required', change);
+		equal(d.writer.getStatus().enabled, false, change);
+		deepEqual(indexWrites(adapter), [], change);
+		deepEqual(adapter.files, original, change);
+		d.indexer.stopIndexRecoveryOnUnload();
+	}
+}
+
 async function testMarkedRestart(): Promise<void> {
 	for (const failure of ['unchanged-marker', 'failed-clear', 'invalid', 'late-loss', 'peer']) {
 		const adapter = new IndexV8MemoryAdapter();
@@ -1771,6 +1858,7 @@ async function run(): Promise<void> {
 	await testRecoveryReadAndShutdown();
 	await testStartupRebuild();
 	await testMarkedRestart();
+	await testMarkedContentDifferences();
 	await testBoundedShardRestoration();
 	await testRecoveryTriggersAndEdits();
 	await testRecoveryBoundaries();
@@ -1809,6 +1897,7 @@ async function run(): Promise<void> {
 			'peer-before-markdown-on-monitor-and-cas',
 			'temporary-source-read-and-dirty-shutdown',
 			'startup-rebuild-without-duplicate-scan',
+			'marked-restart-content-native-duplicate-and-file-task-drift',
 			'bounded-missing-shard-restoration',
 			'event-recovery-markdown-edits-and-notices',
 			'marker-manual-repair-and-unload-boundaries',

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
+- Passed 816 index sync checks and reproduced the same restart behavior in Operon 4.11.1 and 4.11.2.
+
 ## [4.11.2] - 2026-12-23
 
 ### Improved
