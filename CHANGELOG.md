@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed inline subtasks landing in a separate note when you create them together with a **File Task** and choose to save them inside it.
 - Fixed the **CLI** and **Developer API** asking you to unlink a subtask before deleting it. One confirmation now removes the selected task and updates its parent totals when no other task depends on it.
 - Fixed successful parent changes being reported as uncertain when saving a **File Task** changed the file time or moved the subtask to another line.
-- Fixed **CLI** and **Developer API** reads failing when an inline task repeated a hashtag, mixed hashtags with tag fields or used custom text fields.
+- Fixed **CLI** and **Developer API** reads failing when an inline task repeated a hashtag, mixed hashtags with tag fields or used custom text fields. ([#393](https://github.com/hasanyilmaz/operon/issues/393))
 - Editing a note or tracking time now preserves inline tag fields, including those on parent tasks.
 
 ### Validation
