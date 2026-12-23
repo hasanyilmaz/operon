@@ -20,24 +20,71 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 		&& Object.getPrototypeOf(value) === Object.prototype;
 }
 
+/** Look back only from a candidate on its own line, skipping comments and blank lines. */
+function followsYamlColon(raw: string, end: number): boolean {
+	while (end > 0) {
+		const start = raw.lastIndexOf('\n', end - 1) + 1;
+		const line = raw.slice(start, end).trim();
+		if (line && !line.startsWith('#')) return line.endsWith(':') || /:[ \t]+#/u.test(line);
+		end = start - 1;
+	}
+	return false;
+}
+
+/** Let YAML distinguish flow entries and quoted text from a literal root property. */
+function matchesProbedId(raw: string, key: string, id: string): boolean {
+	// Mark only complete decimal tokens. Changing another property must never create our key.
+	let marker = 'x' + id;
+	while (key.includes(marker)) marker += marker;
+	const marked = raw.replace(/([:\n][ \t]*)(\d{7})(?=[ \t]*(?:[,}#\r\n]|$))/gu,
+		(token: string, prefix: string, digits: string, offset: number) => {
+			if (digits !== id || (prefix[0] === '\n' && !followsYamlColon(raw, offset))) return token;
+			return prefix + marker;
+		});
+	if (marked === raw) return false;
+	try {
+		const probe: unknown = parseYaml(marked);
+		return isPlainRecord(probe) && probe[key] === marker;
+	} catch {
+		return false;
+	}
+}
+
 /** YAML can turn 12345e2 or 001234567 into a different seven-digit ID. */
 function matchesNumericYamlId(raw: string, key: string, id: string): boolean {
 	// Only numeric IDs need their original spelling. Use the existing header, never the note body.
 	const names = [key, JSON.stringify(key), "'" + key.replace(/'/gu, "''") + "'"];
 	let indent: number | undefined;
 	let found = false;
+	let continuation = false;
 	for (const [line] of raw.matchAll(/[^\r\n]+/gu)) {
-		const text = line.trimStart();
+		const text = line.replace(/^[ \t]+/u, '');
 		if (!text || text.startsWith('#')) continue;
 		const depth = line.length - text.length;
 		indent ??= depth;
-		if (depth !== indent) continue;
-		const name = names.find(candidate => text.startsWith(candidate));
-		if (!name) continue;
-		const tail = text.slice(name.length).trimStart();
-		if (!tail.startsWith(':')) continue;
-		if (found || tail.match(/^:[ \t]+(\d{7})(?:[ \t]+(?:#[^\r\n]*)?)?$/u)?.[1] !== id) return false;
+		let value = text;
+		if (continuation) {
+			if (depth <= indent) return false;
+		} else {
+			if (depth !== indent) continue;
+			const name = names.find(candidate => text.startsWith(candidate));
+			if (!name) {
+				// Flow maps, explicit keys and escaped keys cannot be located by indentation alone.
+				if (!found && /^(?:[?{]|"[^"]*\\|<<:)/u.test(text)) return matchesProbedId(raw, key, id);
+				continue;
+			}
+			const tail = text.slice(name.length).replace(/^[ \t]+/u, '');
+			if (!tail.startsWith(':')) continue;
+			if (found) return false;
+			value = tail.slice(1).replace(/^[ \t]+/u, '');
+			if (!value || value.startsWith('#')) {
+				continuation = true;
+				continue;
+			}
+		}
+		if (value.match(/^(\d{7})(?:[ \t]+(?:#[^\r\n]*)?)?$/u)?.[1] !== id) return false;
 		found = true;
+		continuation = false;
 	}
 	return found;
 }

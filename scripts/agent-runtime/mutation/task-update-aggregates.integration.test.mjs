@@ -1534,10 +1534,18 @@ test('batch recovery verifies a persisted step without a second write', async ()
 });
 
 test('numeric File Task IDs survive preview, apply, verification and replay', async () => {
-	for (const [line, id] of [['operonId: 1234567', '1234567'], ['Task ID: 1234567', '1234567'], ['operonId: "0123456"', '0123456']]) {
+	for (const [line, id] of [
+		['operonId: 1234567', '1234567'],
+		['Task ID: 1234567', '1234567'],
+		['operonId: "0123456"', '0123456'],
+		['operonId:\n  1234567', '1234567'],
+		['Task ID: # mapped\n  7654321', '7654321'],
+		['{operonId: 1234567, estimate: 900}', '1234567'],
+		['{"Task ID": 7654321, other: {operonId: 1234567}}', '7654321'],
+	]) {
 		const f = await fixture([[id, { note: 'updated' }]], {
 			'Test.md': ['---', line, '---', 'Body'].join('\n'),
-		}, true, line.startsWith('Task ID') ? { operonId: 'Task ID' } : {});
+		}, true, line.includes('Task ID') ? { operonId: 'Task ID' } : {});
 		await run(f);
 		assert.equal(f.get(id).operonId, id);
 		assert.equal(f.get(id).note, 'updated');
@@ -1549,9 +1557,12 @@ test('numeric File Task IDs survive preview, apply, verification and replay', as
 
 test('numeric File Task source changes cannot redirect or normalize a stale edit', async () => {
 	const make = () => fixture([['1234567', { note: 'must not write' }]], { 'Test.md': '---\noperonId: 1234567\n---\nBody' });
-	for (const value of ['1234567.0', '001234567', '+1234567', '1234568']) {
+	for (const value of [
+		'operonId: 1234567.0', 'operonId: 001234567', 'operonId: +1234567', 'operonId: 1234568',
+		'operonId:\n  001234567', '{other: {operonId: 1234567}, operonId: +1234567}',
+	]) {
 		const f = await make();
-		const content = '---\noperonId: ' + value + '\n---\nBody';
+		const content = '---\n' + value + '\n---\nBody';
 		f.contents.set('Test.md', content);
 		const preview = await f.preview();
 		const result = preview.ok ? await f.apply(preview.plan) : preview;

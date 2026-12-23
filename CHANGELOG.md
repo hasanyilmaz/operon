@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed successful parent changes being reported as uncertain when saving a **File Task** changed the file time or moved the subtask to another line.
 - Fixed **CLI** and **Developer API** reads failing when an inline task repeated a hashtag, mixed hashtags with tag fields or used custom text fields. ([#393](https://github.com/hasanyilmaz/operon/issues/393))
 - Editing a note or tracking time now preserves inline tag fields, including those on parent tasks.
-- Fixed the **CLI** and **Developer API** repeatedly asking you to retry when a **File Task** had an unquoted seven-digit `operonId` in YAML.
+- Fixed repeated **CLI** and **Developer API** retries for seven-digit **File Task** IDs, including `operonId` values on the next line or inside YAML braces.
 
 ### Validation
 

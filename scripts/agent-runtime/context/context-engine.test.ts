@@ -209,6 +209,12 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 	});
 	for (const [line, id] of [
 		['operonId: 1234567', '1234567'],
+		['operonId:\n  1234567', '1234567'],
+		['"Task: ID": # header\n\n  # comment\n  7654321 # task', '7654321'],
+		['{operonId: 1234567}', '1234567'],
+		['{operonId: # task # one\n  # comment\n  1234567, note: "literal :# text"}', '1234567'],
+		['# header\n{extra: {operonId: 1111111}, "Task: ID": 7654321, tags: [one, two]}', '7654321'],
+		["{note: 'operonId: 9999999', 'Task: ID':\n  1000000}", '1000000'],
 		['"Task: ID": 9999999 # task', '9999999'],
 		["'Task: ID': 1000000", '1000000'],
 		['operonId: 1234567\n"Task: ID": "1234567"', '1234567'],
@@ -217,7 +223,8 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 		["operonId: '0123456'", '0123456'],
 		['operonId: "12345e2"', '12345e2'],
 	] as const) {
-		content = ['---', line, 'tags: [one, two]', '---', 'Body'].join('\r\n');
+		const header = line.includes('{') ? line : line + '\ntags: [one, two]';
+		content = ['---', ...header.split('\n'), '---', 'Body'].join('\r\n');
 		await indexer.reindexFilePath(file.path, { notify: false });
 		const generation = indexer.getGeneration();
 		assert.equal(indexer.getTaskSnapshot(id)?.fieldValues.operonId, id, line);
@@ -240,18 +247,32 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 	const unsafe = ['[1234567]', 'true', '0123456', '001234567', '12345e2', '1e6', '0x12d687', '+1234567', '1234567.0'];
 	for (const header of [
 		...unsafe.map(value => 'operonId: ' + value),
+		...unsafe.map(value => 'operonId:\n  ' + value),
+		...unsafe.map(value => '{operonId: ' + value + ', extra: {operonId: 1234567}}'),
+		'{note: "operonId: 1000000", operonId: 1e6, nested: {operonId: 1000000}}',
+		'{operonId: 1234567, "Task: ID": 7654321}',
+		'{operonId: 1234567, operonId: 1234567}',
+		'{other: &ref\n  1234567, operonId: *ref}',
+		'operonId:\n  1e6 # 1000000',
+		'\u00a0operonId:\n  1234567\noperonId: 001234567',
+		'? operonId\n: 1e6\nx: "a\noperonId:\n  1000000\n  b"',
 		'operonId: 1e6\n# comment\u2028operonId: 1000000',
 		'operonId: 1234567\n"Task: ID": [7654321]',
 		'"Task: ID": 1234567\noperonId: 0123456',
 		'operonId: 7654321\n"Task: ID": 1234567',
 	]) {
-		content = '---\n' + header + '\nextra:\n  operonId: 1234567\n---\noperonId: 1234567';
+		const decoy = header.startsWith('{') ? '' : '\nextra:\n  operonId: 1234567';
+		content = '---\n' + header + decoy + '\n---\noperonId: 1234567';
 		await indexer.reindexFilePath(file.path, { notify: false });
 		assert.equal(await locateFile(), null, header);
 		const result = await query(1);
 		assert.ok(result.ok && result.value.ok && !result.value.tasks.length, header);
 	}
 	assert.equal(mismatches, 0);
+	settings.keyMappings = mappings.map(mapping => mapping.canonicalKey === 'operonId'
+		? { ...mapping, visiblePropertyName: 'Task: 1234567 ID' } : mapping);
+	content = '---\n{"Task: 1234567 ID": 7654321}\n---';
+	assert.equal((await locateFile())?.operonId, '7654321');
 	settings.keyMappings = mappings.map(mapping => mapping.canonicalKey === 'operonId'
 		? { ...mapping, visiblePropertyName: 'estimate' } : mapping);
 	content = '---\nestimate: 1234567\n---';
