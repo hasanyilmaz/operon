@@ -26,7 +26,7 @@ function fixture(templateContent:string|null=null,periodic=false,container=false
   prepareAgentRuntimeIdentityGraphSteps:async(prepared:Extract<Awaited<ReturnType<typeof prepareRuntimeTaskCreationV1>>,{ok:true}>)=>({ok:true,steps:prepared.plan.sourceGroups.map(group=>{const state=(content:string|null)=>({state:content===null?'absent' as const:'present' as const,content,digest:sha256HexV1(content??'')});return {stepId:'source:'+group.filePath,groupId:'task-source:'+group.filePath,resourceKind:'task-source',resourceKey:group.filePath,operation:group.expectedContent===null?'create':'modify',before:state(group.expectedContent),after:state(group.resultingContent)} as GraphTransactionJournalStepV1;})}),
  });
  const f=executionFixture();f.request.spec.item={itemRef:'one',title:'Review Q3',fields:[],target:{mode:'configured-default',representation:'inline'},template:templateContent===null?{mode:'none'}:{mode:'selected',templateId:'test-template'}};
- return {host,settings,request:f.request,revision:f.plan.contextRevision,files,propertyTypes,setTemplate(content:string){templateContent=content;}};
+ return {host,settings,ports,request:f.request,revision:f.plan.contextRevision,files,propertyTypes,setTemplate(content:string){templateContent=content;}};
 }
 test('Plugin routed inline preview is zero-write and seals typed definitions before its task source',async()=>{
  const f=fixture('---\nscore: 7\n---\nNever copy');const before=[...f.files];
@@ -34,6 +34,27 @@ test('Plugin routed inline preview is zero-write and seals typed definitions bef
  assert.equal(prepared.steps[0].resourceKind,'inline-property-definitions');assert.equal(prepared.steps[1].resourceKind,'task-source');assert.deepEqual([...f.files],before);
  const plan=f.host.buildRoutedRuntimeCreationPlan(f.request,prepared,f.revision,now,'routed-plan');assert.ok(decodeRoutedTaskCreationPlanV1(plan).ok);assert.ok(validate('sealedPlan',plan));
  const repeated=await f.host.prepareRoutedRuntimeCreation(f.request,now,plan);assert.deepEqual(repeated,prepared);
+});
+test('A routed default keeps an explicit parent when the destination is a weekly File Task',async()=>{
+ const f=fixture('---\ndateScheduled: 2026-12-23\n---\n',true,true);
+ f.settings.inlineTaskSaveMode='weekly-notes';
+ f.settings.inlineTaskParentFileTargetMode='default';
+ f.request.spec.item.parent={kind:'existing',operonId:'dad0001'};
+ f.files.set('Parent.md','---\noperonId: dad0001\n---\n');
+ f.files.set('Weekly/2026-W52.md','---\noperonId: par0001\n---\n');
+ f.ports.getExistingTask=id=>id==='dad0001'?{operonId:id,filePath:'Parent.md',representation:'file',fieldValues:{},tags:[],duplicate:false}:null;
+ f.ports.resolveConfiguredInlineTarget=async(parent,fields)=>{
+  assert.equal(parent?.filePath,'Parent.md');
+  assert.deepEqual(fields,[{kind:'date',field:'dateScheduled',value:'2026-12-23'}]);
+  return {filePath:'Weekly/2026-W52.md',placement:{kind:'append'}};
+ };
+ const prepared=await f.host.prepareRoutedRuntimeCreation(f.request,now);
+ assert.equal(prepared.creation.periodicRoute,null);
+ assert.equal(prepared.preparation.createEffects[0].resolvedParentOperonId,'dad0001');
+ const plan=f.host.buildRoutedRuntimeCreationPlan(f.request,prepared,f.revision,now,'weekly-parent');
+ assert.ok(decodeRoutedTaskCreationPlanV1(plan).ok);
+ assert.ok(validate('sealedPlan',plan));
+ assert.deepEqual(await f.host.prepareRoutedRuntimeCreation(f.request,now,plan),prepared);
 });
 test('Plugin honors exact File target with display title disabled and native File template references',async()=>{
  const f=fixture('---\nref: "{{operonIdA}}"\n---\n- [ ] Child {{operonId:: {{operonIdA}} }}');

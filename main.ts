@@ -13,7 +13,7 @@ import { decodeRoutedTaskCreationPreviewResultV1, decodeRoutedTaskCreationMutati
 import { prepareRoutedCreationDraftV1, selectRoutedCreationV1 } from './src/agent-runtime/extensions/task-creation-v1/preparation';
 import { createRoutedCreationMaterializerV1 } from './src/agent-runtime/extensions/task-creation-v1/materializer';
 import { prepareCreationDefinitionStepV1 } from './src/agent-runtime/extensions/task-creation-v1/definition-journal';
-import type { RuntimeTaskCreationAdapterPortsV1 } from './src/agent-runtime/runtime/task-creation-adapter';
+import type { RuntimeConfiguredInlineTargetV1, RuntimeTaskCreationAdapterPortsV1 } from './src/agent-runtime/runtime/task-creation-adapter';
 import { applyCreationDefinitionStepV1, readCreationDefinitionStateV1, verifyRetainedCreationDefinitionsV1 } from './src/agent-runtime/extensions/task-creation-v1/definition-journal';
 import { buildTaskCreationPolicyV1 } from './src/agent-runtime/extensions/task-creation-v1/policy';
 import { createTaskCreationRuntimeV1 } from './src/agent-runtime/extensions/task-creation-v1/gateway';
@@ -5387,6 +5387,7 @@ export default class OperonPlugin extends Plugin {
 				activeItemRefs,
 				sealedSeriesIds,
 				internalPolicy,
+				previewAt = effectiveAt,
 			) => (
 				await prepareRuntimeTaskCreationV1(
 					requestId,
@@ -5416,7 +5417,7 @@ export default class OperonPlugin extends Plugin {
 							tags: [...task.tags],
 						})),
 						readSource: filePath => this.readAgentRuntimeMutationSource(filePath),
-						resolveConfiguredInlineTarget: parent => this.resolveAgentRuntimeInlineCreationTarget(parent),
+						resolveConfiguredInlineTarget: this.createAgentRuntimeInlineTargetResolver(previewAt),
 						resolveConfiguredFilePath: (description, parent, finalFields) => (
 							this.resolveAgentRuntimeFileCreationPath(description, parent, finalFields, internalPolicy?.fileTaskTitleCreation)
 						),
@@ -12280,102 +12281,84 @@ export default class OperonPlugin extends Plugin {
 		}
 	}
 
-	private async resolveAgentRuntimeInlineCreationPath(): Promise<string> {
-		const saveMode = this.resolveEffectiveInlineTaskSaveMode();
-		if (saveMode === 'weekly-notes') {
-			throw new Error(
-				'Weekly Notes inline routing is not available to Runtime V1; provide an exact target.',
-			);
-		}
-		if (saveMode === 'specific-file') {
-			return this.settings.inlineTaskTargetFile.trim() || DEFAULT_INLINE_TASK_TARGET_FILE;
-		}
-		if (saveMode === 'daily-notes') {
-			const resolvedConfig = await this.resolveEffectiveDailyNoteConfig();
-			if (!resolvedConfig.available) {
-				throw new Error('Configured Daily Note target is unavailable or invalid.');
-			}
-			const config = resolvedConfig.config;
-			const path = resolvePeriodicNotePathFromDateKey('daily', localToday(), config);
-			if (path) {
-				const existing = this.app.vault.getAbstractFileByPath(path);
-				if (
-					!existing
-					&& (config.template.trim() || config.createAsOperonTask)
-				) {
-					throw new Error(
-						'Configured Daily Note creation requires template processing; provide an exact existing target.',
-					);
-				}
-				return path;
-			}
-		}
-		throw new Error('Configured inline target requires an explicit path in agent mode.');
+	private async resolveAgentRuntimePeriodicPlacement(kind: PeriodicNoteKind, dateKey: string, daily?: PeriodicNoteConfigResolution) {
+		const headingKeyword = kind === 'weekly'
+			? await this.resolveWeeklyNoteDailyDateHeading(dateKey, daily)
+			: normalizeInlineTaskHeadingKeyword(this.settings.inlineTaskHeading);
+		const scheduledWorkflow = kind === 'daily' && this.settings.inlineTaskDailyNoteAddScheduledDate
+			? resolveAutomationWorkflowStatus(this.settings.pipelines, undefined, this.settings.defaultPipelineName, 'scheduled')
+			: null;
+		const defaultFields = kind === 'daily' ? {
+			...(this.settings.inlineTaskDailyNoteAddStartDate ? { dateStarted: dateKey } : {}),
+			...(this.settings.inlineTaskDailyNoteAddScheduledDate ? { dateScheduled: dateKey } : {}),
+			...(scheduledWorkflow ? { status: scheduledWorkflow.value } : {}),
+		} : {};
+		const placement = kind === 'weekly'
+			? { kind: 'under-exact-heading' as const, heading: headingKeyword }
+			: { kind: 'under-heading' as const, headingKeyword };
+		return { headingKeyword, placement, defaultFields };
 	}
 
-	private async resolveAgentRuntimeInlineCreationTarget(parent: {
-		filePath: string;
-		representation: 'inline' | 'file';
-		lineNumber?: number;
-	} | null): Promise<{
-		filePath: string;
-		placement:
-			| { kind: 'after-line'; lineNumber: number }
-			| { kind: 'under-heading'; headingKeyword: string }
-			| { kind: 'under-exact-heading'; heading: string };
-		defaultFields?: Readonly<Record<string, string>>;
-	}> {
-		if (
-			parent?.representation === 'inline'
-			&& this.settings.inlineTaskParentInlineTargetMode === 'below-parent'
-		) {
-			if (parent.lineNumber === undefined) {
-				throw new Error('The configured inline parent locator is unavailable.');
+	private createAgentRuntimeInlineTargetResolver(previewAt?: string): RuntimeTaskCreationAdapterPortsV1['resolveConfiguredInlineTarget'] {
+		// Share settings reads within one preparation only. Apply gets a fresh resolver.
+		let saveMode: InlineTaskSaveMode | undefined;
+		let today: string | undefined;
+		let specific: RuntimeConfiguredInlineTargetV1 | undefined;
+		let resolved: PeriodicNoteConfigResolution | undefined;
+		let daily: PeriodicNoteConfigResolution | undefined;
+		return async (parent, fields) => {
+			if (
+				parent?.representation === 'inline'
+				&& this.settings.inlineTaskParentInlineTargetMode === 'below-parent'
+			) {
+				if (parent.lineNumber === undefined) {
+					throw new Error('The configured inline parent locator is unavailable.');
+				}
+				return {
+					filePath: parent.filePath,
+					placement: { kind: 'after-line', lineNumber: parent.lineNumber },
+				};
 			}
-			return {
-				filePath: parent.filePath,
-				placement: { kind: 'after-line', lineNumber: parent.lineNumber },
-			};
-		}
-		if (
-			parent?.representation === 'file'
-			&& this.settings.inlineTaskParentFileTargetMode === 'inside-parent-file'
-		) {
-			return {
-				filePath: parent.filePath,
-				placement: {
-					kind: 'under-heading',
-					headingKeyword: normalizeInlineTaskParentFileHeadingKeyword(
-						this.settings.inlineTaskParentFileHeadingKeyword,
-					),
-				},
-			};
-		}
-		const filePath = await this.resolveAgentRuntimeInlineCreationPath();
-		const saveMode = this.resolveEffectiveInlineTaskSaveMode();
-		const today = localToday();
-		const scheduledWorkflow = this.settings.inlineTaskDailyNoteAddScheduledDate
-			? resolveAutomationWorkflowStatus(
-				this.settings.pipelines,
-				undefined,
-				this.settings.defaultPipelineName,
-				'scheduled',
-			)
-			: null;
-		const defaultFields = saveMode === 'daily-notes'
-			? {
-				...(this.settings.inlineTaskDailyNoteAddStartDate ? { dateStarted: today } : {}),
-				...(this.settings.inlineTaskDailyNoteAddScheduledDate ? { dateScheduled: today } : {}),
-				...(scheduledWorkflow ? { status: scheduledWorkflow.value } : {}),
+			if (
+				parent?.representation === 'file'
+				&& this.settings.inlineTaskParentFileTargetMode === 'inside-parent-file'
+			) {
+				return {
+					filePath: parent.filePath,
+					placement: {
+						kind: 'under-heading',
+						headingKeyword: normalizeInlineTaskParentFileHeadingKeyword(
+							this.settings.inlineTaskParentFileHeadingKeyword,
+						),
+					},
+				};
 			}
-			: {};
-		const placement = saveMode === 'specific-file'
-			? await this.resolveSpecificFilePlacement(today)
-			: { kind: 'under-heading' as const, headingKeyword: normalizeInlineTaskHeadingKeyword(this.settings.inlineTaskHeading) };
-		return {
-			filePath,
-			placement,
-			...(Object.keys(defaultFields).length > 0 ? { defaultFields } : {}),
+			saveMode ??= this.resolveEffectiveInlineTaskSaveMode();
+			today ??= previewAt ? toLocalDatetime(new Date(previewAt)).slice(0, 10) : localToday();
+			if (saveMode === 'specific-file') {
+				return specific ??= {
+					filePath: this.resolveInlineTaskTargetFilePath(),
+					placement: await this.resolveSpecificFilePlacement(today),
+				};
+			}
+			if (saveMode !== 'daily-notes' && saveMode !== 'weekly-notes') {
+				throw new Error('Configured inline target requires an explicit path in agent mode.');
+			}
+
+			const kind = saveMode === 'weekly-notes' ? 'weekly' : 'daily';
+			const route = resolvePeriodicNoteCreateRouteV1({ periodicKind: kind, fields, today });
+			if (!route.ok) throw new Error(route.reason);
+			resolved ??= await this.resolveEffectivePeriodicNoteConfig(kind);
+			if (!resolved.available) throw new Error(`Configured ${kind} Notes routing is unavailable or invalid.`);
+			const dateKey = route.route.routeDateKey;
+			const request = this.uiPeriodicNoteRequest(kind, dateKey, resolved.config);
+			const filePath = resolvePeriodicNotePathFromDateKey(kind, request.dateKey, request.config);
+			if (!filePath) throw new Error(`Configured ${kind} Note path is invalid.`);
+			if (kind === 'weekly') daily ??= await this.resolveEffectiveDailyNoteConfig();
+			const { placement, defaultFields } = await this.resolveAgentRuntimePeriodicPlacement(kind, dateKey, daily);
+			// Only the periodic plan can seed a template or create a File Task container.
+			const existingOnly = request.existingOnly || resolved.config.createAsOperonTask || resolved.config.template.trim();
+			return { filePath, placement, defaultFields, ...(existingOnly ? { existingPeriodicNoteOnly: kind } : {}) };
 		};
 	}
 
@@ -13036,12 +13019,14 @@ export default class OperonPlugin extends Plugin {
    resolveConfiguredFilePath:(title,parent,fields)=>this.resolveAgentRuntimeFileCreationPath(title,parent,fields,policy.file.displayTitleEnabled),
   };
   const {title,template:_template,nativeProperties:_native,target:_target,...baseItem}=item;
-  const target=selected.target;
+  // A requested parent owns the relationship even when its placement is the default note.
+  const target=item.parent && item.target.mode==='configured-default' && selected.target.mode==='periodic-note'
+   ? item.target : selected.target;
   const executionSpec:IdentityPlaceholderCreateSpecV1|PeriodicNoteCreateSpecV1={operation:'create',items:[{...baseItem,fields:structuredClone(baseItem.fields),description:title,target:target.mode==='periodic-note' ? target : selected.representation==='file' ? {...target,representation:'file',...(selected.templateId?{templateId:selected.templateId}:{}),identityPlaceholderPolicy:'resolve-operon-id-v1'} : {...target,representation:'inline'}}]} as IdentityPlaceholderCreateSpecV1|PeriodicNoteCreateSpecV1;
   if(target.mode==='periodic-note' && (item.parent || item.bodyMarkdown!==undefined)) throw new Error('Periodic creation cannot carry an explicit parent or body.');
   const ids=sealed ? new Map(sealed.createEffects.map(effect=>[effect.itemRef,effect.operonId])):undefined;
   const series=sealed ? new Map(sealed.createEffects.flatMap(effect=>effect.repeatSeriesId?[[effect.itemRef,effect.repeatSeriesId] as const]:[])):undefined;
-  if(target.mode==='periodic-note') {
+  if(selected.target.mode==='periodic-note') {
    const routingDraft=prepareRoutedCreationDraftV1({representation:'inline',title:item.title,properties,template:selectedTemplate,templateInputs,now:toLocalDatetime(new Date(createdAt)),defaults:[],parent:[],surface:[],explicit:item.fields.flatMap(field=>'field' in field && 'value' in field ? [{sourceName:field.field,value:field.value}]:[])});
    for(const key of ['dateScheduled','datetimeStart'] as const) {
     if(executionSpec.items[0].fields.some(field=>'field' in field && field.field===key)) continue;
@@ -13118,7 +13103,7 @@ export default class OperonPlugin extends Plugin {
 					tags: [...task.tags],
 				})),
 				readSource: filePath => this.readAgentRuntimeMutationSource(filePath),
-				resolveConfiguredInlineTarget: parent => this.resolveAgentRuntimeInlineCreationTarget(parent),
+				resolveConfiguredInlineTarget: this.createAgentRuntimeInlineTargetResolver(effectiveAt),
 				resolveConfiguredFilePath: (description, parent, finalFields) => this.resolveAgentRuntimeFileCreationPath(description, parent, finalFields),
 				readTemplate: templateId => this.readAgentRuntimeCreationTemplate(templateId),
 				creationFieldCatalog: () => this.getAgentRuntimeCatalogBuild().ok
@@ -13253,17 +13238,9 @@ export default class OperonPlugin extends Plugin {
 				tags: [...document.tags],
 			};
 		}
-		const headingKeyword = item.target.periodicKind === 'weekly'
-			? await this.resolveWeeklyNoteDailyDateHeading(resolvedRoute.route.routeDateKey)
-			: normalizeInlineTaskHeadingKeyword(this.settings.inlineTaskHeading);
-		const scheduledWorkflow = item.target.periodicKind === 'daily' && this.settings.inlineTaskDailyNoteAddScheduledDate
-			? resolveAutomationWorkflowStatus(this.settings.pipelines, undefined, this.settings.defaultPipelineName, 'scheduled')
-			: null;
-		const defaultFields = item.target.periodicKind === 'daily' ? {
-			...(this.settings.inlineTaskDailyNoteAddStartDate ? { dateStarted: resolvedRoute.route.routeDateKey } : {}),
-			...(this.settings.inlineTaskDailyNoteAddScheduledDate ? { dateScheduled: resolvedRoute.route.routeDateKey } : {}),
-			...(scheduledWorkflow ? { status: scheduledWorkflow.value } : {}),
-		} : {};
+		const { headingKeyword, placement, defaultFields } = await this.resolveAgentRuntimePeriodicPlacement(
+			item.target.periodicKind, resolvedRoute.route.routeDateKey,
+		);
 		const creationSpec = {
 			...spec,
 			items: [{
@@ -13305,13 +13282,7 @@ export default class OperonPlugin extends Plugin {
 						...(source.content === null ? { seedContentWhenAbsent: preparedNoteContent } : {}),
 					}
 					: await this.readAgentRuntimeMutationSource(filePath),
-				resolveConfiguredInlineTarget: async () => ({
-					filePath: notePath,
-					placement: item.target.periodicKind === 'weekly'
-						? { kind: 'under-exact-heading' as const, heading: headingKeyword }
-						: { kind: 'under-heading' as const, headingKeyword },
-					...(Object.keys(defaultFields).length > 0 ? { defaultFields } : {}),
-				}),
+				resolveConfiguredInlineTarget: async () => ({ filePath: notePath, placement, defaultFields }),
 				resolveConfiguredFilePath: (description, parent, fields) => this.resolveAgentRuntimeFileCreationPath(description, parent, fields),
 				readTemplate: templateId => this.readAgentRuntimeCreationTemplate(templateId),
 				creationFieldCatalog: () => this.getAgentRuntimeCatalogBuild().ok ? this.requireAgentRuntimeCatalogProjection().fields : [],
@@ -32916,8 +32887,8 @@ export default class OperonPlugin extends Plugin {
 		return `## [[${dateKey}]]`;
 	}
 
-	private async resolveWeeklyNoteDailyDateHeading(dateKey: string): Promise<string> {
-		const dailyConfig = await this.resolveEffectiveDailyNoteConfig();
+	private async resolveWeeklyNoteDailyDateHeading(dateKey: string, daily?: PeriodicNoteConfigResolution): Promise<string> {
+		const dailyConfig = daily ?? await this.resolveEffectiveDailyNoteConfig();
 		const dailyTitle = dailyConfig.available
 			? formatPeriodicNoteTitleFromDateKey('daily', dateKey, dailyConfig.config.format)
 			: null;

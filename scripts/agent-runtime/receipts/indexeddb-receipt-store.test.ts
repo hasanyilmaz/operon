@@ -12,7 +12,12 @@ import { boundRuntimeTransactionIdV1 } from '../../../src/agent-runtime/runtime/
 import { RuntimeMutationGatewayV1, withRuntimeVaultMutationLockV1 } from '../../../src/agent-runtime/runtime/mutation-gateway';
 import { prepareRuntimeTaskCreationV1 } from '../../../src/agent-runtime/runtime/task-creation-adapter';
 import { decodeMutationApplyRequestV1, decodeMutationPreviewResultV1, decodeMutationResultV1, type ContextRevisionV1, type MutationPreviewRequestV1 } from '../../../src/agent-runtime/contracts/v1';
-import { DEFAULT_SETTINGS } from '../../../src/types/settings';
+import { DEFAULT_SETTINGS, normalizeInlineTaskHeadingKeyword } from '../../../src/types/settings';
+import { toLocalDatetime } from '../../../src/core/local-time';
+import { buildLivePropertyCatalogV1 } from '../../../src/agent-runtime/runtime/catalog-builder';
+import { commitPreparedTaskCreationPlan } from '../../../src/core/task-creation-domain';
+import { formatPeriodicNoteTitleFromDateKey, resolvePeriodicNotePathFromDateKey } from '../../../src/core/periodic-note-path';
+import { resolvePeriodicNoteCreateRouteV1 } from '../../../src/agent-runtime/runtime/periodic-note-create-route';
 import { runtimeMainMethod, runtimeTransactionPort, transactionState } from '../mutation/transaction-id-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -2632,6 +2637,91 @@ const transactionIdRevision: ContextRevisionV1 = {
 	settingsFingerprint: sha256(900), pinnedGeneration: 0, activeTrackerGeneration: 0,
 	repeatSeriesRevision: 0, projectSerialGeneration: 0, projectSerialSignature: sha256(901),
 };
+
+for (const scenario of ['weekly', 'daily', 'changed-source', 'changed-folder'] as const) {
+	test(`Plain creation keeps the preview day across midnight and revalidates the target: ${scenario}`, async () => {
+		let now = new Date(2026, 11, 27, 23, 59, 59).getTime(); // Sunday, local time.
+		const kind = scenario === 'daily' ? 'daily' : 'weekly';
+		const path = kind === 'daily' ? 'Notes/2026-12-27.md' : 'Notes/2026-W52.md';
+		const settings: typeof DEFAULT_SETTINGS = { ...DEFAULT_SETTINGS, calendarWeekStart: 'monday', inlineTaskHeading: 'Tasks',
+			inlineTaskDailyNoteAddStartDate: true, inlineTaskDailyNoteAddScheduledDate: false };
+		const catalog = buildLivePropertyCatalogV1(settings);
+		assert.ok(catalog.ok);
+		let folder = 'Notes';
+		let content = '---\noperonId: par0001\n---\n# Notes\n';
+		let writes = 0;
+		const host = {
+			settings,
+			indexer: { getAllOperonIds: () => new Set(['par0001']), getAllTasks: () => [] },
+			storage: { repeatSeries: { getAllSeriesIds: () => new Set(), getRevision: () => 0 } },
+			getAgentRuntimeCatalogBuild: () => catalog, requireAgentRuntimeCatalogProjection: () => catalog.value,
+			resolveEffectiveInlineTaskSaveMode: () => kind + '-notes',
+			resolveEffectivePeriodicNoteConfig: async () => ({ available: true, config: {
+				folder, format: kind === 'daily' ? 'YYYY-MM-DD' : 'GGGG-[W]WW', template: '', createAsOperonTask: true,
+			} }),
+			resolveEffectiveDailyNoteConfig: async () => ({ available: true, config: { format: 'YYYY-MM-DD' } }),
+			createAgentRuntimeInlineTargetResolver: runtimeMainMethod('createAgentRuntimeInlineTargetResolver', {
+				toLocalDatetime, resolvePeriodicNoteCreateRouteV1, resolvePeriodicNotePathFromDateKey,
+			}),
+			uiPeriodicNoteRequest: runtimeMainMethod('uiPeriodicNoteRequest', {}),
+			resolveWeeklyNoteDailyDateHeading: runtimeMainMethod('resolveWeeklyNoteDailyDateHeading', { formatPeriodicNoteTitleFromDateKey }),
+			resolveAgentRuntimePeriodicPlacement: runtimeMainMethod('resolveAgentRuntimePeriodicPlacement', { normalizeInlineTaskHeadingKeyword }),
+			readAgentRuntimeMutationSource: async (filePath: string) => ({ filePath, content }),
+		};
+		const store = new IndexedDbMutationReceiptStoreV1({
+			indexedDBFactory: new FakeIndexedDbFactory() as unknown as IDBFactory, now: () => now,
+		});
+		const gateway = new RuntimeMutationGatewayV1({
+			isReady: () => true, sampleContextRevision: () => transactionIdRevision,
+			prepareCreation: runtimeTransactionPort('prepareCreation', { prepareRuntimeTaskCreationV1, generateOperonId: () => 'new0001' }, host),
+			commitCreation: async prepared => commitPreparedTaskCreationPlan(prepared.plan, {
+				commitSourceGroup: async group => {
+					assert.equal(group.filePath, path);
+					assert.equal(group.expectedContent, content);
+					content = group.resultingContent;
+					writes++;
+					return { status: 'committed', resultingRevision: sha256HexV1(content) };
+				},
+			}),
+			reindexAffectedSources: async () => undefined, settleAfterMutation: async () => undefined,
+			reconcileCreatedHierarchy: async () => ({ ok: true, resourceRevisions: [] }),
+			verifyCreatedTasks: async () => true, receiptStore: () => store,
+			vaultIdentityHash: async () => sha256(902), nowEpochMs: () => now, randomId: () => 'plain-plan',
+		});
+		const request: MutationPreviewRequestV1 = {
+			contractVersion: 1, requestId: 'plain-preview', kind: 'mutation-preview',
+			clientInstanceId: 'plain-client', idempotencyKey: 'plain-create-key',
+			capability: 'tasks.create.preview', mutationKind: 'task.create',
+			authorization: { basis: 'user-explicit-request' },
+			spec: { operation: 'create', items: [{ itemRef: 'one', description: 'Capture', target: { mode: 'configured-default' }, fields: [] }] },
+		};
+		const preview = await gateway.preview(request);
+		assert.ok(preview.ok, JSON.stringify(preview));
+		assert.ok(decodeMutationPreviewResultV1(preview).ok);
+		assert.equal(canonicalJsonV1(toJsonValueV1(preview.plan.spec)), canonicalJsonV1(toJsonValueV1(request.spec)));
+		assert.equal(preview.plan.createEffects?.[0].locator.filePath, path);
+		assert.equal(preview.plan.createEffects?.[0].resolvedParentOperonId, undefined);
+		assert.equal(writes, 0);
+		now += 2000;
+		if (scenario === 'changed-source') content += 'Other edit\n';
+		if (scenario === 'changed-folder') folder = 'Moved';
+		const apply = { contractVersion: 1 as const, requestId: 'plain-apply', kind: 'mutation-apply' as const,
+			plan: preview.plan, idempotencyKey: request.idempotencyKey,
+			authorization: { basis: 'user-explicit-request' as const }, acknowledgements: [] };
+		const applied = await gateway.apply(apply);
+		if (scenario.startsWith('changed-')) {
+			assert.equal(applied.error?.code, 'stale-source', JSON.stringify(applied));
+			assert.equal(writes, 0);
+			return;
+		}
+		assert.equal(applied.status, 'applied', JSON.stringify(applied));
+		assert.ok(content.includes(kind === 'weekly' ? '## [[2026-12-27]]' : '## Tasks'));
+		assert.ok(content.includes('Capture'));
+		const replayed = await gateway.apply({ ...apply, requestId: 'plain-replay' });
+		assert.equal(replayed.status, 'already-applied');
+		assert.equal(writes, 1);
+	});
+}
 
 for (const ownership of ['legacy-v1', 'contiguous'] as const) for (const representation of ['inline', 'file'] as const) {
 	for (const pathLength of [8, 116, 117, 143, 4096]) {

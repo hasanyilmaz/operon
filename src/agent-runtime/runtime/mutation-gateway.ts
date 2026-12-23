@@ -197,6 +197,7 @@ export interface RuntimeMutationGatewayPortsV1 {
 		activeItemRefs?: ReadonlySet<string>,
 		sealedSeriesIds?: ReadonlyMap<string, string>,
 		internalPolicy?: RuntimeInternalMutationPolicyV1,
+		previewAt?: string,
 	): Promise<RuntimeTaskCreationPreparationV1>;
 	commitCreation(
 		prepared: Extract<RuntimeTaskCreationPreparationV1, { ok: true }>,
@@ -965,6 +966,7 @@ export class RuntimeMutationGatewayV1 {
 				new Set((request.plan.createEffects ?? []).map(effect => effect.itemRef)),
 				sealedSeriesIds,
 				internalPolicy,
+				request.plan.createdAt, // Keep the preview's local day even when applying after midnight.
 			),
 		);
 		if (!prepared.ok || !preparationStaticShapeMatches(previewPrepared, prepared)) {

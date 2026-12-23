@@ -18,13 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Operon now notifies you once if the last automatic recovery check times out. If the matching notes arrive during that check, recovery can finish without waiting for you to switch back to Obsidian.
 - Fixed misleading retry advice in the **CLI** and **Developer API**. They now tell you when Operon is recovering the task index automatically and when to check sync and open **Index diagnostics**.
 - Fixed the **CLI** reporting an uncertain result after creating a task in a daily or weekly note. Checking the same plan now confirms a completed task without adding it again.
+- Fixed **CLI** task creation rejecting your weekly note or using the wrong daily note. With plain `create`, Operon uses the scheduled date, then the start date, then the day you previewed the task. It links only a parent you specify.
+- Fixed inline subtasks landing in a separate note when you create them together with a **File Task** and choose to save them inside it.
 
 ### Validation
 
 - Passed 995 index sync checks and verified that four alternating device restarts caused no repeat index writes.
-- Passed 5,380 local regression checks and verified recovery guidance in all 12 supported languages.
+- Passed 5,381 local regression checks and verified recovery guidance in all 12 supported languages.
 - Passed 41 native CLI transport tests and verified consistent recovery guidance across seven read operations.
-- Passed 118 receipt and recovery tests. Each of 10 daily and weekly note scenarios produced one task write.
+- Passed 122 receipt and recovery tests. Each of 10 daily and weekly note scenarios produced one task write.
+- Verified daily and weekly task creation in three time zones. A preview of 64 tasks in one note read that note once.
 
 ## [4.11.2] - 2026-12-23
 
