@@ -2,7 +2,7 @@
 Notes: Plan tasks in property-based columns and swimlanes
 Icon: columns-3
 Color: "#0284c7"
-Updated: 2026-12-21T12:41:11+01:00
+Updated: 2026-12-23T11:58:31+01:00
 ---
 
 # Kanban overview
@@ -25,6 +25,12 @@ List properties can place one task in several cells. Each cell shows that task o
 
 The toolbar's center holds one button per **favorite** preset. Favorite a preset from its editor or its row in Kanban settings. The picker beside the favorites searches all presets and picks up a calm accent when the active preset is not a favorite. On a narrow pane, favorite buttons wrap; on mobile a preset dropdown takes over.
 
+## Add a task to a collapsed cell
+
+Hover over a cell in a collapsed column or swimlane, then click **+**. You can pick an existing task or create an inline task or a File Task without expanding the column or row. On [[DOCS-100 Mobile Kanban#Add a task to a cell|mobile]], tap the cell first.
+
+If the button is missing, turn on **Show hover add button in Kanban** under **Settings → Operon → Views → Kanban → Board Layout**.
+
 ## Card chips and actions
 
 Kanban cards can show [[DOCS-041 Task chips display and behavior|Task Chips]] under the title, so priority, dates, assignees, location, links, recurrence, and custom fields can be scanned without opening the card. The **Kanban Task Chips** settings page controls which normal chips appear, their order, and which are Icon Only.
@@ -38,6 +44,8 @@ If a task has a Project Serial, the serial appears first as a display-only ident
 Kanban also has a **Kanban Task Actions** section at the end of the same settings page. Those controls can add compact action chips at the trailing edge of the card chip row, such as Play, Pin, Note, Add subtask, and Open checkboxes. On desktop, enabled action chips are usable from the card. The Play action changes to Stop when that task's timer is already running. On mobile, the same card chip area stays visible but read-only, so card tap, scroll, and drag gestures stay predictable.
 
 Main cards can grow a little when chips wrap onto multiple lines; descendant preview cards stay compact and do not show chip rows.
+
+The two-line note preview shows bullets and checkboxes with their nesting intact. Checked items appear crossed out. The checkbox icons are read-only. Open the note to edit the list.
 
 Card descriptions and rendered notes support default and six-color highlights. The leading color marker is hidden in the rendered text, while the original Markdown remains intact. When editing a note, the text popover keeps the supported Live Preview color control. See [[DOCS-113 Text field editor popover|Text field editor popover]].
 

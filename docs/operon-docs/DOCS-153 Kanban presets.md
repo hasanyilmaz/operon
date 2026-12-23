@@ -2,7 +2,7 @@
 Notes: Configure a Kanban board's scope, property axes, value selections, and layout
 Icon: panels-top-left
 Color: "#0284c7"
-Updated: 2026-12-21T12:41:11+01:00
+Updated: 2026-12-23T11:58:31+01:00
 ---
 
 # Kanban presets
@@ -68,7 +68,7 @@ The picker offers known values beyond the current filter scope, including values
 
 Each option shows a task count on the right. This is usage within the board's filter scope, not a count across the whole vault. Most-used values come first; equal counts use label order, or numeric order for Number fields. Unused known values follow the used ones. Already selected values are omitted from the picker. Partial data is marked, and a stale count can show a dash while it is refreshed.
 
-Selecting an unused value keeps an empty heading on the board, so you can plan work for an assignee who has no matching task yet. This does not assign the value to any task. The empty-group collapse settings can still fold that heading; expand it to use its cells.
+Selecting an unused value keeps an empty heading on the board, so you can plan work for an assignee who has no matching task yet. This does not assign the value to any task. If the empty group collapses, you can still [[DOCS-030 Kanban overview#Add a task to a collapsed cell|add a task from the cell]] with **+**. Hover over the cell on desktop or tap it on mobile.
 
 **No value**, the number **0**, and the checkbox value **false** are different choices. Numerically equal values such as 1 and 1.0 form one Number group.
 

@@ -2,7 +2,7 @@
 Notes: The readable key::"VALUE" syntax for single-task and bounded batch creation and update
 Icon: braces
 Color: "#059669"
-Updated: 2026-08-25T10:33:21+0200
+Updated: 2026-12-23T11:58:31+01:00
 ---
 
 # Compact task syntax
@@ -146,7 +146,9 @@ For updates, a file contains two to 64 records, each beginning with a unique exa
 operon task update --input-format compact-lines --input - --json
 ```
 
-Batch update admits general fields only. It rejects description selectors, recurrence fields, and relationship keys, and all targets must resolve to one inline source and one atomic plan. There is no sequential fallback: every line is validated before the one preview, which is stored for separate same-plan apply and recovery.
+Batch update accepts general fields only. It rejects description selectors, recurrence fields, and relationship keys. All targets must be inline tasks in one note. The same limit applies to any [[DOCS-122 Changing tasks safely#How a subtask edit affects its parents|parent updates]] the batch requires.
+
+For example, you can change two siblings’ estimates together if all affected parents are inline tasks in that note. If a parent that needs updating is a File Task or lives in another note, Operon rejects the whole batch at preview. No lines are applied separately. A successful preview produces one atomic plan for apply and recovery.
 
 ## What stays on dedicated commands
 

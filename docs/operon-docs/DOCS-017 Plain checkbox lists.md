@@ -2,7 +2,7 @@
 Notes: Lightweight checklists inside a task or file, how they are parsed, and how they move on conversion
 Icon: list-checks
 Color: "#7c3aed"
-Updated: 2026-09-28T16:40:18+02:00
+Updated: 2026-12-23T11:58:31+01:00
 ---
 
 # Plain checkbox lists
@@ -62,7 +62,9 @@ You edit the list through a small popover editor rather than scrolling to the li
 - Toggle items complete.
 - **Move** the editor, or **close** it when done.
 
-Changes are written straight back to the Markdown. If the file changes underneath an open editor, Operon asks you to reopen it before saving so edits never collide.
+The popover lines up the least-indented items at its left edge and shows deeper items relative to them. For example, if three items start with one tab and a fourth starts with two, only the fourth item appears indented by one level. The task’s own indentation has no effect on this view.
+
+When you check an item or edit its text, **Save** preserves the original tabs and spaces at the start of each line. If the file changes underneath an open editor, Operon asks you to reopen it before saving so edits never collide.
 
 ## Where you can open it
 

@@ -2,7 +2,7 @@
 Notes: How the Kanban board works on a phone, with touch layout, status snap, and the compact swimlane rail
 Icon: smartphone
 Color: "#0284c7"
-Updated: 2026-11-05T01:08:45+01:00
+Updated: 2026-12-23T11:58:31+01:00
 ---
 
 # Mobile Kanban
@@ -53,6 +53,12 @@ Open **Kanban Task Pool** or **Kanban Property Pool** from the buttons on the ri
 
 - From **Task Pool**, drag the task to a cell and review the field preview. In a Manual cell, use the insertion indicator to choose its position. See [[DOCS-148 Canvas and Excalidraw Task Pool|Task Pool]].
 - From **Property Pool**, drag the value onto one task card and review the change preview. See [[DOCS-145 Canvas and Excalidraw Property Value Pool|Property Value Pool]].
+
+## Add a task to a cell
+
+Tap a collapsed cell once to reveal **+**, then tap **+** to open the cell menu. You can pick an existing task or create an inline task or a File Task without expanding the column or swimlane. In an expanded cell, tap empty space to reveal the same button.
+
+The cell button uses **Show hover add button in Kanban** under **Settings → Operon → Views → Kanban → Board Layout**. Hiding the floating quick-create button leaves the cell button available.
 
 ## The quick-create button
 
