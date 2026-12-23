@@ -1,5 +1,5 @@
 import { restoreNativePropertySource, type NativePropertyInline } from './native-property-persistence';
-import { readParsedInlinePropertyProjection } from '../core/inline-property-source';
+import { applyNativeTextProjection, projectInlineTaskFields } from '../core/inline-property-source';
 import { getNativePropertyIndex, NativePropertyIndex, sameSourceValue, type NativePropertySource } from './native-property-index';
 /**
  * Operon task indexer.
@@ -45,7 +45,6 @@ import {
 } from '../core/engine-perf';
 import { WindowTimeoutHandle, clearWindowTimeout, getOwnerWindow, setWindowTimeout } from '../core/dom-compat';
 import { parseTaskStatsReadModel } from '../core/task-stats-read-model';
-import { isReadableTaskFieldCanonicalKey } from '../core/managed-task-fields';
 import { getManagedYamlAliases } from '../core/yaml-fields';
 import { buildWorkflowStatusSemanticsSignature } from '../core/workflow-status-semantics';
 import {
@@ -830,7 +829,7 @@ export class OperonIndexer {
 						if (task.primary.format !== 'inline') return;
 						const parsed = cachedInlineSources.get(task.primary.filePath)?.find(item =>
 							item.operonId === task.operonId && item.lineNumber === task.primary.lineNumber);
-						if (parsed) this.applyNativeTextProjection(task.fieldValues, parsed, settings.keyMappings, settings);
+						if (parsed) applyNativeTextProjection(task.fieldValues, parsed, settings.keyMappings, settings.inlinePropertyDefinitions);
 					};
 					for (const [operonId, task] of decision.tasks) {
 						hydrateText(task);
@@ -1753,20 +1752,6 @@ export class OperonIndexer {
 		this.scheduleReindex(newPath);
 	}
 
-	/** Reuse typed source data for both fresh scans and rebuildable cache hydration. */
-	private applyNativeTextProjection(fieldValues: Record<string, string>, parsed: NativePropertyInline,
-		keyMappings: KeyMapping[], settings: Pick<OperonSettings, 'inlinePropertyDefinitions'>): void {
-		const mappings = keyMappings.filter(mapping => mapping.isSystem === false && mapping.type === 'text');
-		if (!mappings.length) return;
-		const types = Object.fromEntries(mappings.map(mapping => [mapping.visiblePropertyName, 'text' as const]));
-		for (const property of readParsedInlinePropertyProjection(parsed, types, keyMappings, settings.inlinePropertyDefinitions).properties) {
-			if (property.state === 'valid' && typeof property.value === 'string') {
-				const mapping = mappings.find(item => item.visiblePropertyName === property.sourceName)!;
-				if (isReadableTaskFieldCanonicalKey(mapping.canonicalKey, keyMappings)) fieldValues[mapping.canonicalKey] = property.value;
-			}
-		}
-	}
-
 	// --- Internal Indexing ---
 
 	/**
@@ -1802,22 +1787,7 @@ export class OperonIndexer {
 			scannedIds.add(parsed.operonId);
 
 			const location = inlineLocation(parsed.filePath, parsed.lineNumber);
-			const fieldValues: Record<string, string> = {};
-			const inlineTags = new Set(parsed.tags.map(tag => tag.trim()).filter(Boolean));
-			for (const f of parsed.fields) {
-				const canonicalKey = f.key;
-				if (canonicalKey === 'pinned') continue;
-				if (canonicalKey === 'tags') {
-					for (const tag of f.value.split(/[;,]/)) {
-						const cleaned = tag.trim().replace(/^#/, '');
-						if (cleaned) inlineTags.add(cleaned);
-					}
-					continue;
-				}
-				if (!isReadableTaskFieldCanonicalKey(canonicalKey, keyMappings)) continue;
-				fieldValues[canonicalKey] = f.value;
-			}
-			this.applyNativeTextProjection(fieldValues, parsed, keyMappings, exclusionSettings);
+			const { fieldValues, tags } = projectInlineTaskFields(parsed, keyMappings, exclusionSettings.inlinePropertyDefinitions);
 			const workflowState = resolveWorkflowStatus(pipelines, fieldValues['status'], workflowStatusIdentityIndex);
 			let checkbox = parsed.checkbox;
 			if (workflowState) {
@@ -1832,7 +1802,7 @@ export class OperonIndexer {
 				description: parsed.description,
 				checkbox,
 				fieldValues,
-				tags: Array.from(inlineTags),
+				tags,
 				location,
 				datetimeModified: fieldValues['datetimeModified'] ?? '',
 				plainCheckboxProgress: normalizePlainCheckboxProgress(result.plainCheckboxProgress.byInlineTaskId[parsed.operonId]),

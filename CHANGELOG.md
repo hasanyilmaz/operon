@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed inline subtasks landing in a separate note when you create them together with a **File Task** and choose to save them inside it.
 - Fixed the **CLI** and **Developer API** asking you to unlink a subtask before deleting it. One confirmation now removes the selected task and updates its parent totals when no other task depends on it.
 - Fixed successful parent changes being reported as uncertain when saving a **File Task** changed the file time or moved the subtask to another line.
+- Fixed **CLI** and **Developer API** reads failing when an inline task repeated a hashtag, mixed hashtags with tag fields or used custom text fields.
+- Editing a note or tracking time now preserves inline tag fields, including those on parent tasks.
 
 ### Validation
 
@@ -32,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Verified daily and weekly task creation in three time zones. A preview of 64 tasks in one note read that note once.
 - Verified 12 parent and deletion scenarios in three time zones. Rechecking each completed plan caused no additional writes or index scans.
 - Tested three tasks in Obsidian through the **CLI** and **Markdown**. Both workflows kept reminders intact during edits and restored the weekly note’s original task totals after deletion.
+- Verified that queries over notes with 41 and 89 tasks completed in one attempt without reindexing unchanged notes.
 
 ## [4.11.2] - 2026-12-23
 

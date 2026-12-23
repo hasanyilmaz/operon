@@ -378,7 +378,11 @@ function tryPatchInlineTaskLines(
     for (const field of parsed.fields) {
         const canonicalKey = field.key;
         if (canonicalKey === 'pinned') continue;
-        if (canonicalKey === 'tags') continue;
+        if (canonicalKey === 'tags') {
+            // Only an explicit tag edit replaces both hashtags and inline tag fields.
+            if (!('_tags' in fieldValues)) unmanagedFields.push(field);
+            continue;
+        }
         const fieldType = getManagedTaskFieldType(canonicalKey, keyMappings);
         if (!fieldType || keyMappings.some(mapping => mapping.isSystem === false && mapping.canonicalKey === canonicalKey)) {
             unmanagedFields.push(field);

@@ -681,6 +681,28 @@ for (const [kind, rows, expected] of [
 		assert.ok(f.contents.get('Test.md').includes('totalEstimate:: ' + expected[1]));
 	});
 
+for (const [label, change, expected] of [
+	['unrelated note', { note: 'updated' }, ['one', 'extra', 'two', 'last']],
+	['tag replacement', { tags: ['new'] }, ['new']],
+	['tag clear', { tags: null }, []],
+]) test('inline tag fields survive only unrelated edits: ' + label, async () => {
+	const fields = '{{tags:: extra; #two}} {{tags:: last, one}}';
+	const line = c.replace('Child', 'Child #one #one') + ' ' + fields;
+	const f = await fixture([[child, change]], { 'Test.md': [a, b, line].join('\n') });
+	await run(f);
+	assert.deepEqual(f.indexer.getTask(child).tags, expected);
+	const saved = f.contents.get('Test.md');
+	if ('note' in change) {
+		assert.ok(saved.includes(fields));
+		assert.ok(saved.includes('#one #one'));
+		assert.equal(f.get(child).note, change.note);
+	} else {
+		assert.ok(!saved.includes('{{tags::'));
+		assert.ok(!saved.includes('#one'));
+	}
+	assert.equal(f.stats.writes, 1);
+});
+
 test('inline edit updates its YAML parent in the same source', async () => {
 	const f = await fixture(single, { 'Test.md': yaml + '\n' + c });
 	await run(f);
@@ -1315,6 +1337,17 @@ test('timer session recovers the same plan without duplicating a persisted sessi
 	assert.equal(f.stats.writes, 3);
 	assert.equal(f.stats.resumes, 1);
 	checkSession(f);
+});
+
+test('timer session preserves inline tag fields on both child and parent', async () => {
+	const files = { 'Test.md': [a, b + ' {{tags:: parent}}', c + ' #one #one {{tags:: #one; two}}'].join('\n') };
+	const f = await sessionFixture(files);
+	await run(f);
+	checkSession(f);
+	assert.deepEqual(f.indexer.getTask(child).tags, ['one', 'two']);
+	assert.deepEqual(f.indexer.getTask(parent).tags, ['parent']);
+	assert.equal(f.stats.scans, 1);
+	assert.equal(f.stats.writes, 1);
 });
 
 test('timer session without pending maintenance does not schedule an index refresh', async () => {

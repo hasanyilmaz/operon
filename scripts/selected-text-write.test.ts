@@ -8,7 +8,7 @@ import { compactNativeInline, persistNativePropertySource, restoreNativeProperty
 import { OperonIndexer } from '../src/indexer/indexer';
 import { TaskWriter } from '../src/core/task-writer';
 import { DEFAULT_SETTINGS, migrateSettings } from '../src/types/settings';
-import { findInlinePropertyTask, patchInlineProperties, prepareMappedInlineProperties, readParsedInlinePropertyProjection } from '../src/core/inline-property-source';
+import { applyNativeTextProjection, findInlinePropertyTask, patchInlineProperties, prepareMappedInlineProperties, readParsedInlinePropertyProjection } from '../src/core/inline-property-source';
 import { resolveInlinePropertyDefinition } from '../src/core/inline-property-definitions';
 import { isEditableTableTaskFieldKey, normalizeTableTaskFieldKey } from '../src/ui/table/table-field-catalog';
 import { readFileTaskPropertyDocument } from '../src/core/file-task-property-draft';
@@ -111,7 +111,7 @@ export function registerSelectedTextWriteTests(test: (name: string, run: () => P
     const parsed=findInlinePropertyTask(f.getContent(),'Text.md','text034',mappings)!.parsed!;
     const cached=restoreNativePropertySource(persistNativePropertySource({frontmatter:null,order:[],inline:[compactNativeInline(parsed)]}))!;
     const fields={customText:parsed.fields.find(field=>field.key==='customText')!.value};
-    (OperonIndexer.prototype as any).applyNativeTextProjection(fields,cached.inline[0],mappings,{inlinePropertyDefinitions:definitions});
+    applyNativeTextProjection(fields,cached.inline[0],mappings,definitions);
     assert.equal(fields.customText,value);
    }
    assert.equal(await f.save(f.task.fieldValues.customText,{expectedFieldValues:{customText:value}}),true);assert.equal(f.read(),value);

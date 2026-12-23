@@ -137,9 +137,13 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 	// Keep this in-memory fixture out of the persistence queue; scans and revisions are real.
 	Object.assign(indexer, { coherenceBasis: 'verified-full-scan', persistIndex: async () => undefined });
 	let mismatches = 0;
+	let sourceReads = 0;
 	let changeAgainAfterMismatch = false;
 	const source = new RuntimeSourceHydratorV1({
-		read: async () => ({ content, mtimeMs: 1, sizeBytes: 1_000, stable: true }),
+		read: async () => {
+			sourceReads += 1;
+			return { content, mtimeMs: 1, sizeBytes: 1_000, stable: true };
+		},
 		onMismatch: async filePath => {
 			mismatches += 1;
 			await indexer.reindexFilePath(filePath, { notify: false });
@@ -175,17 +179,82 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 			packageRevision: 'test',
 		}),
 	});
-	const query = (limit: number, consistency: 'live-verified' | 'best-effort' = 'live-verified', cursor?: string) => coordinator.execute({
+	const query = (limit: number, consistency: 'live-verified' | 'best-effort' = 'live-verified', cursor?: string, filePath?: string) => coordinator.execute({
 		minimumConsistency: consistency,
 		readInterruption: () => bridge.readInterruption(),
 		read: revision => bridge.queryTasks({
 			contractVersion: 1, requestId: 'semantic-checkbox', kind: 'task-query',
-			consistency, limit, ...(cursor ? { cursor } : {}),
+			consistency, limit, ...(cursor ? { cursor } : {}), ...(filePath ? { filters: { filePath } } : {}),
 		}, {
 			...fixture.execution, revision: revision.contextRevision,
 			freshness: { ...fixture.execution.freshness, coherence: consistency === 'live-verified' ? 'verified' : 'settling', settled: consistency === 'live-verified' },
 		}),
 	});
+	// A duplicate on the first task outside the page used to force both reads to reindex.
+	const tagRows = [
+		'- [ ] Agent #agent #pojem #agent #pojem #LLM #llm {{operonId:: z000029}}',
+		'- [ ] Hub #a/b #a/b {{tags:: #hub, a/b; #vízia}} {{tags:: hub; last}} {{operonId:: z000030}}',
+	];
+	content = [...Array.from({ length: 28 }, (_, i) => `- [ ] Task {{operonId:: s${String(i).padStart(6, '0')}}}`), ...tagRows].join('\n');
+	await indexer.reindexFilePath(file.path, { notify: false });
+	const tagGeneration = indexer.getGeneration();
+	for (const limit of [28, 29, 30]) {
+		const before = sourceReads;
+		const page = await query(limit, 'live-verified', undefined, file.path);
+		assert.ok(page.ok && page.value.ok, JSON.stringify({ limit, attempts: page.attempts, mismatches }));
+		assert.equal(page.value.tasks.length, limit);
+		assert.equal(page.attempts, 1);
+		assert.equal(sourceReads - before, 1);
+	}
+	for (const [i, tags] of [['agent', 'pojem', 'LLM', 'llm'], ['a/b', 'hub', 'vízia', 'last']].entries()) {
+		source.invalidatePath(file.path);
+		const result = await coordinator.execute({
+			minimumConsistency: 'live-verified',
+			readInterruption: () => bridge.readInterruption(),
+			read: revision => bridge.getTask({
+				contractVersion: 1, requestId: webcrypto.randomUUID(), kind: 'task-get', consistency: 'live-verified',
+				selector: { kind: 'operon-id', operonId: i === 0 ? 'z000029' : 'z000030' },
+				include: ['source-markdown', 'writable-fields'],
+			}, { ...fixture.execution, revision: revision.contextRevision }),
+		});
+		assert.ok(result.ok && result.value.ok);
+		assert.equal(result.attempts, 1);
+		assert.equal(result.value.task.sourceMarkdown, tagRows[i]);
+		assert.deepEqual(result.value.task.writableFields?.find(field => field.canonicalKey === 'tags')?.value, tags);
+		const located = await source.resolveTaskAtLocator({
+			locator: result.value.task.locator, keyMappings: settings.keyMappings, resolveCheckbox: () => 'open',
+		});
+		assert.deepEqual(located?.tags, tags);
+		assert.equal(located?.fieldValues.tags, undefined);
+	}
+	assert.equal(indexer.getGeneration(), tagGeneration);
+	assert.equal(mismatches, 0);
+
+	const previousDefinitions = settings.inlinePropertyDefinitions;
+	settings.keyMappings.push({ canonicalKey: 'customText', visiblePropertyName: 'Custom Text', type: 'text', sync: 'yes', enabled: true, isSystem: false });
+	settings.inlinePropertyDefinitions = { version: 1, entries: [{ sourceName: 'Custom Text', type: 'text', encoding: 'vault-v1' }] };
+	for (const extra of ['{{tags:: only; #only}}', '{{pinned:: true}}', '{{other:: unmanaged}}', '{{custom text:: A\\u000AB}}']) {
+		content = `- [ ] Item {{operonId:: z000017}} ${extra}`;
+		await indexer.reindexFilePath(file.path, { notify: false });
+		const generation = indexer.getGeneration();
+		const result = await query(1);
+		assert.ok(result.ok && result.value.ok, extra);
+		assert.equal(result.attempts, 1);
+		assert.equal(indexer.getGeneration(), generation);
+	}
+	assert.equal(mismatches, 0);
+	assert.equal(indexer.getTaskSnapshot('z000017')?.fieldValues.customText, 'A\nB');
+	content = content.replace('A\\u000AB', 'A\\u000AC');
+	const editedText = await query(1);
+	assert.ok(editedText.ok && editedText.value.ok);
+	assert.equal(editedText.attempts, 2);
+	assert.equal(mismatches, 1);
+	assert.equal(indexer.getTaskSnapshot('z000017')?.fieldValues.customText, 'A\nC');
+	mismatches = 0;
+	settings.keyMappings.pop();
+	settings.inlinePropertyDefinitions = previousDefinitions;
+	console.log('Inline source projection passed: repeated tags, mixed fields, exact reads and page boundaries');
+
 	for (const [fields, marker, expected] of [
 		[`{{status:: ${pipeline.name}.${cancelled.label}}}`, ' ', 'cancelled'],
 		[`{{status:: ${pipeline.name}.${done.label}}}`, ' ', 'done'],
@@ -224,7 +293,7 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 	assert.ok(changed.value.tasks.some(task => task.description === 'Changed task'));
 
 	// Pagination and both read consistencies must verify the affected final task.
-	content = [...prefix, `- [ ] Terminal task {{operonId:: z000017}} {{status:: ${pipeline.name}.${cancelled.label}}}`].join('\n');
+	content = [...prefix, `- [ ] Terminal task #one #one {{tags:: one; two}} {{operonId:: z000017}} {{status:: ${pipeline.name}.${cancelled.label}}}`].join('\n');
 	await indexer.reindexFilePath(file.path, { notify: false });
 	mismatches = 0;
 	for (const consistency of ['live-verified', 'best-effort'] as const) {
@@ -331,6 +400,8 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 		['status', original, original.replace(cancelled.label, done.label)],
 		['date', original, original.replace('2026-01-01', '2026-01-02')],
 		['tags', original, original.replace('#before', '#after')],
+		['tag order', original + ' #after #before', original.replace('#before', '#after #before')],
+		['tag field', original + ' {{tags:: a; b}}', original + ' {{tags:: a; c}}'],
 		['identity', original, original.replace('z000017', 'z000018')],
 	] as const) {
 		content = before;
@@ -368,7 +439,7 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 	assert.equal(drifting.attempts, 2);
 	assert.equal(mismatches, 2);
 	assert.equal(indexer.getGeneration(), driftingGeneration + 2);
-	console.log('Semantic checkbox regressions passed: precedence, aliases, single task, cursor, both consistencies, six source edits, bounded drift');
+	console.log('Semantic checkbox regressions passed: precedence, aliases, single task, cursor, both consistencies, eight source edits, bounded drift');
 
 }
 

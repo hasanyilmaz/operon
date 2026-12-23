@@ -698,10 +698,12 @@ export class LiveIndexContextProviderV1 {
 					: null);
 			}
 			const preparedSource = sourceSnapshots.get(task.primary.filePath) ?? null;
+			const settings = this.getSettings();
 			const hydrated = await this.sourceHydrator.hydrate({
 				task,
-				keyMappings: this.getSettings().keyMappings,
-				pipelines: this.getSettings().pipelines,
+				keyMappings: settings.keyMappings,
+				inlinePropertyDefinitions: settings.inlinePropertyDefinitions,
+				pipelines: settings.pipelines,
 				ramGeneration: options.contextRevision.index.ramGeneration,
 				includeSourceMarkdown: include.has('source-markdown'),
 				sourceSnapshot: preparedSource?.snapshot ?? null,
@@ -956,10 +958,12 @@ export class LiveIndexContextProviderV1 {
 		expectedOperonId?: string,
 		reason: 'exact-locator' | 'exact-path' = 'exact-locator',
 	): Promise<ResolvedEntityProjectionV1> {
-		const workflowIndex = buildWorkflowStatusIdentityIndex(this.getSettings().pipelines);
+		const settings = this.getSettings();
+		const workflowIndex = buildWorkflowStatusIdentityIndex(settings.pipelines);
 		const task = await this.sourceHydrator.resolveTaskAtLocator({
 			locator,
-			keyMappings: this.getSettings().keyMappings,
+			keyMappings: settings.keyMappings,
+			inlinePropertyDefinitions: settings.inlinePropertyDefinitions,
 			resolveCheckbox: statusValue => {
 				const status = resolveConfiguredStatusIdentity(statusValue, workflowIndex);
 				if (status.kind !== 'configured') return 'open';
