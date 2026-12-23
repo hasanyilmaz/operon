@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Improved
+
+- Operon can reuse a verified scan during index recovery and avoid repeated index writes when devices report different file times for the same tasks.
+
+### Fixed
+
+- Fixed task creation staying unavailable after a restart when only text outside tasks or file times changed and all indexed task data still matched.
+
 ### Validation
 
-- Passed 816 index sync checks and reproduced the same restart behavior in Operon 4.11.1 and 4.11.2.
+- Passed 894 index sync checks and verified that four alternating device restarts caused no repeat index writes.
 
 ## [4.11.2] - 2026-12-23
 

@@ -13,6 +13,9 @@ import {
 	buildIndexV8Manifest,
 	buildIndexV8Snapshot,
 	decodeIndexV8Manifest,
+	differsOnlyInSourceStats,
+	encodeIndexV8Shard,
+	stableCompactStringify,
 	getIndexV8CanonicalInstanceKeys,
 	projectIndexDataToV8Sources,
 	validateIndexV8Snapshot,
@@ -1429,6 +1432,139 @@ async function testMarkedContentDifferences(): Promise<void> {
 	}
 }
 
+async function testMarkedSourceStats(): Promise<void> {
+	for (const scenario of ['same-second', 'explicit', 'created', 'changed-date', 'changed-native', 'duplicate', 'moved-line', 'settings']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const a = syncDevice(adapter);
+		const b = syncDevice(adapter);
+		const yaml = 'operonId: week051\nVaultLabel: red' + (scenario === 'same-second' ? '' : '\ndatetimeModified: 2034-01-01T10:00:00');
+		const task = '- [ ] Keep {{operonId:: child24}}';
+		const body = scenario === 'duplicate' ? task + '\n' + task : task;
+		a.edit(body, yaml);
+		await a.indexer.fullReindex();
+		const original = adapter.files.get(paths.manifestPath)!;
+		b.edit((scenario === 'moved-line' ? '\n' : '') + body + '\nPlain paragraph.',
+			scenario === 'changed-native' ? yaml.replace('red', 'sky')
+				: scenario === 'changed-date' ? yaml.replace('2034', '2035') : yaml);
+		b.file.stat.mtime += scenario === 'same-second' ? 100 : 5_000;
+		if (scenario === 'created') b.file.stat.ctime += 5_000;
+		if (scenario === 'settings') b.storage.getSettings = () => ({ ...DEFAULT_SETTINGS, excludedFolders: ['Other'] });
+		b.marker.status = 'required';
+		adapter.operations.length = 0;
+		equal((await b.indexer.loadCachedIndex()).status, 'missing');
+		await b.indexer.fullReindex();
+		await (b.indexer as unknown as { syncRecovery: Promise<void> | null }).syncRecovery;
+		const safe = ['same-second', 'explicit', 'duplicate'].includes(scenario);
+		equal(b.indexer.getLiveReadAuthoritySnapshot().state, safe ? 'verified' : 'recovery-required', scenario);
+		equal(b.marker.status, safe ? 'missing' : 'required', scenario);
+		if (safe) {
+			equal(b.counts.reads, 1, scenario);
+			equal(b.timers.size, 0);
+			equal(b.indexer.getTask('week051')?.datetimeModified, a.indexer.getTask('week051')?.datetimeModified);
+			check(b.writer.isVerifiedBaseline(adapter.files.get(paths.manifestPath)!));
+			equal(indexWrites(adapter).filter(op => op === 'process:' + paths.manifestPath).length, 1);
+			if (scenario === 'duplicate') deepEqual(b.indexer.getDuplicateInstanceSnapshots('child24'), a.indexer.getDuplicateInstanceSnapshots('child24'));
+		} else {
+			equal(adapter.files.get(paths.manifestPath), original);
+			deepEqual(indexWrites(adapter), [], scenario);
+		}
+		a.indexer.stopIndexRecoveryOnUnload();
+		b.indexer.stopIndexRecoveryOnUnload();
+	}
+}
+
+async function testMarkedScanRaces(): Promise<void> {
+	for (const when of ['first-read', 'buffered-edit', 'at-activation', 'before-clear', 'unload', 'peer', 'lost-shard', 'settings']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const a = syncDevice(adapter);
+		const b = syncDevice(adapter);
+		const yaml = 'operonId: week051\ndatetimeModified: 2034-01-01T10:00:00';
+		const task = '- [ ] Keep {{operonId:: child25}}';
+		a.edit(task, yaml);
+		b.edit(task + '\nExtra text', yaml);
+		await a.indexer.fullReindex();
+		const original = adapter.files.get(paths.manifestPath)!;
+		const peer = (await publishSameContent(adapter, DEVICE_A_TIME)).manifestPayload;
+		adapter.setFile(paths.manifestPath, original);
+		b.marker.status = 'required';
+		await b.indexer.loadCachedIndex();
+		adapter.operations.length = 0;
+		const edit = () => {
+			b.edit(task.replace('Keep', 'Edit') + '\nExtra text', yaml);
+			// A buffered watcher has not scheduled its reindex yet.
+			b.indexer.notePendingSourceChange();
+		};
+		if (when === 'first-read') {
+			const read = b.app.vault.read.bind(b.app.vault);
+			b.app.vault.read = async file => {
+				const text = await read(file);
+				b.app.vault.read = read;
+				b.edit(task.replace('Keep', 'Edit'), yaml);
+				return text;
+			};
+		} else if (when === 'at-activation' || when === 'peer') {
+			adapter.beforeProcess = path => {
+				adapter.beforeProcess = null;
+				if (when === 'peer') adapter.setFile(path, peer);
+				else edit();
+			};
+		} else if (when === 'before-clear' || when === 'unload') {
+			b.storage.clearIndexV8RecoveryRequired = async () => {
+				b.marker.status = 'missing';
+				if (when === 'unload') b.indexer.beginUnload();
+				else edit();
+			};
+		} else {
+			const match = b.store.manifestPayloadMatches.bind(b.store);
+			b.store.manifestPayloadMatches = async payload => {
+				b.store.manifestPayloadMatches = match;
+				if (when === 'buffered-edit') edit();
+				if (when === 'lost-shard') adapter.deleteFile(paths.rootPath + '/' + decodeIndexV8Manifest(original).shards[0].path);
+				if (when === 'settings') {
+					b.storage.getSettings = () => ({ ...DEFAULT_SETTINGS, excludedFolders: ['Other'] });
+					b.indexer.invalidateV8Coherence();
+				}
+				return match(payload);
+			};
+		}
+		await b.indexer.fullReindex();
+		await (b.indexer as unknown as { syncRecovery: Promise<void> | null }).syncRecovery;
+		check(b.indexer.getLiveReadAuthoritySnapshot().state !== 'verified', when);
+		equal(b.marker.status, 'required', when);
+		if (when !== 'before-clear' && when !== 'unload') {
+			equal(adapter.files.get(paths.manifestPath), when === 'peer' ? peer : original, when);
+		}
+		if (when === 'first-read' || when === 'buffered-edit') check(b.counts.reads >= 2, when);
+		a.indexer.stopIndexRecoveryOnUnload();
+		b.indexer.stopIndexRecoveryOnUnload();
+	}
+}
+
+async function testUntrustedSourceStats(): Promise<void> {
+	const d = syncDevice(new IndexV8MemoryAdapter());
+	await d.indexer.fullReindex();
+	const active = await d.store.load();
+	check(active.status === 'loaded');
+	for (const invalid of ['zero-time', 'zero-size', 'rescan']) {
+		const shard = active.shards.find(item => item.sources.length)!;
+		const source = shard.sources[0];
+		const stats = { mtimeMs: source.mtimeMs + 100, sizeBytes: source.sizeBytes };
+		const candidate = await encodeIndexV8Shard(shard.shardId, [{ ...source, ...stats }]);
+		const bad = await encodeIndexV8Shard(shard.shardId, [{
+			...source,
+			...(invalid === 'zero-time' ? { mtimeMs: 0 } : invalid === 'zero-size' ? { sizeBytes: 0 } : { native: { rescan: true as const } }),
+		}]);
+		const replace = (encoded: typeof bad) => buildIndexV8Manifest({
+			...active.manifest, descriptors: active.manifest.shards.map(s => s.shardId === shard.shardId ? encoded.descriptor : s),
+		});
+		const payloads = new Map(active.shards.map(s => [s.shardId, stableCompactStringify(s)]));
+		payloads.set(shard.shardId, bad.payload);
+		const base = await validateIndexV8Snapshot((await replace(bad)).manifestPayload, payloads);
+		const next = { manifest: (await replace(candidate)).manifest, shardPayloads: new Map([[shard.shardId, candidate.payload]]) };
+		equal(differsOnlyInSourceStats(base, next, new Map([[source.path, stats]]), false), false, invalid);
+	}
+}
+
 async function testMarkedRestart(): Promise<void> {
 	for (const failure of ['unchanged-marker', 'failed-clear', 'invalid', 'late-loss', 'peer']) {
 		const adapter = new IndexV8MemoryAdapter();
@@ -1857,6 +1993,9 @@ async function run(): Promise<void> {
 	await testRecoveryWaitLifetime();
 	await testRecoveryReadAndShutdown();
 	await testStartupRebuild();
+	await testMarkedSourceStats();
+	await testMarkedScanRaces();
+	await testUntrustedSourceStats();
 	await testMarkedRestart();
 	await testMarkedContentDifferences();
 	await testBoundedShardRestoration();
@@ -1898,6 +2037,9 @@ async function run(): Promise<void> {
 			'temporary-source-read-and-dirty-shutdown',
 			'startup-rebuild-without-duplicate-scan',
 			'marked-restart-content-native-duplicate-and-file-task-drift',
+			'marked-restart-safe-file-and-inline-source-stat-recovery',
+			'marked-restart-scan-edit-activation-clear-unload-and-peer-races',
+			'marked-restart-invalid-stats-and-native-rescan',
 			'bounded-missing-shard-restoration',
 			'event-recovery-markdown-edits-and-notices',
 			'marker-manual-repair-and-unload-boundaries',

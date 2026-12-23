@@ -28679,6 +28679,7 @@ export default class OperonPlugin extends Plugin {
 
  /** Preserve the old workflow fields if a real edit arrives during the startup scan. */
  private captureStartupFileEvent(path: string, kind: 'create' | 'modify'): boolean {
+  this.indexer.notePendingSourceChange();
   if (!this.startupFileEvents?.capture(path, kind, this.app.workspace.layoutReady)) return false;
   if ((kind === 'modify' || this.app.workspace.layoutReady) && !this.startupPreviousTasks.has(path)) {
    this.startupPreviousTasks.set(path, this.indexer.getAllTasks()

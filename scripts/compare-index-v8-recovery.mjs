@@ -154,19 +154,29 @@ function device(api, seed, { marked = false, changes = 0, mtimeOnly = false, tas
 	}
 	indexer.onIndexRecoveryNotice = kind => notices.push(kind);
 	const persist = writer.persistPrimary.bind(writer);
-	let rejected;
+	let projection;
+	if (worktree) {
+		const commit = store.commit.bind(store);
+		store.commit = async (...args) => {
+			const start = adapter.operations.length;
+			counts.beforeCommitShardReads = shardReads(adapter.operations, paths.indexV8.shardsPath);
+			const result = await commit(...args);
+			counts.commitShardReads = shardReads(adapter.operations.slice(start), paths.indexV8.shardsPath);
+			return result;
+		};
+	}
 	writer.persistPrimary = async (...args) => {
+		if (worktree && args[3]?.base.status === 'loaded') {
+			projection = { input: args[0], base: args[3].base.validatedSnapshot };
+		}
 		try { return await persist(...args); }
 		catch (error) {
 			failures.push(error.code ?? error.name);
-			if (worktree && error.code === 'RECOVERY_CONTENT_MISMATCH') {
-				rejected = { input: args[0], base: args[3].base.validatedSnapshot };
-			}
 			throw error;
 		}
 	};
 	return { adapter, paths, marker, sources, files, counts, storage, settings, store, writer,
-		time, indexer, failures, notices, rejected: () => rejected };
+		time, indexer, failures, notices, projection: () => projection };
 }
 
 // Real release lifecycle, coherence barrier, authority check, context projection
@@ -342,13 +352,17 @@ function assertAvailable(observation, d) {
 
 // Counts exclude seed creation and test-only parity inspection. A shard
 // publication is a rename, while adapter writes include staging and cleanup.
+function shardReads(operations, path) {
+	return operations.filter(op => op.startsWith('readBinary:' + path + '/') || op.startsWith('read:' + path + '/')).length;
+}
+
 function costs(d) {
 	const { manifestPath, shardsPath } = d.paths.indexV8;
 	const operations = d.adapter.operations;
 	return {
 		...d.counts,
 		manifestReads: operations.filter(op => op === 'read:' + manifestPath).length,
-		shardReads: operations.filter(op => op.startsWith('readBinary:' + shardsPath + '/') || op.startsWith('read:' + shardsPath + '/')).length,
+		shardReads: shardReads(operations, shardsPath),
 		shardPublications: operations.filter(op => op.startsWith('rename:') && op.includes('->' + shardsPath + '/')).length,
 		manifestWrites: operations.filter(op => op === 'process:' + manifestPath || op === 'write:' + manifestPath).length,
 		markerRemovals: operations.filter(op => op === 'remove:' + d.marker).length,
@@ -356,25 +370,43 @@ function costs(d) {
 	};
 }
 
-// Assess the actual rejected projection, not just the input Markdown. Do this
+// Assess the submitted projection against the old verified base. Do this
 // after recovery so the oracle cannot change its timing or trigger a disk read.
 async function differences(api, d) {
-	const { input, base } = d.rejected();
+	const { input, base } = d.projection();
 	const result = await api.compareIndexV8Parity(input.indexData, base, Date.parse(input.committedAt),
 		input.sourceStats, input.nativeSources);
 	return result.mismatches.map(item => item.dimension);
 }
 
+async function verifyRestart(api, d, seed) {
+	const active = await d.store.load();
+	assert.equal(active.status, 'loaded');
+	assert.equal(await d.storage.inspectIndexV8RecoveryRequired(), 'missing');
+	const sourceStats = new Map(d.files.map(f => [f.path, f.stat]));
+	for (const source of active.shards.flatMap(shard => shard.sources)) {
+		const stat = sourceStats.get(source.path);
+		assert.equal(source.sizeBytes, stat.size);
+		assert.equal(source.mtimeMs, stat.mtime);
+	}
+	const notes = d.files.map(file => ({ path: file.path, body: d.sources.get(file.path), mtime: file.stat.mtime }));
+	const reopened = await start(api, { ...seed, notes, files: d.adapter.files, folders: d.adapter.folders, mtimes: d.adapter.mtimes }, {});
+	assertAvailable(await observe(api, reopened, reopened.core), reopened);
+	assert.deepEqual(writes(reopened), []);
+	assert.equal(reopened.counts.markdownReads, 0);
+	reopened.indexer.stopIndexRecoveryOnUnload();
+}
+
 async function restartCase(api, seed, options) {
 	const d = await start(api, seed, options);
 	const initial = await observe(api, d, d.core);
-	const blocked = options.marked && options.changes > 0;
+	const blocked = options.marked && options.changes > 0 && (!worktree || options.taskEdit);
 	if (blocked) {
 		assertBlocked(initial, d, seed);
 		assert.equal(d.indexer.recovery?.waitingForMarkdown, seed.files.get(d.paths.indexV8.manifestPath));
 	} else {
 		assertAvailable(initial, d);
-		assert.deepEqual(d.failures, []);
+		if (!worktree || !options.marked || !options.changes) assert.deepEqual(d.failures, []);
 		if (!options.changes) assert.deepEqual(writes(d), options.marked ? ['remove:' + d.marker] : []);
 	}
 	const startup = costs(d);
@@ -396,9 +428,24 @@ async function restartCase(api, seed, options) {
 	if (worktree) {
 		assert.equal(total.fullScans, startup.fullScans);
 		assert.equal(total.probes, blocked ? 3 : 0);
-		if (blocked) {
+		if (options.marked && options.changes) {
 			measurement.mismatches = await differences(api, d);
-			assert.deepEqual(measurement.mismatches, ['source-metadata']);
+			if (blocked) assert.ok(measurement.mismatches.includes('task-instances'));
+			else {
+				assert.deepEqual(measurement.mismatches, ['source-metadata']);
+				assert.equal(total.fullScans, 1);
+				assert.equal(total.markdownReads, seed.notes.length);
+				assert.equal(total.markerRemovals, 1);
+				assert.equal(total.manifestWrites, 1);
+				assert.equal(total.beforeCommitShardReads, 64);
+				assert.equal(total.shardReads - total.beforeCommitShardReads - total.commitShardReads, 32);
+				assert.deepEqual(d.notices, []);
+				await verifyRestart(api, d, seed);
+			}
+		} else if (!options.marked && !options.changes) {
+			assert.equal(total.fullScans, 0);
+			assert.equal(total.markdownReads, 0);
+			assert.equal(total.shardReads, 32);
 		}
 		measurement.startup = startup;
 		measurement.total = total;
@@ -531,6 +578,81 @@ async function peerDuringClear(api, seed) {
 	return { winnerPreserved: true, markerRestored: true, afterLateMarkdown: 'verified' };
 }
 
+// The marker is local to each device. Replay real manifest events, focus and
+// cold starts with independent file clocks. The winner must not bounce back.
+async function alternatingClocks(api, seed) {
+	let a = await start(api, seed, {});
+	let b = await start(api, seed, { marked: true, changes: 1, mtimeOnly: true });
+	assert.equal(costs(b).manifestWrites, 1);
+	const manifest = b.paths.indexV8.manifestPath;
+	const winner = b.adapter.files.get(manifest);
+	for (let turn = 0; turn < 4; turn++) {
+		for (const [file, text] of b.adapter.files) {
+			if (file !== b.marker) a.adapter.setFile(file, text, b.adapter.mtimes.get(file));
+		}
+		a.adapter.operations.length = 0;
+		await a.indexer.observeIndexV8ManifestChange();
+		await a.indexer.retryIndexV8Recovery();
+		await a.indexer.flushPendingPersist();
+		assertAvailable(await observe(api, a, a.core), a);
+		assert.deepEqual(writes(a), []);
+		const { files, mtimes, folders } = a.adapter;
+		a.indexer.stopIndexRecoveryOnUnload();
+		const local = turn % 2 ? { changes: 1, mtimeOnly: true } : {};
+		const reopened = await start(api, { ...seed, files, mtimes, folders }, local);
+		assertAvailable(await observe(api, reopened, reopened.core), reopened);
+		assert.deepEqual(writes(reopened), []);
+		assert.equal(reopened.adapter.files.get(manifest), winner);
+		assert.ok(reopened.indexer.isIndexedSourceCurrent(reopened.files[0]));
+		assert.ok(await reopened.indexer.verifyStartupIndex());
+		await reopened.indexer.flushPendingPersist();
+		assert.deepEqual(writes(reopened), [], 'optional startup verification must not echo a device clock');
+		a = b;
+		b = reopened;
+	}
+	// A same-size edit must not be hidden by clock reconciliation.
+	const edited = device(api, { ...seed, files: b.adapter.files, folders: b.adapter.folders, mtimes: b.adapter.mtimes });
+	const file = edited.files[0];
+	const text = edited.sources.get(file.path).replace('Synthetic', 'Different');
+	assert.equal(Buffer.byteLength(text), file.stat.size);
+	edited.sources.set(file.path, text);
+	file.stat.mtime += 1000;
+	await boot(api, edited);
+	assert.equal(costs(edited).manifestWrites, 1);
+	assert.ok(edited.indexer.getTask('t000001').description.includes('Different'));
+	for (const d of [a, b, edited]) d.indexer.stopIndexRecoveryOnUnload();
+	return { restarts: 4, counterWrites: 0, sameSizeTaskEditSaved: true };
+}
+
+async function editDuringClockAdoption(api, seed) {
+	const a = await start(api, seed, {});
+	const b = await start(api, seed, { marked: true, changes: 1, mtimeOnly: true });
+	for (const [file, text] of b.adapter.files) a.adapter.setFile(file, text, b.adapter.mtimes.get(file));
+	const winner = b.adapter.files.get(b.paths.indexV8.manifestPath);
+	const matches = a.store.manifestPayloadMatches.bind(a.store);
+	let edited = false;
+	a.store.manifestPayloadMatches = async payload => {
+		const result = await matches(payload);
+		if (!edited && a.indexer.getIndexV8RuntimePhase() === 'rebasing') {
+			edited = true;
+			const path = a.files[0].path;
+			a.sources.set(path, a.sources.get(path).replace('Synthetic', 'Different'));
+			a.indexer.notePendingSourceChange();
+		}
+		return result;
+	};
+	a.adapter.operations.length = 0;
+	await a.indexer.observeIndexV8ManifestChange();
+	assert.ok(edited);
+	assertRecovery(await observe(api, a, a.core), a);
+	assert.equal(a.adapter.files.get(a.paths.indexV8.manifestPath), winner);
+	assert.equal(costs(a).manifestWrites, 0);
+	assert.ok(!a.writer.isVerifiedBaseline(winner));
+	a.indexer.stopIndexRecoveryOnUnload();
+	b.indexer.stopIndexRecoveryOnUnload();
+	return { winnerPreserved: true };
+}
+
 async function compare(releases) {
 	const [previous, current] = releases;
 	const large = await seedFrom(previous.api, 782, 7418);
@@ -542,6 +664,7 @@ async function compare(releases) {
 		['marker and four changed notes', large, { marked: true, changes: 4 }],
 		['marker and one mtime change only', small, { marked: true, changes: 1, mtimeOnly: true }],
 	];
+	if (worktree) cases.push(['marker and changed task', small, { marked: true, changes: 1, taskEdit: true }]);
 	const results = [];
 	for (const [scenario, seed, options] of cases) {
 		const baseline = await restartCase(previous.api, seed, options);
@@ -554,20 +677,16 @@ async function compare(releases) {
 	}
 	const late = {}, delayed = {}, lost = {};
 	for (const release of releases) {
-		late[release.version] = await lateMarkdown(release.api, small);
-		delayed[release.version] = await delayedLastRead(release, small);
-		lost[release.version] = await lostCallback(release, small);
+		late[release.version] = await lateMarkdown(release.api, small, worktree);
+		delayed[release.version] = await delayedLastRead(release, small, worktree);
+		lost[release.version] = await lostCallback(release, small, worktree);
 	}
 	if (current) assert.deepEqual(late[current.version], late[previous.version]);
-	// Retain the original eight cases unchanged. Repeat the timing cases
-	// with real task drift so fixing stat-only recovery cannot mask a timeout.
+	// The original release scenarios remain unchanged. Current timing tests use a real task edit.
 	const extra = worktree ? {
-		taskDrift: {
-			lateMarkdown: await lateMarkdown(previous.api, small, true),
-			delayedFinalRead: await delayedLastRead(previous, small, true),
-			lostCallback: await lostCallback(previous, small, true),
-		},
 		peerDuringClear: await peerDuringClear(previous.api, small),
+		alternatingClocks: await alternatingClocks(previous.api, small),
+		editDuringClockAdoption: await editDuringClockAdoption(previous.api, small),
 	} : {};
 	console.log(JSON.stringify({
 		releases: releases.map(({ version, commit }) => ({ version, commit })),
