@@ -714,14 +714,15 @@ test('empty Auto plans match full planner counts across trigger scope, nested fi
 		else { assert.deepEqual(result, full); assert.deepEqual(result.rules.map(row => row.target), expected); }
 	};
 	check('all', [2, 0]);
-	check(new Set(['skip']), [2, 0]);
+	check(new Set(['skip']), [0, 0]);
 	check(new Set(['outside']), []);
 	f.edit('inline', { ...f.tasks.get('inline'), tags: ['old'] });
 	check(new Set(['outside']), []);
-	check(new Set(['file']), null);
+	check(new Set(['file']), [1, 0]);
+	check(new Set(['inline']), null);
 	check('all', null);
 	f.edit('inline', { ...f.tasks.get('inline'), tags: ['ready'] });
-	check(new Set(['file']), [2, 0]);
+	check(new Set(['file']), [1, 0]);
 });
 
 test('empty Auto proof falls back for the entire batch on uncertain inputs or conflicting work', () => {
@@ -775,7 +776,7 @@ test('broad no-op Auto targets need no task reads, target iteration or scope sca
 		const p = f.tracker.planIfNoChanges(rules, new Map(rules.map(rule => [rule.id, trigger])), DEFAULT_SETTINGS.keyMappings);
 		assert.equal(p.affectedTaskCount, 0);
 		assert.equal(p.rules.length, trigger instanceof Set && trigger.has('gone') ? 0 : 20);
-		for (const row of p.rules) assert.deepEqual([row.scope, row.target, row.changed], [5000, 5000, 0]);
+		for (const row of p.rules) assert.deepEqual([row.scope, row.target, row.changed], trigger === 'all' ? [5000, 5000, 0] : [1, 1, 0]);
 	}
 });
 

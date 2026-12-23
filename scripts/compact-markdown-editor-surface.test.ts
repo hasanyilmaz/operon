@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { EditorState, EditorSelection, type TransactionSpec } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorState, EditorSelection, RangeSet, type TransactionSpec } from '@codemirror/state';
+import { Decoration, type EditorView } from '@codemirror/view';
+import { plainCheckboxEditorRootField } from '../src/ui/plain-checkbox-popover';
 import type { App } from 'obsidian';
 import {
 	continueNoteBullet,
@@ -9,6 +10,8 @@ import {
 } from '../src/ui/compact-markdown-editor-surface';
 import {
 	PLAIN_CHECKBOX_EDITOR_ROOT_LINE,
+	getPlainCheckboxBaseIndent,
+	getPlainCheckboxEditorIndent,
 	projectPlainCheckboxEditorValue,
 	unprojectPlainCheckboxEditorValue,
 } from '../src/ui/plain-checkbox-editor-buffer';
@@ -26,12 +29,42 @@ function deepEqual(actual: unknown, expected: unknown, message?: string): void {
 }
 
 async function run(): Promise<void> {
+	const baseIndent = (...indents: string[]) => getPlainCheckboxBaseIndent(indents.map(indent => ({ indent })));
+	equal(baseIndent(), '');
+	equal(baseIndent('    '), '    ');
+	equal(baseIndent('    ', '        ', '    '), '    ');
+	equal(baseIndent('\t\t', '\t', '\t  '), '\t');
+	equal(baseIndent('  ', ''), '');
+	equal(baseIndent('    ', '\t', '        '), '    ');
+	equal(baseIndent('\t\t', '  ', '    '), '  ');
+	equal(baseIndent('  ', '    ', '        ', '    '), '  ');
+	const indents = ['  ', '\t', '        ', '    '];
+	const common = baseIndent(...indents);
+	deepEqual(indents.map(indent => getPlainCheckboxEditorIndent(indent, common)), ['', '  ', '      ', '  ']);
+	equal(getPlainCheckboxEditorIndent('\t\t', '\t'), '\t');
+	equal(getPlainCheckboxEditorIndent('    ', '\t'), '');
+
 	const indentedCheckboxes = '\t- [ ] First\n\t- [ ] Second\n- [ ] Third';
 	const projectedCheckboxes = projectPlainCheckboxEditorValue(indentedCheckboxes);
 	equal(projectedCheckboxes, `${PLAIN_CHECKBOX_EDITOR_ROOT_LINE}\n${indentedCheckboxes}`);
 	equal(unprojectPlainCheckboxEditorValue(projectedCheckboxes), indentedCheckboxes);
 	equal(projectPlainCheckboxEditorValue(projectedCheckboxes), projectedCheckboxes);
 	equal(unprojectPlainCheckboxEditorValue(indentedCheckboxes), indentedCheckboxes);
+
+	for (const indent of ['', '\t', '    ']) {
+		const doc = projectPlainCheckboxEditorValue(indent + '- [x] First\n' + indent + '- [x] Second');
+		const state = EditorState.create({ doc, extensions: [plainCheckboxEditorRootField] });
+		equal(state.field(plainCheckboxEditorRootField).iter().to, state.doc.line(1).to,
+			'the hidden root must leave the line break before the first checkbox intact');
+		const starts = [state.doc.line(2).from, state.doc.line(3).from];
+		const checked = Decoration.line({ class: 'HyperMD-task-line', attributes: { 'data-task': 'x' } });
+		const visible: number[] = [];
+		RangeSet.spans([state.field(plainCheckboxEditorRootField), Decoration.set(starts.map(pos => checked.range(pos)))], 0, doc.length, {
+			span() {},
+			point(from, _to, value) { if (value === checked) visible.push(from); },
+		});
+		deepEqual(visible, starts, 'the hidden root must preserve both checked line decorations');
+	}
 
 	let embeddedCalls = 0;
 	let textareaCalls = 0;

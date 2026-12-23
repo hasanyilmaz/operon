@@ -58,6 +58,7 @@ function activeSessionKey(record: InternalActiveTracker): string {
 
 interface ResumeFromIndexOptions {
 	migrateLegacy?: boolean;
+	skipIdleRefresh?: boolean;
 }
 
 type ExternalTaskMutationPersist = (payload: Record<string, string>) => Promise<boolean>;
@@ -111,6 +112,7 @@ export class TimeTracker {
 	private readonly quitBatches = new WeakSet<Pick<Tasks, 'add'>>();
 	private externalRefresh: Promise<ActiveTrackerRefreshResult> | null = null;
 	private transitionQueue: Promise<unknown> = Promise.resolve();
+	private sessionPredecessor: Promise<unknown> | null = null;
 	private transitionState: TimeTrackerTransitionState | null = null;
 	private finalizedActiveSessions: Set<string> = new Set();
 	private historyCache: HistoryCacheEntry | null = null;
@@ -235,6 +237,13 @@ export class TimeTracker {
 	}
 
 	async resumeFromIndex(options: ResumeFromIndexOptions = {}): Promise<void> {
+		// With the live store a regular resume only mirrors active state. A history edit
+		// waits for this refresh, so join the transitions before it, never the edit itself.
+		if (this.sessionPredecessor && !options.migrateLegacy && this.activeTrackerStore.refreshFromDisk) {
+			await this.sessionPredecessor;
+			// A session edit updates history even when no timer is running.
+			return this.resumeFromIndexInternal({});
+		}
 		await this.enqueueTransition(() => this.resumeFromIndexInternal(options));
 	}
 
@@ -257,6 +266,7 @@ export class TimeTracker {
 		}
 
 		if (!options.migrateLegacy) {
+			if (options.skipIdleRefresh && !this.activeTracker && !this.transitionState) return;
 			this.activeTracker = null;
 			this.stopTicker();
 			this.emit('state', fromIndexRefresh);
@@ -1219,7 +1229,13 @@ export class TimeTracker {
 	}
 
 	async runSerializedSessionMutation<T>(operation: () => Promise<T>): Promise<T> {
-		return await this.enqueueTransition(operation);
+		// The vault lock serializes Runtime session edits. Other writers stay queued through postflight.
+		this.sessionPredecessor = this.transitionQueue;
+		try {
+			return await this.enqueueTransition(operation);
+		} finally {
+			this.sessionPredecessor = null;
+		}
 	}
 
 	private async runSessionWrite(context: string, operation: () => Promise<boolean>): Promise<boolean> {

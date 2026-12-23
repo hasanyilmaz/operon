@@ -7,25 +7,25 @@ import type { OperonIndexer } from '../indexer/indexer';
 import type { OperonStorage } from '../storage/operon-storage';
 
 // Only independent actions can be planned without a workflow, dependency or repeat graph.
-const localMoveFields = new Set(['tags', 'pinned', 'priority', 'description', 'note', 'taskIcon']);
+const localActionFields = new Set(['tags', 'pinned', 'priority', 'description', 'note', 'taskIcon', 'taskColor']);
 
-export function selectMoveInputs(rules: readonly AutomationRule[], triggers: AutoTriggers | undefined,
+export function selectAutomationInputs(rules: readonly AutomationRule[], triggers: AutoTriggers | undefined,
 	index: Pick<OperonIndexer, 'getTask' | 'secondary'>): Set<string> | undefined {
 	if (!triggers) return;
 	const ids = new Set<string>();
 	let aggregates = false;
 	for (const rule of rules) {
 		const entries = triggers.get(rule.id);
-		if (entries === 'all' || !hasFileTaskMove(rule)) return;
+		if (entries === 'all') return;
 		for (const action of rule.actions) {
 			if (action.operation === 'move') continue;
-			if (!localMoveFields.has(action.field)) return;
+			if (!localActionFields.has(action.field)) return;
 			if (action.field !== 'pinned') aggregates = true;
 		}
 		for (const id of entries ?? []) ids.add(id);
 	}
 	// A native condition can depend on field types discovered in other files.
-	if (rules.some(rule => rule.actions.length > 1) && rules.some(automationRuleUsesNative)) return;
+	if (rules.some(automationRuleUsesNative) && rules.some(rule => !hasFileTaskMove(rule) || rule.actions.length > 1)) return;
 	if (aggregates) {
 		// Aggregate projection trims parent IDs. The secondary index retains the raw spelling.
 		for (const id of ids) if (index.getTask(id)?.fieldValues.parentTask) return;
@@ -61,6 +61,7 @@ export interface AutoRunBatch {
 	confirmAgain: boolean;
 	held?: Map<string, WaitingMove>;
 	retryUntil?: number;
+	recheck?: Set<string>;
 	hasMoves?: boolean;
 	refreshApproval?: () => void;
 }
@@ -215,7 +216,7 @@ export class AutomationRunner {
 			if (now.slice(0, 10) !== asOf.slice(0, 10)) asOf = now;
 			const hasMoves = rules.some(hasFileTaskMove);
 			if (batch) batch.hasMoves = hasMoves;
-			if (!hasMoves && allowEmptyProof && batch && !batch.confirmAgain && batch.retryUntil === undefined) {
+			if (!hasMoves && allowEmptyProof && batch && !batch.confirmAgain && !batch.recheck && batch.retryUntil === undefined) {
 				const plan = ports.planAutoIfNoChanges?.(rules, batch.rules);
 				if (plan) return { stop: { status: 'finished', plan, applied: 0, uncertain: 0 } as const };
 			}
@@ -234,7 +235,7 @@ export class AutomationRunner {
 			const preparation = preview?.key === key && preview.work.movePreviewCurrent?.()
 				? preview.work : plan.affectedTaskCount ? await ports.prepare(plan, sources, seriesIds, asOf) : null;
 			if (hasMoves && (revision !== ports.moveRevision?.() || ports.indexSettling?.())) indexPending = true;
-			const reason = indexPending ? 'index-pending' as const : typeof preparation === 'string' ? preparation : undefined;
+			const reason = typeof preparation === 'string' ? preparation : indexPending ? 'index-pending' as const : undefined;
 			const work = !reason && typeof preparation === 'object' ? preparation : null;
 			return { rules, plan, work, reason, hasMoves, observation, policy: settings.confirmation, limit, key };
 		};

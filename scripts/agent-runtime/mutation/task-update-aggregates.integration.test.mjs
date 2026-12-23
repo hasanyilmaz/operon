@@ -1,0 +1,1192 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { build } from 'esbuild';
+
+// Exercise the plugin's real V1 gateway, source writer, RAM index and receipt recovery without a desktop host.
+async function loadUpdateRuntime() {
+	const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+	const read = (p) => readFileSync(path.join(root, p), 'utf8');
+	const src = read('main.ts');
+	const ast = ts.createSourceFile('main.ts', src, ts.ScriptTarget.Latest, true);
+	const plugin = ast.statements.find((n) => ts.isClassDeclaration(n) && n.name?.text === 'OperonPlugin');
+	const names = new Set([
+		'withRuntimeVaultMutationLockV1',
+		'TimeTracker',
+		'RuntimeSettlementBarrierV1',
+		'RuntimeLifecycleCoordinatorV1',
+		'RuntimeSourceHydratorV1',
+		'prepareRuntimeTimerSessionMutationV1',
+		'verifyRuntimeTimerSessionPostflightV1',
+		'enginePerfNow',
+		'enginePerfLog',
+		'clearWindowTimeout',
+		'setWindowTimeout',
+		'TFile',
+		'TFolder',
+		'splitFrontmatterDocument',
+		'prepareMappedInlineProperties',
+		'boundRuntimeTransactionIdV1',
+		'buildLivePropertyCatalogV1',
+		'buildFileTaskTemplateOptions',
+		'buildWorkflowStatusIdentityIndex',
+		'shouldAutoUnpinTerminalTask',
+		'prepareRuntimeTaskFieldMutationV1',
+		'prepareRuntimeTaskUpdateBatchV1',
+		'buildRuntimeTaskUpdateBatchEffectsV1',
+		'sourceRevisionForTaskCreationV1',
+		'compareResourceReferencesCanonicalV1',
+		'toLocalDatetime',
+		'isRuntimePinnedStateMutationPreparationV1',
+		'verifyRuntimeTaskFieldMutationPrimaryPostflightV1',
+		'verifyRuntimeTaskUpdateBatchPrimaryPostflightV1',
+		'resolveRuntimeTaskFieldMutationPostflightEvidenceV1',
+		'resolveRuntimeInlineTaskUpdateSettlementEvidenceV1',
+		'getRuntimeTaskFieldMutationPostflightRequirementsV1',
+		'getExternalModifiedTimeFrontmatterPropertyNames',
+		'runtimeInlineTaskUpdateSettlementEvidenceSourceV1',
+		'refreshRuntimeInlineTaskUpdateSettlementEvidenceV1',
+		'TaskWriter',
+		'OperonIndexer',
+		'AggregateCoordinator',
+		'parseTaskLine',
+		'sha256HexV1',
+		'canonicalJsonV1',
+		'toJsonValueV1',
+		'RuntimeMutationGatewayV1',
+		'IndexedDbMutationReceiptStoreV1',
+		'executeRuntimeGraphTransactionCommitV1',
+		'executeRuntimeGraphTransactionRecoveryV1',
+		'reindexCommittedRuntimeTaskSourceWriteV1',
+		'structuredErrorV1',
+	]);
+	const imports = ast.statements
+		.filter(ts.isImportDeclaration)
+		.map((node) => {
+			const ids = node.importClause?.namedBindings?.elements
+				?.filter((x) => names.has(x.name.text))
+				.map((x) => x.getText(ast));
+			return ids?.length ? 'import {' + ids.join(',') + '} from ' + node.moduleSpecifier.getText(ast) + ';' : '';
+		})
+		.join('\n');
+	const methods = [
+		'applyAgentRuntimeMutation',
+		'planAgentRuntimeTaskFieldAggregatePatches',
+		'readAgentRuntimeTaskSourceResources',
+		'readVerifiedAgentRuntimeMutationTaskSource',
+		'awaitAgentRuntimeSettlement',
+		'flushAgentRuntimeIndexSideEffectsNow',
+		'runScheduledIndexSideEffects',
+		'scheduleIndexSideEffects',
+		'noteIndexMaintenance',
+		'autoUnpinFinishedTasks',
+		'getAgentRuntimeCatalogBuild',
+		'getAgentRuntimeFileTaskTemplateCandidates',
+		'getFileTaskTemplateOptions',
+		'invalidateAgentRuntimeTemplateCache',
+		'scheduleProjectSerialIndexReconcile',
+		'getFrontmatterLineCount',
+		'preserveFileTaskTitleJournalEchoes',
+		'prepareAgentRuntimeTaskMutation',
+		'agentRuntimeTaskLocator',
+		'commitAgentRuntimeTaskMutation',
+		'verifyAgentRuntimeTaskMutation',
+		'reindexAgentRuntimeTaskSourceWrite',
+		'applyAgentRuntimeTaskFieldValues',
+		'reindexAgentRuntimeGraphCommittedPrefix',
+		'parseInlineTaskLine',
+		'buildParsedTaskFieldValues',
+		'prepareAgentRuntimeUpdateSources',
+		'agentRuntimePostWritePreparation',
+		'verifyAgentRuntimeUpdateAggregates',
+	]
+		.map((name) => {
+			const method = plugin.members.find((n) => n.name?.getText(ast) === name);
+			assert.ok(method, name);
+			return method.getText(ast);
+		})
+		.join('\n');
+	const start = src.indexOf('const graphResourceState =');
+	const end = src.indexOf('this.agentRuntimeTaskWorkflowGateway = new TaskWorkflowGatewayV1', start);
+	assert.ok(start >= 0 && end > start);
+	const functions = ast.statements
+		.filter((n) =>
+			[
+				'runtimeAggregateChanges',
+				'runtimeTaskSourceUpdate',
+				'orderRuntimeMutationGroupResults',
+				'runtimeUnavailableError',
+			].includes(n.name?.text),
+		)
+		.map((n) => n.getText(ast))
+		.join('\n');
+	// The receipt tests provide a deterministic in-memory IndexedDB implementation.
+	const receiptAst = ts.createSourceFile(
+		'receipt.ts',
+		read('scripts/agent-runtime/receipts/indexeddb-receipt-store.test.ts'),
+		ts.ScriptTarget.Latest,
+		true,
+	);
+	const classes = receiptAst.statements
+		.filter((n) => ts.isClassDeclaration(n) && n.name?.text.startsWith('Fake'))
+		.map((n) => n.getText(receiptAst))
+		.join('\n');
+	const contents = [
+		imports,
+		functions,
+		classes,
+		'const getActiveWindow=()=>globalThis;',
+		'export class Probe {',
+		methods,
+		'bind(){',
+		src.slice(start, end),
+		'}}',
+		"export { DEFAULT_SETTINGS } from './src/types/settings';",
+		'export {withRuntimeVaultMutationLockV1,TimeTracker,RuntimeSettlementBarrierV1,RuntimeLifecycleCoordinatorV1,RuntimeSourceHydratorV1,TFile,TFolder,OperonIndexer,TaskWriter,AggregateCoordinator,FakeIndexedDbFactory,IndexedDbMutationReceiptStoreV1,sha256HexV1,buildLivePropertyCatalogV1};',
+	].join('\n');
+	const dir = mkdtempSync(path.join(tmpdir(), 'operon-task-update-'));
+	try {
+		const outfile = path.join(dir, 'runtime.cjs');
+		await build({
+			stdin: { contents, loader: 'ts', resolveDir: root },
+			bundle: true,
+			format: 'cjs',
+			platform: 'node',
+			target: 'node22',
+			logLevel: 'silent',
+			alias: { obsidian: path.join(root, 'scripts/test-support/obsidian-native-yaml.ts') },
+			define: { OPERON_AGENT_RUNTIME_PROBE_ENABLED: 'false', window: 'globalThis' },
+			outfile,
+		});
+		return createRequire(import.meta.url)(outfile);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+const {
+	Probe,
+	withRuntimeVaultMutationLockV1,
+	TimeTracker,
+	RuntimeSettlementBarrierV1,
+	RuntimeLifecycleCoordinatorV1,
+	RuntimeSourceHydratorV1,
+	TFile,
+	TFolder,
+	OperonIndexer,
+	TaskWriter,
+	AggregateCoordinator,
+	FakeIndexedDbFactory,
+	IndexedDbMutationReceiptStoreV1,
+	sha256HexV1,
+	buildLivePropertyCatalogV1,
+	DEFAULT_SETTINGS,
+} = await loadUpdateRuntime();
+
+const root = 'root001',
+	parent = 'paren01',
+	child = 'child01',
+	sib = 'sibli01';
+const range = ' {{dateStarted:: 2026-12-21}} {{dateDue:: 2026-12-24}}';
+const a = '- [ ] Root {{operonId:: root001}} {{estimate:: 600}} {{totalEstimate:: 1800}}' + range;
+const b =
+	'- [ ] Parent {{operonId:: paren01}} {{parentTask:: root001}} {{estimate:: 300}} {{totalEstimate:: 1200}}' + range;
+const c =
+	'- [ ] Child {{operonId:: child01}} {{parentTask:: paren01}} {{estimate:: 900}} {{dateScheduled:: 2026-12-22}} {{datetimeStart:: 2026-12-22T09:00:00}} {{datetimeEnd:: 2026-12-22T09:15:00}}';
+const d = '- [ ] Sibling {{operonId:: sibli01}} {{parentTask:: paren01}} {{estimate:: 600}}';
+const yaml =
+	'---\noperonId: paren01\ndatetimeModified: 2026-12-01T10:00:00\nestimate: 300\ntotalEstimate: 1200\ndateStarted: 2026-12-21\ndateDue: 2026-12-24\n---';
+const single = [
+	[
+		child,
+		{
+			estimate: 1500,
+			datetimeStart: '2026-12-22T09:00:00',
+			datetimeEnd: '2026-12-22T09:25:00',
+			dateStarted: '2026-12-19',
+			dateDue: '2026-12-28',
+		},
+	],
+];
+const batch = [
+	[parent, { estimate: 600 }],
+	[child, { estimate: 1800, datetimeEnd: '2026-12-22T09:30:00', dateDue: '2026-12-30' }],
+];
+async function fixture(rows = single, files = { 'Test.md': [a, b, c].join('\n') }, expand = true, mappings = {}) {
+	const stats = { reads: 0, writes: 0, scans: 0, all: 0 };
+	const contents = new Map(Object.entries(files)),
+		handles = new Map();
+	for (const [p, v] of contents) {
+		const f = new TFile(p);
+		f.stat = { mtime: 1600000000000, ctime: 1600000000000, size: v.length };
+		handles.set(p, f);
+	}
+	const read = async (f) => {
+		stats.reads++;
+		return contents.get(f.path);
+	};
+	const app = {
+		vault: {
+			getAbstractFileByPath: (p) => handles.get(p) ?? null,
+			read,
+			cachedRead: read,
+			modify: async (f, v) => {
+				stats.writes++;
+				contents.set(f.path, v);
+				f.stat.size = v.length;
+				f.stat.mtime++;
+			},
+		},
+	};
+	const settings = {
+		...DEFAULT_SETTINGS,
+		keyMappings: DEFAULT_SETTINGS.keyMappings.map((m) => ({
+			...m,
+			visiblePropertyName: mappings[m.canonicalKey] ?? m.visiblePropertyName,
+		})),
+		autoExpandParentTaskDateRange: expand,
+	};
+	const storage = { getSettings: () => settings, getCommittedInlinePropertyDefinitions: () => ({ entries: [] }) };
+	const indexer = new OperonIndexer(app, storage),
+		writer = new TaskWriter(app, indexer, settings.keyMappings);
+	for (const [p, f] of handles)
+		await indexer.forceReindexKnownFileAfterMutation(f, { notify: false }, contents.get(p));
+	const catalog = buildLivePropertyCatalogV1(settings);
+	assert(catalog.ok);
+	const probe = new Probe(),
+		store = new IndexedDbMutationReceiptStoreV1({ indexedDBFactory: new FakeIndexedDbFactory() });
+	const revision = {
+		index: { sessionId: 'fixture', ramGeneration: 1, durable: { status: 'missing' } },
+		settingsFingerprint: sha256HexV1('settings'),
+		pinnedGeneration: 0,
+		activeTrackerGeneration: 0,
+		repeatSeriesRevision: 0,
+		projectSerialGeneration: 0,
+		projectSerialSignature: sha256HexV1('serial'),
+	};
+	Object.assign(probe, {
+		app,
+		settings,
+		storage,
+		indexer,
+		writer,
+		aggregateCoordinator: new AggregateCoordinator(indexer, writer, () => expand),
+		agentRuntimeLifecycle: { getPhase: () => 'ready' },
+		agentRuntimeVaultIdentityHash: sha256HexV1('fixture'),
+		agentRuntimeReceiptStore: store,
+		sampleAgentRuntimeRevision: () => ({ contextRevision: revision }),
+		getAgentRuntimeCatalogBuild: () => catalog,
+		timeTracker: {
+			getActiveOperonId: () => null,
+			isTimerRunning: () => false,
+			flushPendingTransitions: async () => {},
+		},
+		readAgentRuntimeMutationSource: async (p) => ({ filePath: p, content: await read(handles.get(p)) }),
+		agentRuntimeRequestRequiresPeriodicUpdateCapability: async () => false,
+		awaitAgentRuntimeSettlement: async () => {},
+		beginAgentRuntimeConversionIdentityTransition: async () => () => {},
+	});
+	probe.bind();
+	const gateway = probe.agentRuntimeMutationGateway;
+	delete gateway.ports.securityAuditStore;
+	delete gateway.ports.createSecurityAuditEvent;
+	for (const fn of ['getAllTasks', 'getAllTaskSnapshots', 'getAllOperonIds'])
+		indexer[fn] = () => {
+			stats.all++;
+			throw Error('Whole vault scan');
+		};
+	const scan = indexer.indexFile.bind(indexer);
+	indexer.indexFile = async (...args) => {
+		stats.scans++;
+		return scan(...args);
+	};
+	const items = rows.map(([id, fields], i) => ({
+		itemRef: 'row' + i,
+		target: { operonId: id, locator: probe.agentRuntimeTaskLocator(indexer.getTask(id)) },
+		changes: Object.entries(fields).map(([field, value]) => ({
+			field,
+			valueType: catalog.value.fields.find((f) => f.canonicalKey === field)?.valueType,
+			...(value === null ? { operation: 'clear' } : { value }),
+		})),
+	}));
+	const authorization = { basis: 'user-explicit-request' },
+		idempotencyKey = 'estimate-update-test';
+	const request = {
+		contractVersion: 1,
+		requestId: 'preview',
+		kind: 'mutation-preview',
+		clientInstanceId: 'aggregate-test',
+		idempotencyKey,
+		capability: 'tasks.update.preview',
+		mutationKind: 'task.update',
+		...(items.length === 1
+			? { target: items[0].target, spec: { operation: 'update', changes: items[0].changes } }
+			: { spec: { operation: 'update-batch', items } }),
+		authorization,
+	};
+	stats.reads = 0;
+	const preview = () => gateway.preview(request);
+	const apply = (plan, confirmed = false) =>
+		probe.applyAgentRuntimeMutation({
+			contractVersion: 1,
+			requestId: 'apply',
+			kind: 'mutation-apply',
+			plan,
+			idempotencyKey: request.idempotencyKey,
+			authorization: confirmed ? { basis: 'user-explicit-confirmation' } : authorization,
+			acknowledgements: confirmed
+				? plan.requiredAcknowledgements.map((code) => ({
+						code,
+						planHash: plan.planHash,
+						targetDigest: plan.targets[0].targetDigest,
+						acknowledgedAt: new Date().toISOString(),
+					}))
+				: [],
+		});
+	const get = (id) => indexer.getTask(id)?.fieldValues;
+	return { probe, contents, handles, indexer, stats, preview, apply, get, gateway, store, request };
+}
+async function run(f) {
+	const pr = await f.preview();
+	assert.equal(pr.ok, true, JSON.stringify(pr.error));
+	assert.equal(f.stats.writes, 0);
+	const result = await f.apply(pr.plan);
+	assert.equal(result.status, 'applied', JSON.stringify(result));
+	assert.equal(result.postflight.status, 'verified');
+	assert.equal(f.stats.all, 0);
+	const writes = f.stats.writes;
+	assert.equal((await f.apply(pr.plan)).status, 'already-applied');
+	assert.equal(f.stats.writes, writes);
+	return pr.plan;
+}
+
+for (const [kind, rows, expected] of [
+	['single', single, ['1800', '2400', '2026-12-28']],
+	['batch', batch, ['2400', '3000', '2026-12-30']],
+])
+	test('recompute parent estimates and dates for ' + kind, async () => {
+		const f = await fixture(rows);
+		await run(f);
+		assert.equal(f.stats.writes, 1);
+		assert.equal(f.stats.scans, 1);
+		assert(f.stats.reads <= (kind === 'single' ? 7 : 8));
+		assert.deepEqual([f.get(parent).totalEstimate, f.get(root).totalEstimate, f.get(root).dateDue], expected);
+		if (kind === 'single') assert.equal(f.get(parent).dateStarted, '2026-12-19');
+		assert.ok(f.get(root).datetimeModified);
+		assert.equal(f.get(root).datetimeModified, f.get(parent).datetimeModified);
+		assert.ok(f.contents.get('Test.md').includes('totalEstimate:: ' + expected[1]));
+	});
+
+test('inline edit updates its YAML parent in the same source', async () => {
+	const f = await fixture(single, { 'Test.md': yaml + '\n' + c });
+	await run(f);
+	assert.equal(f.get(parent).totalEstimate, '1800');
+	assert.equal(f.get(parent).dateStarted, '2026-12-19');
+});
+
+test('YAML inserts missing keys', async () => {
+	const f = await fixture(single, {
+		'Test.md': yaml.replace(/datetimeModified: .*\n|totalEstimate: .*\n/g, '') + '\n' + c,
+	});
+	await run(f);
+	assert.equal(f.get(parent).totalEstimate, '1800');
+	assert.equal(f.get(parent).dateStarted, '2026-12-19');
+});
+
+test('single updates seal all ancestor sources in distinct groups', async () => {
+	const f = await fixture(single, { 'A.md': a, 'B.md': b, 'C.md': c });
+	const plan = await run(f);
+	assert.equal(plan.atomicGroups.length, 3);
+	assert.equal(plan.affectedResources.length, 3);
+	assert.equal(plan.predictedEffects.length, 3);
+	assert.equal(f.stats.scans, 3);
+	assert.equal(f.stats.writes, 3);
+	assert.equal(f.get(root).totalEstimate, '2400');
+});
+
+test('combine clear and set on siblings before calculating shared totals', async () => {
+	const f = await fixture(
+		[
+			[child, { estimate: null }],
+			[sib, { estimate: 1200 }],
+		],
+		{ 'Test.md': [a, b, c, d].join('\n') },
+	);
+	await run(f);
+	assert.equal(f.get(parent).totalEstimate, '1500');
+	assert.equal(f.get(root).totalEstimate, '2100');
+	assert.equal(f.stats.writes, 1);
+});
+
+test('clear total when the last estimate disappears', async () => {
+	const f = await fixture([[child, { estimate: null }]], {
+		'Test.md': [a, b.replace(' {{estimate:: 300}}', ''), c].join('\n'),
+	});
+	await run(f);
+	assert.equal(f.get(parent).totalEstimate ?? '', '');
+	assert.equal(f.get(root).totalEstimate, '600');
+});
+
+test('disable expansion', async () => {
+	const f = await fixture(single, undefined, false);
+	await run(f);
+	assert.equal(f.get(parent).dateStarted, '2026-12-21');
+	assert.equal(f.get(root).dateDue, '2026-12-24');
+});
+
+test('a source edit invalidates preview before any write', async () => {
+	const f = await fixture();
+	const pr = await f.preview();
+	f.contents.set('Test.md', f.contents.get('Test.md') + '!');
+	assert.notEqual((await f.apply(pr.plan)).status, 'applied');
+	assert.equal(f.stats.writes, 0);
+});
+
+test('missing ancestors, cycles and duplicate identities prevent preview', async () => {
+	for (const rootLine of ['', a + ' {{parentTask:: child01}}', a + '\n' + a]) {
+		const f = await fixture(single, { 'Test.md': [rootLine, b, c].join('\n') });
+		assert.equal((await f.preview()).ok, false, rootLine);
+		assert.equal(f.stats.writes, 0);
+	}
+});
+
+test('batch preview blocks an induced write outside its exact source', async () => {
+	const f = await fixture(
+		[
+			[child, { estimate: 1200 }],
+			[sib, { estimate: 1200 }],
+		],
+		{ 'Test.md': [b, c, d].join('\n'), 'A.md': a },
+	);
+	assert.equal((await f.preview()).ok, false);
+	assert.equal(f.stats.writes, 0);
+});
+
+async function interruptAfterSourceWrite(f) {
+	const persist = f.store.persistJournal.bind(f.store);
+	let once = true;
+	f.store.persistJournal = async (...args) => {
+		await persist(...args);
+		if (once && args[0].completedStepCount === 1) {
+			once = false;
+			throw Error('interrupt');
+		}
+	};
+	const p = await f.preview();
+	const first = await f.apply(p.plan);
+	assert.equal(first.status, 'outcome-unknown', JSON.stringify(first));
+	return p.plan;
+}
+
+test('recovery cannot validate stale ancestor totals', async () => {
+	const f = await fixture(batch);
+	const plan = await interruptAfterSourceWrite(f);
+	f.gateway.ports.settleAfterMutation = async () => {
+		f.get(root).totalEstimate = '1';
+	};
+	assert.notEqual((await f.apply(plan)).status, 'applied');
+	assert.equal(f.stats.writes, 1);
+});
+
+test('batch recovery verifies a persisted step without a second write', async () => {
+	const f = await fixture(batch);
+	const plan = await interruptAfterSourceWrite(f);
+	const recovered = await f.apply(plan);
+	assert.equal(recovered.status, 'applied', JSON.stringify(recovered));
+	assert.equal(f.stats.writes, 1);
+	assert.equal(f.get(root).totalEstimate, '3000');
+});
+
+test('mapped YAML keys', async () => {
+	const names = {
+		datetimeModified: 'Updated',
+		dateStarted: 'Started',
+		dateDue: 'Deadline',
+		totalEstimate: 'TotalEstimate',
+	};
+	const header = yaml.replace(/\b(\w+): /g, (_, key) => (names[key] ?? key) + ': ');
+	const f = await fixture(single, { 'Test.md': header + '\n' + c }, true, names);
+	await run(f);
+	assert.equal(f.get(parent).totalEstimate, '1800');
+	assert.equal(f.get(parent).dateStarted, '2026-12-19');
+	assert.match(f.contents.get('Test.md'), /TotalEstimate: 1800/);
+	assert.match(f.contents.get('Test.md'), /Deadline: .?2026-12-28/);
+});
+
+test('include all estimates and ignore cancelled dates', async () => {
+	const done = d.replace('[ ]', '[x]') + ' {{dateCompleted:: 2026-12-30}} {{totalEstimate:: 7777}}';
+	const cancelled =
+		d.replace('[ ]', '[-]').replace(sib, 'cancel1') + ' {{dateStarted:: 2026-11-11}} {{dateDue:: 2027-01-01}}';
+	const f = await fixture(single, { 'Test.md': [a, b, c, done, cancelled, '- [ ] Plain'].join('\n') });
+	await run(f);
+	assert.equal(f.get(parent).totalEstimate, '3000');
+	assert.equal(f.get(root).totalEstimate, '3600');
+	assert.equal(f.get(root).dateStarted, '2026-12-19');
+	assert.equal(f.get(root).dateDue, '2026-12-30');
+});
+
+test('do not fill or shrink date bounds', async () => {
+	const f = await fixture(single, {
+		'Test.md': [a.replace('2026-12-24', '2026-12-31'), b.replace(range, ''), c].join('\n'),
+	});
+	await run(f);
+	assert.equal(f.get(parent).dateStarted ?? '', '');
+	assert.equal(f.get(parent).dateDue ?? '', '');
+	assert.equal(f.get(root).dateDue, '2026-12-31');
+});
+
+test('dateScheduled alone expands either end', async () => {
+	for (const [date, key] of [
+		['2026-12-16', 'dateStarted'],
+		['2026-12-31', 'dateDue'],
+	]) {
+		const f = await fixture([[child, { dateScheduled: date }]]);
+		await run(f);
+		assert.equal(f.get(parent)[key], date);
+		assert.equal(f.get(root)[key], date);
+	}
+});
+
+test('unchanged requests do not rewrite or reorder fields', async () => {
+	for (const rows of [
+		[[child, { estimate: 900 }]],
+		[
+			[child, { estimate: 900 }],
+			[parent, { estimate: 300 }],
+		],
+	]) {
+		const f = await fixture(rows);
+		const pr = await f.preview();
+		assert(pr.ok);
+		const result = await f.apply(pr.plan);
+		assert.equal(result.status, 'applied', JSON.stringify(result));
+		assert.equal(f.stats.writes, 0);
+	}
+});
+
+test('unrelated edit skips family', async () => {
+	const f = await fixture([[child, { description: 'New label' }]]);
+	f.probe.aggregateCoordinator.projectTaskUpdateFields = () => assert.fail('unrelated edit');
+	await run(f);
+	assert(!f.get(root).datetimeModified);
+	assert(f.get(parent).datetimeModified);
+});
+
+test('an unindexed sibling edit invalidates the plan', async () => {
+	const f = await fixture(single, { 'Test.md': [a, b, c].join('\n'), 'Sibling.md': d });
+	const pr = await f.preview();
+	assert(pr.ok);
+	f.handles.get('Sibling.md').stat.mtime++;
+	assert.notEqual((await f.apply(pr.plan)).status, 'applied');
+	assert.equal(f.stats.writes, 0);
+});
+
+test('postflight rejects stale index', async () => {
+	for (const rows of [single, batch]) {
+		const f = await fixture(rows);
+		f.gateway.ports.settleAfterMutation = async () => {
+			f.get(root).totalEstimate = '1';
+		};
+		const pr = await f.preview();
+		assert(pr.ok);
+		const result = await f.apply(pr.plan);
+		assert.equal(result.status, 'outcome-unknown');
+		assert.notEqual(result.postflight?.status, 'verified');
+	}
+});
+
+for (const fields of [{ estimate: 600, dateDue: '2026-12-24' }, { dateDue: '2026-12-24' }]) {
+	test('protect an explicitly unchanged parent bound with ' + Object.keys(fields).join(', '), async () => {
+		const f = await fixture([
+			[parent, fields],
+			[child, { estimate: 1800, dateDue: '2026-12-30' }],
+		]);
+		await run(f);
+		assert.equal(f.get(parent).dateDue, '2026-12-24');
+		assert.equal(f.get(root).dateDue, '2026-12-30');
+	});
+}
+
+test('parent and child keep direct fields', async () => {
+	const f = await fixture([
+		[parent, { estimate: 600, dateDue: '2026-12-29', description: 'Revised' }],
+		[child, { estimate: 1800, dateDue: '2026-12-30' }],
+	]);
+	await run(f);
+	assert.equal(f.get(parent).estimate, '600');
+	assert.equal(f.get(parent).totalEstimate, '2400');
+	assert.equal(f.get(parent).dateDue, '2026-12-29');
+	assert.equal(f.get(root).dateDue, '2026-12-30');
+	assert.equal(f.indexer.getTask(parent).description, 'Revised');
+});
+
+test('a large unrelated branch stays outside the projection', async () => {
+	const others = Array.from(
+		{ length: 1000 },
+		(_, i) => '- [ ] Other {{operonId:: oth' + (1000 + i) + '}} {{estimate:: 900}}',
+	).join('\n');
+	const f = await fixture(single, { 'Test.md': [a, b, c].join('\n'), 'Other.md': others });
+	const get = f.indexer.getTask.bind(f.indexer);
+	f.indexer.getTask = (id) => {
+		assert(!id.startsWith('oth'));
+		return get(id);
+	};
+	await run(f);
+	assert.equal(f.stats.writes, 1);
+	assert.equal(f.stats.scans, 1);
+	assert.equal(f.contents.get('Other.md'), others);
+});
+
+test('existing creation and completion projection', async () => {
+	const f = await fixture();
+	await run(f);
+	const tasks = [root, parent, child].map((id) => f.indexer.getTask(id));
+	const coordinator = new AggregateCoordinator({ getAllTasks: () => tasks }, f.probe.writer, () => true);
+	for (const checkbox of ['open', 'done']) {
+		const projected = coordinator.planCreationAggregatePatches(
+			[
+				{
+					operonId: sib,
+					checkbox,
+					fieldValues: { estimate: '600', dateStarted: '2026-12-18', dateDue: '2026-12-29', parentTask: parent },
+					filePath: 'Test.md',
+					format: 'inline',
+					lineNumber: 3,
+				},
+			],
+			'2026-12-22T11:00:00',
+		);
+		const byId = (id) => projected.find((row) => row.operonId === id).fieldValues;
+		for (const [id, total, progress] of [
+			[parent, '2400', '50'],
+			[root, '3000', '33'],
+		]) {
+			const values = byId(id);
+			assert.equal(values.totalEstimate, total);
+			assert.equal(values.dateStarted, '2026-12-18');
+			assert.equal(values.dateDue, '2026-12-29');
+			if (checkbox === 'done') assert.equal(values.progress, progress);
+		}
+		assert.equal(byId(parent).directSubtaskCount, '2');
+		assert.equal(byId(root).treeDescendantCount, '3');
+	}
+});
+
+test('two parents share a separate source', async () => {
+	const f = await fixture(single, { 'AB.md': [a, b].join('\n'), 'C.md': c });
+	await run(f);
+	assert.equal(f.stats.writes, 2);
+	assert.equal(f.get(root).totalEstimate, '2400');
+});
+
+test('when the child and root share a source', async () => {
+	const f = await fixture(single, { 'AC.md': [a, c].join('\n'), 'B.md': b });
+	await run(f);
+	assert.equal(f.stats.writes, 2);
+	assert.equal(f.get(root).totalEstimate, '2400');
+});
+
+test('explicit unchanged root also counts as an indirect change', async () => {
+	const f = await fixture([
+		[root, { estimate: 600 }],
+		[child, { estimate: 1800 }],
+	]);
+	const plan = await run(f);
+	assert.equal(f.get(root).totalEstimate, '2700');
+	assert.equal(plan.updateBatchEffects[0].action, 'update');
+	assert.equal(plan.updateBatchEffects[0].directChange, false);
+});
+
+test('stale sibling in duplicate locations', async () => {
+	const f = await fixture(single, { 'T.md': [a, b, c, d].join('\n'), 'D.md': d });
+	assert.equal((await f.preview()).ok, false);
+});
+
+test('stale changed parent on separate note after preview', async () => {
+	const f = await fixture(single, { 'AB.md': [a, b].join('\n'), 'C.md': c });
+	const pr = await f.preview();
+	f.contents.set('AB.md', f.contents.get('AB.md') + '!');
+	assert.notEqual((await f.apply(pr.plan)).status, 'applied');
+	assert.equal(f.stats.writes, 0);
+});
+
+test('batch recovery stays unresolved while a sibling source is stale', async () => {
+	const f = await fixture(batch, { 'Test.md': [a, b, c].join('\n'), 'Sibling.md': d });
+	const plan = await interruptAfterSourceWrite(f);
+	f.handles.get('Sibling.md').stat.mtime++;
+	const result = await f.apply(plan);
+	assert.equal(result.status, 'outcome-unknown');
+	assert.equal(f.stats.writes, 1);
+});
+
+test('a noncanonical duplicate cannot silently omit a sibling from its family', async () => {
+	const other = d.replace(' {{parentTask:: paren01}}', '');
+	const f = await fixture(single, { 'A.md': other, 'Test.md': [a, b, c, d].join('\n') });
+	assert.equal(f.get(sib).parentTask ?? '', '');
+	assert.equal((await f.preview()).ok, false);
+	assert.equal(f.stats.writes, 0);
+});
+
+test('an unrelated duplicate does not block the updated family', async () => {
+	const other = d.replace(' {{parentTask:: paren01}}', '');
+	const f = await fixture(single, { 'Test.md': [a, b, c, other, other].join('\n') });
+	await run(f);
+	assert.equal(f.get(root).totalEstimate, '2400');
+});
+
+test('clearing an estimate also clears a stale leaf total', async () => {
+	const f = await fixture([[child, { estimate: null }]], {
+		'Test.md': [a, b, c + ' {{totalEstimate:: 900}}'].join('\n'),
+	});
+	await run(f);
+	assert.equal(f.get(child).totalEstimate ?? '', '');
+	assert.equal(f.get(root).totalEstimate, '900');
+});
+
+test('after YAML growth, allowed modified-time drift uses the committed child line', async (t) => {
+	t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 10) });
+	const header = yaml.replace('totalEstimate: 1200', 'externalTime: 2026-12-01T10:00:00');
+	const f = await fixture(single, { 'Test.md': header + '\n' + c });
+	f.probe.app.plugins = {
+		getPlugin: (id) => (id === 'update-time' ? { settings: { updatedPropertyName: 'externalTime' } } : null),
+	};
+	f.gateway.ports.settleAfterMutation = async () => {
+		const text = f.contents
+			.get('Test.md')
+			.replace('externalTime: 2026-12-01T10:00:00', 'externalTime: 2026-12-22T10:00:00');
+		assert.match(text, /externalTime: 2026-12-22T10:00:00/);
+		f.contents.set('Test.md', text);
+		await f.indexer.forceReindexKnownFileAfterMutation(f.handles.get('Test.md'), { notify: false }, text);
+	};
+	await run(f);
+	assert.equal(f.get(parent).totalEstimate, '1800');
+});
+
+async function sessionFixture(files) {
+	const f = await fixture(single, files);
+	const { probe, indexer, handles, stats } = f;
+	const lifecycle = new RuntimeLifecycleCoordinatorV1();
+	const startup = lifecycle.beginSettling();
+	lifecycle.markReady();
+	startup();
+	stats.resumes = 0;
+	stats.aggregateRefreshes = 0;
+	const tracker = new TimeTracker(
+		probe.app,
+		indexer,
+		probe.writer,
+		{
+			getActiveForUser: () => null,
+			refreshFromDisk: async () => 'unchanged',
+		},
+		() => probe.settings,
+		undefined,
+		async (id, modifiedTimestamp) => {
+			stats.aggregateRefreshes++;
+			return probe.aggregateCoordinator.refreshDurationAfterTaskIds([id], { modifiedTimestamp });
+		},
+	);
+	tracker.subscribe((_event, context) => {
+		if (context?.fromIndexRefresh) stats.resumes++;
+	});
+	delete probe.awaitAgentRuntimeSettlement;
+	probe.storage.projectSerials = { drain: async () => {} };
+	Object.assign(probe, {
+		timeTracker: tracker,
+		agentRuntimeLifecycle: lifecycle,
+		indexSideEffectSettlement: new RuntimeSettlementBarrierV1(
+			lifecycle,
+			'index-side-effects',
+			'index refresh failed',
+		),
+		indexSideEffectsPendingReadingViewFallback: null,
+		aggregateRuntimeSettlements: new Set(),
+		awaitSettingsReindexSettlement: async () => {},
+		recurrenceService: { reconcileStoredSeries: async () => {} },
+		reconcileAdditiveDependencyLinksWhenSafe: async () => 0,
+		refreshViews: () => {},
+		syncDuplicateConflictUi: () => {},
+		autoUnpinFinishedTasks: async () => {},
+		isAgentRuntimeMutationPathContained: async () => true,
+		agentRuntimeSourceHydrator: new RuntimeSourceHydratorV1({
+			read: async (p) => {
+				const file = handles.get(p);
+				return {
+					content: await probe.app.vault.read(file),
+					mtimeMs: file.stat.mtime,
+					sizeBytes: file.stat.size,
+					stable: true,
+				};
+			},
+		}),
+	});
+	Object.assign(f.request, {
+		capability: 'timers.session.preview',
+		mutationKind: 'timer.session',
+		spec: { operation: 'add-session', start: '2026-12-22T09:00:00', end: '2026-12-22T09:12:00' },
+	});
+	return f;
+}
+
+test('ordinary edits skip idle timer, series and project work without losing coalesced changes', async () => {
+	const { probe, stats } = await sessionFixture();
+	let serial = 0, series = 0, renders = 0;
+	probe.startupReady = true;
+	probe.scheduleProjectSerialIndexReconcile = () => serial++;
+	probe.recurrenceService.reconcileStoredSeries = async () => series++;
+	probe.refreshViews = () => renders++;
+	const edit = (fields) => {
+		const before = { operonId: child, fieldValues: {} };
+		probe.noteIndexMaintenance({ kind: 'incremental', changes: [{ before, after: { ...before, fieldValues: fields } }] });
+		probe.scheduleIndexSideEffects();
+	};
+	const counts = () => [serial, series, stats.resumes, renders];
+	edit({ note: 'only' });
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.deepEqual(counts(), [0, 0, 0, 1]);
+	edit({ parentTask: parent });
+	edit({ repeatSeriesId: 'series1' });
+	edit({ trackers: '2026-12-22T09:00:00/2026-12-22T09:12:00' });
+	edit({ note: 'last' });
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.deepEqual(counts(), [1, 1, 1, 2]);
+	probe.noteIndexMaintenance({ kind: 'full' });
+	probe.scheduleIndexSideEffects();
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.deepEqual(counts(), [2, 2, 2, 3]);
+
+	probe.recurrenceService.reconcileStoredSeries = async () => {
+		if (++series === 3) throw new Error('injected series failure');
+	};
+	edit({ repeatSeriesId: 'series2' });
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.ok(probe.agentRuntimeLifecycle.hasError('index-side-effects'));
+	edit({ note: 'retry' });
+	await probe.flushAgentRuntimeIndexSideEffectsNow();
+	assert.deepEqual(counts(), [2, 4, 2, 5]);
+	assert.equal(probe.agentRuntimeLifecycle.getPhase(), 'ready');
+	assert.equal(stats.all, 0);
+});
+
+test('auto-unpin reads pinned tasks only and preserves missing and open IDs', async () => {
+	const probe = new Probe();
+	let pins = [], writes = 0;
+	const reads = [];
+	probe.settings = { pipelines: [] };
+	probe.pinnedCache = {
+		getPinnedIds: () => pins,
+		removePinnedIds: (ids) => { pins = pins.filter(id => !ids.includes(id)); writes++; },
+	};
+	probe.indexer = { getTask(id) {
+		reads.push(id);
+		return id === 'missing' ? undefined : { checkbox: id, fieldValues: {} };
+	} };
+	await probe.autoUnpinFinishedTasks();
+	pins = ['done', 'missing', 'open', 'cancelled'];
+	await probe.autoUnpinFinishedTasks();
+	assert.deepEqual(reads, ['done', 'missing', 'open', 'cancelled']);
+	assert.deepEqual(pins, ['missing', 'open']);
+	assert.equal(writes, 1);
+});
+
+test('template catalog reuses settings and refreshes on folder membership changes', () => {
+	const probe = new Probe();
+	const folder = new TFolder('Templates');
+	const file = Object.assign(new TFile('Templates/One.md'), { parent: folder });
+	folder.children.push(file);
+	let reads = 0;
+	probe.settings = { ...DEFAULT_SETTINGS, fileTaskTemplateFolder: folder.path };
+	probe.app = { vault: { getAbstractFileByPath(path) {
+		assert.equal(path, folder.path);
+		reads++;
+		return folder;
+	} } };
+	probe.getAgentRuntimeSettingsFingerprint = () => 'stable';
+	const first = probe.getAgentRuntimeCatalogBuild();
+	assert.ok(first.ok);
+	assert.match(JSON.stringify(first), /Templates\/One.md/);
+	probe.invalidateAgentRuntimeTemplateCache(new TFile('Unrelated.md'));
+	assert.equal(probe.getAgentRuntimeCatalogBuild(), first);
+	assert.equal(reads, 1);
+	folder.children.pop();
+	probe.invalidateAgentRuntimeTemplateCache(new TFile('Moved.md'), file.path);
+	const empty = probe.getAgentRuntimeCatalogBuild();
+	assert.doesNotMatch(JSON.stringify(empty), /Templates\/One.md/);
+	folder.children.push(file);
+	probe.invalidateAgentRuntimeTemplateCache(file);
+	assert.deepEqual(probe.getAgentRuntimeCatalogBuild(), first);
+	folder.children.pop();
+	file.parent = null;
+	probe.invalidateAgentRuntimeTemplateCache(file);
+	assert.deepEqual(probe.getAgentRuntimeCatalogBuild(), empty);
+	assert.equal(reads, 4);
+});
+
+function checkSession(f) {
+	assert.equal(f.probe.agentRuntimeLifecycle.getPhase(), 'ready');
+	assert.deepEqual(
+		f.probe.timeTracker.getTaskSessions(child).map((s) => s.durationSeconds),
+		[720],
+	);
+	assert.deepEqual(
+		[f.get(child).duration, f.get(parent).totalDuration, f.get(root).totalDuration],
+		['720', '720', '720'],
+	);
+	const bytes = [...f.contents.values()].join('\n');
+	assert.equal(bytes.match(/2026-12-22T09:00:00\/2026-12-22T09:12:00/g)?.length, 1);
+	assert.equal(bytes.match(/totalDuration:: 720/g)?.length, 2);
+	assert.equal(f.stats.all, 0);
+}
+
+test('timer session settles a pending index refresh and admits a subsequent edit', { timeout: 3000 }, async () => {
+	const f = await sessionFixture();
+	const { probe, stats } = f;
+	const created = [];
+	probe.timeTracker.subscribeSessionCreated((s) => created.push(s.durationSeconds));
+	const modify = probe.app.vault.modify;
+	probe.app.vault.modify = async (...args) => {
+		await modify(...args);
+		probe.scheduleIndexSideEffects(false);
+	};
+	await run(f);
+	checkSession(f);
+	assert.deepEqual(created, [720]);
+	assert.equal(stats.resumes, 1);
+	assert.equal(stats.writes, 1);
+	assert.equal(stats.scans, 1);
+	f.request.idempotencyKey = 'subsequent-update';
+	f.request.spec = { ...f.request.spec, operation: 'update-session', sessionNumber: 1, end: '2026-12-22T09:15:00' };
+	const next = await f.preview();
+	assert.ok(next.ok, JSON.stringify(next));
+	assert.equal((await f.apply(next.plan)).status, 'applied');
+	assert.equal(f.get(root).totalDuration, '900');
+	assert.equal(stats.resumes, 2);
+	assert.equal(stats.scans, 2);
+	assert.deepEqual(created, [720]);
+});
+
+test(
+	'timer session keeps multi-source writes together during an in-flight index refresh',
+	{ timeout: 3000 },
+	async () => {
+		const f = await sessionFixture({ 'A.md': a, 'B.md': b, 'C.md': c });
+		const { probe, stats } = f;
+		const modify = probe.app.vault.modify;
+		let queued;
+		probe.app.vault.modify = async (...args) => {
+			await modify(...args);
+			if (stats.writes !== 1) return;
+			probe.indexSideEffectSettlement.ensure();
+			void probe.runScheduledIndexSideEffects();
+			queued = probe.timeTracker.runWithTransitionLock(async () => [
+				stats.writes,
+				f.get(child).duration,
+				f.get(root).totalDuration,
+			]);
+		};
+		await run(f);
+		assert.deepEqual(await queued, [3, '720', '720']);
+		assert.equal(stats.resumes, 1);
+		assert.equal(stats.scans, 3);
+		checkSession(f);
+	},
+);
+
+test('timer session recovers the same plan without duplicating a persisted session', { timeout: 3000 }, async () => {
+	const f = await sessionFixture({ 'A.md': c, 'B.md': b, 'C.md': a });
+	const plan = await interruptAfterSourceWrite(f);
+	assert.equal(f.stats.writes, 1);
+	assert.match(f.contents.get('A.md'), /duration:: 720/);
+	assert.equal(f.get(child).duration, '720');
+	assert.equal(f.stats.scans, 1);
+	const modify = f.probe.app.vault.modify;
+	f.probe.app.vault.modify = async (...args) => {
+		await modify(...args);
+		if (f.stats.writes === 2) f.probe.scheduleIndexSideEffects(false);
+	};
+	const result = await f.apply(plan);
+	assert.equal(result.status, 'applied', JSON.stringify(result));
+	assert.equal(result.postflight.status, 'verified');
+	assert.equal((await f.apply(plan)).status, 'already-applied');
+	assert.equal(f.stats.writes, 3);
+	assert.equal(f.stats.resumes, 1);
+	checkSession(f);
+});
+
+test('timer session without pending maintenance does not schedule an index refresh', async () => {
+	const f = await sessionFixture();
+	await run(f);
+	checkSession(f);
+	assert.equal(f.stats.resumes, 0);
+	assert.equal(f.stats.aggregateRefreshes, 0);
+	assert.equal(f.stats.scans, 1);
+	assert.ok(f.stats.reads <= 7);
+	assert.equal(f.stats.writes, 1);
+});
+
+test('timer session holds a queued local edit until the Runtime receipt is durable', { timeout: 3000 }, async () => {
+	const f = await sessionFixture({ 'Test.md': c.replace(' {{parentTask:: paren01}}', '') });
+	const { probe, stats } = f;
+	const modify = probe.app.vault.modify;
+	probe.app.vault.process = async (file, transform) => {
+		const bytes = transform(f.contents.get(file.path));
+		await probe.app.vault.modify(file, bytes);
+		return bytes;
+	};
+	let local;
+	probe.app.vault.modify = async (...args) => {
+		await modify(...args);
+		if (stats.writes === 1) {
+			local = probe.timeTracker.addSession(child, '2026-12-22T10:00:00', '2026-12-22T10:03:00');
+			probe.scheduleIndexSideEffects(false);
+		}
+	};
+	const { plan } = await f.preview();
+	const result = await f.apply(plan);
+	assert.equal(result.status, 'applied', JSON.stringify(result));
+	assert.equal(await local, true);
+	assert.equal((await f.apply(plan)).status, 'already-applied');
+	assert.equal(stats.writes, 2);
+	assert.equal(stats.aggregateRefreshes, 1);
+	assert.equal(f.get(child).duration, '900');
+	assert.deepEqual(
+		probe.timeTracker.getTaskSessions(child).map((s) => s.durationSeconds),
+		[180, 720],
+	);
+});
+
+test('timer session unchanged edit and confirmed last removal keep parent durations accurate', async () => {
+	const f = await sessionFixture();
+	await run(f);
+	f.request.idempotencyKey = 'same-session-without-change';
+	f.request.spec = { ...f.request.spec, operation: 'update-session', sessionNumber: 1 };
+	const same = await f.preview();
+	assert.ok(same.ok, JSON.stringify(same));
+	const sameResult = await f.apply(same.plan);
+	assert.equal(sameResult.status, 'applied', JSON.stringify(sameResult));
+	assert.equal(f.stats.writes, 1);
+	assert.equal(f.stats.scans, 1);
+	checkSession(f);
+	f.request.idempotencyKey = 'remove-session-last';
+	f.request.spec = { operation: 'remove-session', sessionNumber: 1 };
+	const removal = await f.preview();
+	assert.ok(removal.ok, JSON.stringify(removal));
+	assert.equal((await f.apply(removal.plan)).status, 'failed');
+	assert.equal(f.stats.writes, 1);
+	const removed = await f.apply(removal.plan, true);
+	assert.equal(removed.status, 'applied', JSON.stringify(removed));
+	assert.equal(f.stats.writes, 2);
+	assert.equal(f.stats.scans, 2);
+	assert.deepEqual(f.probe.timeTracker.getTaskSessions(child), []);
+	assert.equal(f.get(parent).totalDuration ?? '', '');
+	assert.equal(f.get(root).totalDuration ?? '', '');
+	assert.equal(f.stats.all, 0);
+});
+
+test('timer session recovery must reject a stale ancestor in RAM', async () => {
+	const f = await sessionFixture();
+	const plan = await interruptAfterSourceWrite(f);
+	f.gateway.ports.settleAfterMutation = async () => {
+		f.get(root).totalDuration = '1';
+	};
+	assert.notEqual((await f.apply(plan)).status, 'applied');
+	assert.equal(f.stats.writes, 1);
+});
+
+test('timer session cannot silently omit a broken parent link', async () => {
+	const f = await sessionFixture();
+	const get = f.indexer.secondary.getChildIds.bind(f.indexer.secondary);
+	f.indexer.secondary.getChildIds = (id) => (id === parent ? new Set() : get(id));
+	assert.equal((await f.preview()).ok, false);
+	assert.equal(f.stats.writes, 0);
+});
+
+test('timer session waits for the vault before occupying the tracker queue', { timeout: 3000 }, async () => {
+	const f = await sessionFixture();
+	const { plan } = await f.preview();
+	let pending;
+	await withRuntimeVaultMutationLockV1(f.probe.agentRuntimeVaultIdentityHash, async () => {
+		pending = f.apply(plan);
+		await new Promise((resolve) => setImmediate(resolve));
+		await f.probe.timeTracker.flushPendingTransitions();
+		assert.equal(f.stats.writes, 0);
+	});
+	const result = await pending;
+	assert.equal(result.status, 'applied', JSON.stringify(result));
+	checkSession(f);
+});
+
+test(
+	'timer session refresh waits for earlier transitions without waiting on the session itself',
+	{ timeout: 3000 },
+	async () => {
+		const { probe, stats } = await sessionFixture();
+		const tracker = probe.timeTracker;
+		const previous = Promise.withResolvers();
+		const committed = Promise.withResolvers();
+		const first = tracker.runWithTransitionLock(() => previous.promise);
+		const history = tracker.runSerializedSessionMutation(() => committed.promise);
+		const refresh = tracker.resumeFromIndex();
+		const following = tracker.runWithTransitionLock(async () => stats.resumes);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(stats.resumes, 0);
+		previous.resolve();
+		await first;
+		await refresh;
+		assert.equal(stats.resumes, 1);
+		committed.resolve();
+		await history;
+		assert.equal(await following, 1);
+	},
+);
+
+test('timer session includes a YAML sibling whose parent id has padding', async () => {
+	const extra = '---\noperonId: sibli01\nparentTask: " paren01 "\nduration: 60\n---\n';
+	const f = await sessionFixture({ 'Test.md': [a, b, c].join('\n'), 'Sibling.md': extra });
+	assert.ok(f.get(sib));
+	await run(f);
+	assert.equal(f.get(parent).totalDuration, '780');
+	assert.equal(f.get(root).totalDuration, '780');
+	assert.equal(f.contents.get('Sibling.md'), extra);
+	const { secondary } = f.indexer;
+	secondary.rebuild(new Map([root, parent, child, sib].map((id) => [id, f.indexer.getTask(id)])));
+	assert.ok(secondary.getChildIds(parent).has(sib));
+	secondary.applyTaskDeltas([{ before: f.indexer.getTask(sib) }]);
+	assert.ok(!secondary.getChildIds(parent).has(sib));
+});
+
+test('timer session cannot verify a failed parent scan even when duration is unchanged', async () => {
+	const f = await sessionFixture({ 'A.md': a, 'B.md': b, 'C.md': c });
+	await run(f);
+	f.gateway.ports.nowEpochMs = () => Date.now() + 2000;
+	f.request.idempotencyKey = 'session-move-keeping-duration';
+	f.request.spec = {
+		operation: 'update-session',
+		sessionNumber: 1,
+		start: '2026-12-22T10:00:00',
+		end: '2026-12-22T10:12:00',
+	};
+	const { plan } = await f.preview();
+	const scan = f.indexer.indexFile.bind(f.indexer);
+	let failed = false;
+	f.indexer.indexFile = async (file, ...args) => {
+		if (file.path === 'B.md' && !failed) {
+			failed = true;
+			throw Error('interrupted scan');
+		}
+		return scan(file, ...args);
+	};
+	const result = await f.apply(plan);
+	assert.ok(failed);
+	assert.equal(result.status, 'outcome-unknown', JSON.stringify(result));
+	const writes = f.stats.writes;
+	const recovered = await f.apply(plan);
+	assert.equal(recovered.status, 'applied', JSON.stringify(recovered));
+	assert.equal(f.stats.writes, writes);
+	assert.equal(f.get(parent).totalDuration, '720');
+});

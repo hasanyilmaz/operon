@@ -272,7 +272,6 @@ export interface RuntimeTaskFieldMutationPreparationV1 {
 	readonly summary: string;
 	readonly noChange: boolean;
 	readonly parentOperonId?: string;
-	readonly parentTask?: RuntimeExactTaskMutationSnapshotV1;
 	readonly scheduledAutomation?: {
 		readonly fromStatusId: string | null;
 		readonly toStatusId: string;
@@ -828,8 +827,8 @@ export function prepareRuntimeTaskUpdateBatchV1(
 export function buildRuntimeTaskUpdateBatchEffectsV1(
 	prepared: RuntimeTaskUpdateBatchPreparationV1,
 	plannedSourceDigest: string,
+	inducedParentIds: ReadonlySet<string> = new Set(prepared.parentTasks.map(task => task.operonId)),
 ): SealedUpdateBatchEffectV1[] {
-	const inducedParentIds = new Set(prepared.parentTasks.map(task => task.operonId));
 	return prepared.items.map(item => ({
 		itemRef: item.itemRef,
 		operonId: item.preparation.task.operonId,

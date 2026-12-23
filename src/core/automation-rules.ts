@@ -34,7 +34,7 @@ export function isFileTaskMove(action: unknown, allowDraft = false, configDir?: 
 	return isSafeVaultRelativePath(action.value) && (!configDir || !isVaultConfigPath(action.value, configDir));
 }
 
-function hasNativeCondition(node: FilterNode): boolean {
+export function hasNativeCondition(node: FilterNode): boolean {
 	return 'children' in node ? node.children.some(hasNativeCondition) : node.field.startsWith('file.property:');
 }
 

@@ -52,6 +52,7 @@ try {
 	await import(pathToFileURL(join(outputDirectory, 'pinned-state-mutation.test.js')).href);
 	await import(pathToFileURL(join(outputDirectory, 'source-transition-executor.test.js')).href);
 	await import(pathToFileURL(join(outputDirectory, 'timing-probe.test.js')).href);
+	await import('./task-update-aggregates.integration.test.mjs');
 } finally {
 	await rm(outputDirectory, { recursive: true, force: true });
 }

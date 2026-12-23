@@ -12,7 +12,7 @@ import {
 	sameIndexV8Content,
 	type IndexV8SourceStat,
 } from './index-v8-codec';
-import type { IndexV8CoherenceBasis } from './index-v8-contract';
+import type { IndexManifestV8, IndexV8CoherenceBasis } from './index-v8-contract';
 import {
 	assertIndexV8IncrementalParity,
 	assertIndexV8Parity,
@@ -28,6 +28,7 @@ import {
 } from './index-v8-store';
 import {
 	buildIndexV8BaselineMembership,
+	compileIndexV8DirtyShards,
 	compileIndexV8Incremental,
 	type IndexV8BaselineMembership,
 	type IndexV8DirtyBatch,
@@ -38,7 +39,18 @@ const DEFAULT_DEBOUNCE_MS = 2_000;
 const DEFAULT_MAX_DELAY_MS = 10_000;
 const DEFAULT_RETRY_DELAY_MS = 5_000;
 
-export interface IndexV8PersistenceInput {
+interface VerifiedBaseline {
+	manifest: IndexManifestV8;
+	manifestPayload: string;
+	membership: IndexV8BaselineMembership;
+}
+
+// The legacy queue builds full snapshots and cannot accept a partial authority.
+export type IndexV8PersistenceInput = IndexV8PrimaryInput & { contentEdit?: never };
+
+export interface IndexV8PrimaryInput {
+	/** A complete replacement of selected shards, valid only against this verified base. */
+	contentEdit?: { base: VerifiedBaseline; indexes: IndexV8RamSourceIndexes };
 	sequence: number;
 	indexData: Readonly<IndexData>;
 	sourceStats: ReadonlyMap<string, IndexV8SourceStat>;
@@ -110,8 +122,7 @@ export class IndexV8PersistenceCoordinator {
 	private permanentlyDisabled = false;
 	private lastCommittedSequence = 0;
 	private highestAcceptedSequence = 0;
-	private primaryBaselineManifestPayload: string | null = null;
-	private primaryBaselineMembership: IndexV8BaselineMembership | null = null;
+	private baseline: VerifiedBaseline | null = null;
 	private startupBase: { manifestPayload: string; canReplace: boolean } | null = null;
 	private runtimePhase: IndexV8RuntimePhase = 'idle';
 	private status: IndexV8PersistenceStatus;
@@ -159,20 +170,23 @@ export class IndexV8PersistenceCoordinator {
 		this.runtimePhase = phase;
 	}
 
+	get verifiedBaseline(): VerifiedBaseline | null {
+		return this.baseline;
+	}
+
 	isVerifiedBaseline(manifestPayload: string): boolean {
-		return this.primaryBaselineManifestPayload === manifestPayload;
+		return this.baseline?.manifestPayload === manifestPayload;
 	}
 
 	async baselineIsCurrent(): Promise<boolean> {
-		return !!this.primaryBaselineManifestPayload
-			&& !!await this.store.manifestPayloadMatches?.(this.primaryBaselineManifestPayload);
+		return !!this.baseline
+			&& !!await this.store.manifestPayloadMatches?.(this.baseline.manifestPayload);
 	}
 
 	/** Equal shards preserve duplicate membership. CAS must follow the exact new payload. */
 	adoptEquivalentBaseline(loaded: Extract<IndexV8LoadResult, { status: 'loaded' }>): boolean {
-		if (!this.primaryBaselineManifestPayload || !this.primaryBaselineMembership
-			|| !sameIndexV8Content(decodeIndexV8Manifest(this.primaryBaselineManifestPayload), loaded.manifest)) return false;
-		this.primaryBaselineManifestPayload = loaded.manifestPayload;
+		if (!this.baseline || !sameIndexV8Content(this.baseline.manifest, loaded.manifest)) return false;
+		this.baseline = { ...this.baseline, manifestPayload: loaded.manifestPayload, manifest: loaded.manifest };
 		return true;
 	}
 
@@ -184,16 +198,14 @@ export class IndexV8PersistenceCoordinator {
 	}
 
 	/** Adopt a manifest that has already passed the store's full startup validation. */
-	adoptVerifiedBaseline(manifestPayload: string, authority: Readonly<IndexData>): void {
+	adoptVerifiedBaseline(manifestPayload: string, authority: Readonly<IndexData>, manifest = decodeIndexV8Manifest(manifestPayload)): void {
 		this.startupBase = null;
-		this.primaryBaselineManifestPayload = manifestPayload;
-		this.primaryBaselineMembership = buildIndexV8BaselineMembership(authority);
+		this.baseline = { manifestPayload, manifest, membership: buildIndexV8BaselineMembership(authority) };
 	}
 
 	clearPrimaryBaseline(): void {
 		this.startupBase = null;
-		this.primaryBaselineManifestPayload = null;
-		this.primaryBaselineMembership = null;
+		this.baseline = null;
 	}
 
 	/** Re-arm V8 only for an explicitly confirmed, sealed Markdown repair. */
@@ -204,7 +216,7 @@ export class IndexV8PersistenceCoordinator {
 
 	/** Normal writes stay disabled until recovery has verified disk and cleared the marker. */
 	finishVerifiedRecovery(): void {
-		if (this.runtimePhase !== 'recovery-required' || !this.primaryBaselineManifestPayload) {
+		if (this.runtimePhase !== 'recovery-required' || !this.baseline) {
 			throw new IndexV8StorageError('INVALID_SNAPSHOT', 'No verified recovery baseline');
 		}
 		this.resumePersistence('idle');
@@ -224,7 +236,7 @@ export class IndexV8PersistenceCoordinator {
 	}
 
 	async persistPrimary(
-		input: IndexV8PersistenceInput,
+		input: IndexV8PrimaryInput,
 		dirtyBatch: IndexV8DirtyBatch,
 		sourceIndexes: IndexV8RamSourceIndexes,
 		autoRecovery?: {
@@ -243,20 +255,28 @@ export class IndexV8PersistenceCoordinator {
 			throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'V8 full scan is newer than the pending edit');
 		}
 		const compileStartedAt = enginePerfNow();
-		const startup = !recovery && dirtyBatch.forceFull && !this.primaryBaselineManifestPayload ? this.startupBase : null;
-		const compiled = await compileIndexV8Incremental({
-			baseManifestPayload: recovery?.manifestPayload ?? this.primaryBaselineManifestPayload ?? startup?.manifestPayload,
+		const startup = !recovery && dirtyBatch.forceFull && !this.baseline ? this.startupBase : null;
+		const edit = input.contentEdit;
+		const compileInput = {
+			baseManifestPayload: recovery?.manifestPayload ?? this.baseline?.manifestPayload ?? startup?.manifestPayload,
 			indexData: input.indexData,
 			sourceStats: input.sourceStats,
 			nativeSources: input.nativeSources,
 			sourceIndexes,
-			...(this.primaryBaselineMembership ? { baseMembership: this.primaryBaselineMembership } : {}),
+			baseMembership: this.baseline?.membership,
 			dirtyBatch,
 			committedAt: input.committedAt,
 			lastFullScanAt: input.lastFullScanAt,
 			indexSemanticsSignature: input.indexSemanticsSignature,
 			coherenceBasis: input.coherenceBasis,
-		});
+		};
+		// A partial authority must never enter a full rebuild or advance a different base.
+		if (edit && (!this.isVerifiedBaseline(edit.base.manifestPayload) || dirtyBatch.forceFull)) {
+			throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'V8 edit belongs to a different baseline');
+		}
+		const compiled = edit
+			? await compileIndexV8DirtyShards(compileInput, edit.base.manifest, edit.indexes, edit.base.membership)
+			: await compileIndexV8Incremental(compileInput);
 		const compileMs = enginePerfNow() - compileStartedAt;
 		if (startup && compiled.status === 'changed') {
 			const active = startup.canReplace && await this.store.load?.();
@@ -267,8 +287,8 @@ export class IndexV8PersistenceCoordinator {
 		// Local changes may advance our own complete base. Never replace an unfamiliar
 		// peer's snapshot while its Markdown is still arriving, or rewrite a partial one.
 		if (recovery && compiled.status === 'changed' && (recovery.status === 'incomplete'
-			|| !this.primaryBaselineManifestPayload
-			|| !sameIndexV8Content(decodeIndexV8Manifest(this.primaryBaselineManifestPayload), recovery.manifest))) {
+			|| !this.baseline
+			|| !sameIndexV8Content(this.baseline.manifest, recovery.manifest))) {
 			throw new IndexV8StorageError('RECOVERY_CONTENT_MISMATCH', 'Markdown does not reproduce the recovery base');
 		}
 		let committed: IndexV8CommitResult | null = null;
@@ -322,8 +342,7 @@ export class IndexV8PersistenceCoordinator {
 			});
 		}
 		this.startupBase = null;
-		this.primaryBaselineManifestPayload = manifestPayload;
-		this.primaryBaselineMembership = compiled.baselineMembership;
+		this.baseline = { manifestPayload, manifest, membership: compiled.baselineMembership };
 		const result: IndexV8PersistResult = {
 			status: committed?.status ?? 'unchanged',
 			mode: compiled.mode,
