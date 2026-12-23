@@ -1277,6 +1277,79 @@ async function testRecoveryWaitLifetime(): Promise<void> {
 	}
 }
 
+async function testRecoveryReadTimeouts(): Promise<void> {
+	for (const scenario of ['early', 'final', 'unload', 'repair', 'late-gap']) {
+		const d = await stalledDevice();
+		const notices: string[] = [];
+		d.indexer.onIndexRecoveryNotice = kind => notices.push(kind);
+		const gap = scenario === 'late-gap';
+		if (gap) {
+			// Only a previously scanned gap can take the shortcut after the final retry.
+			d.edit('- [ ] Local change {{operonId:: child08}}');
+			await d.indexer.reindexFilePath(d.file.path, { notify: false });
+			await d.advance(60_000);
+		} else if (scenario !== 'early') await d.advance(30_000);
+		deepEqual(notices, gap ? ['manual'] : []);
+		const load = d.store.load.bind(d.store);
+		const missing = d.store.stillMissingShard.bind(d.store);
+		let release!: () => void;
+		const stalled = new Promise<void>(resolve => { release = resolve; });
+		let entered = false;
+		if (gap || scenario === 'early') {
+			d.store.stillMissingShard = async () => {
+				entered = true;
+				d.store.stillMissingShard = missing;
+				await stalled;
+				return true;
+			};
+		} else {
+			d.store.load = async () => {
+				entered = true;
+				d.store.load = load;
+				await stalled;
+				return load();
+			};
+		}
+		const pending = gap ? d.indexer.retryIndexV8Recovery() : d.advance(scenario === 'early' ? 10_000 : 30_000);
+		check(entered, scenario);
+		const before = d.adapter.operations.length;
+		await d.advance(59_999);
+		deepEqual(notices, gap ? ['manual'] : []);
+		if (scenario === 'unload') d.indexer.stopIndexRecoveryOnUnload();
+		else if (scenario === 'repair') equal((await d.indexer.repairIndexV8FromMarkdown()).status, 'applied');
+		else await d.advance(1);
+		await pending;
+		const warned = gap || scenario === 'final';
+		deepEqual(notices, warned ? ['manual'] : [], scenario);
+		if (scenario !== 'repair') {
+			equal(d.adapter.operations.length, before, 'a timeout or cancellation starts no I/O');
+			equal(d.marker.status, 'required');
+			equal(d.writer.getStatus().enabled, false);
+			deepEqual(indexWrites(d.adapter), []);
+		}
+		equal(d.timers.size, scenario === 'early' ? 1 : 0);
+		if (warned) {
+			const details = await d.indexer.getIndexV8Diagnostics();
+			check(details.codes.includes('RECOVERY_READ_TIMEOUT'));
+			equal(details.health, 'recovery-required');
+		}
+		release();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		deepEqual(notices, warned ? ['manual'] : [], 'late answer is inert');
+		if (scenario === 'unload') continue;
+		if (scenario !== 'repair') {
+			d.adapter.setFile(d.path, d.payload);
+			await Promise.all([d.indexer.retryIndexV8Recovery(), d.indexer.observeIndexV8ManifestChange()]);
+		}
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'verified', scenario);
+		equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+		equal(d.marker.status, 'missing');
+		equal(d.timers.size, 0);
+		check(!(await d.indexer.getIndexV8Diagnostics()).codes.includes('RECOVERY_READ_TIMEOUT'));
+		deepEqual(notices, warned ? ['manual'] : []);
+	}
+}
+
 async function testRecoveryReadAndShutdown(): Promise<void> {
 	const d = await stalledDevice();
 	d.adapter.setFile(d.path, d.payload);
@@ -1991,6 +2064,7 @@ async function run(): Promise<void> {
 	await testRecoverInSession();
 	await testPeerWhileHealthy();
 	await testRecoveryWaitLifetime();
+	await testRecoveryReadTimeouts();
 	await testRecoveryReadAndShutdown();
 	await testStartupRebuild();
 	await testMarkedSourceStats();
@@ -2034,6 +2108,7 @@ async function run(): Promise<void> {
 			'monitor-and-edit-during-commit',
 			'late-shard-recovery-without-restart',
 			'peer-before-markdown-on-monitor-and-cas',
+			'recovery-timeouts-late-events-and-cancellation',
 			'temporary-source-read-and-dirty-shutdown',
 			'startup-rebuild-without-duplicate-scan',
 			'marked-restart-content-native-duplicate-and-file-task-drift',

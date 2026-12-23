@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "tr",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "Dosya Tipi Alt Görev Ekle",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "V8'i standart Markdown'dan yeniden oluşturur.",
       "diagnosticsActionDesc_refresh": "Parça içeriklerini okumadan toplu meta verileri yeniler.",
-      "diagnosticsActionDesc_repair": "Markdown'u uzlaştırır ve V8 kalıcılığını onarır.",
+      "diagnosticsActionDesc_repair": "Görev dizinini bu cihazdaki notlardan yeniden oluşturur. Önce eşitlemenin tamamlandığından ve notların güncel olduğundan emin olun.",
       "diagnosticsActionDesc_validate": "Etkin V8 anlık görüntüsünü ve sağlama toplamlarını okuyup doğrular.",
       "diagnosticsAction_rebuild": "Yeniden oluştur",
       "diagnosticsAction_refresh": "Yenile",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "Etkin parçalar",
       "diagnosticsAverageShardBytes": "Ortalama parça",
       "diagnosticsCode_io-error": "Geçici G/Ç hatası",
-      "diagnosticsCode_manifest-incomplete": "Manifest eksik",
+      "diagnosticsCode_manifest-incomplete": "Bir veya daha fazla dizin parçası eksik",
       "diagnosticsCode_manifest-invalid": "Manifest geçersiz",
       "diagnosticsCode_manifest-missing": "Manifest yok",
       "diagnosticsCode_manifest-unsupported": "Manifest desteklenmiyor",
+      "diagnosticsCode_recovery-content-mismatch": "Görev dizini ile yerel Markdown dosyaları eşleşmiyor",
       "diagnosticsCode_recovery-marker": "Kurtarma işareti mevcut",
+      "diagnosticsCode_recovery-read-timeout": "Otomatik kurtarma sırasında son okuma zaman aşımına uğradı",
       "diagnosticsConfirmButton": "Devam et",
       "diagnosticsConfirmMessage": "{{action}} çalıştırılsın mı? Operon değişiklik yapmadan önce mevcut güvenlik denetimlerini uygulayacak.",
       "diagnosticsConfirmTitle": "Dizin bakımını onayla",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "Alt görev önizlemesini aç/kapat"
     }
   },
-  "sourceVersion": "3b3825b61a29b446eaffffdd2f04c7b2eb0e29d4722ce26d10c08aa8f17d887a"
+  "sourceVersion": "1f6c94c3ad758ea76927a66d8dd9b663960af1dc122511bb0a332c51b8bc790f"
 }

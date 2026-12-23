@@ -282,6 +282,7 @@ interface IndexRecovery {
 	attempt: number;
 	wait?: { due: number; resume: () => void | Promise<void>; cancel?: () => void };
 	scannedIncomplete: boolean;
+	readTimedOut?: boolean;
 	sourceRevision?: number;
 	waitingForMarkdown?: string;
 	gap?: Extract<IndexV8LoadResult, { status: 'incomplete' }>;
@@ -2486,7 +2487,11 @@ export class OperonIndexer {
 		recovery.wait = { due: scheduler.now() + ms, resume };
 		try {
 			if (!delay || !scheduler.delay) cancel = scheduler.schedule?.(ms, async () => resume());
-			if (!delay) return await Promise.race([operation, interrupted]);
+			if (!delay) {
+				const result = await Promise.race([operation, interrupted]);
+				recovery.readTimedOut = result === undefined;
+				return result;
+			}
 			if (scheduler.delay) await Promise.race([scheduler.delay(ms), interrupted]);
 			else await interrupted;
 			return undefined;
@@ -2670,32 +2675,30 @@ export class OperonIndexer {
 		if (recovery?.wait) this.resumeIndexV8Wait();
 		if (!recovery || !this.recoveryRequired || recovery.wait?.cancel) return;
 		if (this.syncRecovery) return this.syncRecovery;
-		this.syncRecovery = this.probeRecovery(recovery)
+		const last = recovery.attempt >= INDEX_V8_RETRY_AT_MS.length;
+		this.syncRecovery = this.probeRecovery(recovery, last)
 			.catch(error => {
-				if (this.recovery !== recovery) return;
-				if (this.isSyncRecoveryV8Error(error)) {
-					if (recovery.attempt < INDEX_V8_RETRY_AT_MS.length) return;
-				} else {
-					this.stopRecovery();
-				}
+				if (this.recovery !== recovery || this.isSyncRecoveryV8Error(error)) return;
+				this.stopRecovery();
 				this.notifyManualRecovery();
 			})
-			.finally(() => { this.syncRecovery = null; });
+			.finally(() => {
+				this.syncRecovery = null;
+				// Success and cancellation detach this recovery. Leave it active for late sync events.
+				if (last && this.recovery === recovery) this.notifyManualRecovery();
+			});
 		return this.syncRecovery;
 	}
 
-	private async probeRecovery(recovery: IndexRecovery): Promise<void> {
-		const last = recovery.attempt >= INDEX_V8_RETRY_AT_MS.length;
+	private async probeRecovery(recovery: IndexRecovery, last: boolean): Promise<void> {
 		// Once a gap or a divergent peer is known, never hash the entire index
 		// just to learn that the same input is still missing.
 		const waiting = recovery.waitingForMarkdown;
 		if (waiting && this.indexV8Store?.manifestPayloadMatches) {
 			const matches = await this.waitForRecovery(recovery, this.indexV8Store.manifestPayloadMatches(waiting));
-			if (this.recovery !== recovery || matches === undefined) return;
-			if (matches && recovery.waitingForMarkdown === waiting) {
-				if (last) this.notifyManualRecovery();
-				return;
-			}
+			if (this.recovery !== recovery) return;
+			// A real edit can clear the wait while this read is stalled. Its retry joined this probe.
+			if (matches !== false && recovery.waitingForMarkdown === waiting) return;
 		}
 		if (recovery.gap && (!last || recovery.scannedIncomplete) && this.indexV8Store?.stillMissingShard) {
 			const missing = await this.waitForRecovery(recovery, this.indexV8Store.stillMissingShard(recovery.gap));
@@ -2703,10 +2706,7 @@ export class OperonIndexer {
 		}
 		const base = await this.waitForRecovery(recovery, this.validateIndexV8Now());
 		if (this.recovery !== recovery || !base) return;
-		if (base.status === 'missing' || base.status === 'io-error') {
-			if (last) this.notifyManualRecovery();
-			return;
-		}
+		if (base.status === 'missing' || base.status === 'io-error') return;
 		if (base.status !== 'loaded' && base.status !== 'incomplete'
 			|| !hasValidIndexV8Provenance(base.manifest)) {
 			throw new IndexV8StorageError('INVALID_SNAPSHOT', 'Unsafe V8 recovery base');
@@ -2823,6 +2823,12 @@ export class OperonIndexer {
 		const codes: string[] = [];
 		if (diagnostics.manifestCode) codes.push(diagnostics.manifestCode);
 		if (markerPresent) codes.push('RECOVERY_MARKER_PRESENT');
+		const recovery = this.recovery;
+		if (recovery?.readTimedOut) codes.push('RECOVERY_READ_TIMEOUT');
+		else if (manifestStatus === 'loaded' && recovery?.waitingForMarkdown
+			&& recovery.waitingForMarkdown === diagnostics.inspection.activeManifestPayload) {
+			codes.push('RECOVERY_CONTENT_MISMATCH');
+		}
 		if (maxShardBytes >= 1_000_000 || (activeEntries.length > 0 && maxShardBytes / (activeBytes / activeEntries.length) > 3)) {
 			codes.push('LAYOUT_REVIEW');
 		}

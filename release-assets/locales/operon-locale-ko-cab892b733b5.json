@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ko",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "파일 하위 작업 추가",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "표준 마크다운에서 V8을 다시 구축합니다.",
       "diagnosticsActionDesc_refresh": "샤드 데이터를 읽지 않고 요약 메타데이터를 새로 고칩니다.",
-      "diagnosticsActionDesc_repair": "마크다운을 조정하고 V8 영구 저장을 복구합니다.",
+      "diagnosticsActionDesc_repair": "이 기기의 노트로 작업 인덱스를 다시 만듭니다. 먼저 동기화가 완료되었고 노트가 최신 상태인지 확인하세요.",
       "diagnosticsActionDesc_validate": "활성 V8 스냅샷과 체크섬을 읽고 검증합니다.",
       "diagnosticsAction_rebuild": "다시 구축",
       "diagnosticsAction_refresh": "새로 고침",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "활성 샤드",
       "diagnosticsAverageShardBytes": "평균 샤드",
       "diagnosticsCode_io-error": "일시적 입출력 오류",
-      "diagnosticsCode_manifest-incomplete": "매니페스트 미완료",
+      "diagnosticsCode_manifest-incomplete": "인덱스 조각이 하나 이상 누락되었습니다",
       "diagnosticsCode_manifest-invalid": "매니페스트 유효하지 않음",
       "diagnosticsCode_manifest-missing": "매니페스트 없음",
       "diagnosticsCode_manifest-unsupported": "매니페스트 지원하지 않음",
+      "diagnosticsCode_recovery-content-mismatch": "작업 인덱스와 로컬 Markdown 파일이 일치하지 않습니다",
       "diagnosticsCode_recovery-marker": "복구 표시 있음",
+      "diagnosticsCode_recovery-read-timeout": "자동 복구 중에 읽기 시간이 초과되었습니다",
       "diagnosticsConfirmButton": "계속",
       "diagnosticsConfirmMessage": "{{action}} 작업을 실행할까요? 변경 전에 현재 안전 검사를 적용합니다.",
       "diagnosticsConfirmTitle": "인덱스 유지보수 확인",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "하위 작업 미리보기 전환"
     }
   },
-  "sourceVersion": "24b32c740813efd456a94f1a4362a08fbe57e7ebdf7f2a92484dd82b59a219f4"
+  "sourceVersion": "8307cb05b89071c75cc26dcbea12a458c72ff5326633b889b0d6334c006805b0"
 }

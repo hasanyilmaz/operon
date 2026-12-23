@@ -39019,6 +39019,8 @@ export default class OperonPlugin extends Plugin {
 		else if (snapshot.manifestStatus === 'invalid') codeSet.add('manifest-invalid');
 		else if (snapshot.manifestStatus === 'unsupported') codeSet.add('manifest-unsupported');
 		else if (snapshot.manifestStatus === 'io-error') codeSet.add('io-error');
+		if (snapshot.codes.includes('RECOVERY_READ_TIMEOUT')) codeSet.add('recovery-read-timeout');
+		else if (snapshot.codes.includes('RECOVERY_CONTENT_MISMATCH')) codeSet.add('recovery-content-mismatch');
 		if (snapshot.recoveryMarkerPresent) codeSet.add('recovery-marker');
 		return {
 			phase: snapshot.runtimePhase,

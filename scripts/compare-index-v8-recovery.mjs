@@ -495,8 +495,8 @@ async function lateMarkdown(api, seed, taskEdit = false) {
 
 // Hold only the last manifest comparison, never a write. Let the scheduled
 // read exceed 60 s, then deliver its real answer, then simulate a focus event.
-async function delayedLastRead({ version, api }, seed, taskEdit = false) {
-	const d = await start(api, seed, { marked: true, changes: 4, taskEdit });
+async function delayedLastRead({ version, api }, seed, markdownDuringRead = false) {
+	const d = await start(api, seed, { marked: true, changes: markdownDuringRead ? 1 : 4, taskEdit: worktree });
 	await d.time.advance(30_000);
 	assert.equal(d.indexer.recovery.attempt, 2);
 	const matches = d.store.manifestPayloadMatches.bind(d.store);
@@ -513,22 +513,55 @@ async function delayedLastRead({ version, api }, seed, taskEdit = false) {
 	const finalAttempt = d.time.advance(30_000).then(() => { completed = true; });
 	await nextTurn();
 	assert.ok(entered, 'The third retry must check the unchanged manifest');
+	if (markdownDuringRead) await supplyOriginal(d, seed);
+	const beforeTimeout = costs(d);
 	await d.time.advance(60_001);
 	await nextTurn();
+	if (markdownDuringRead) {
+		await finalAttempt;
+		assertAvailable(await observe(api, d, d.core), d);
+		release();
+		await nextTurn();
+		assert.deepEqual(d.notices, []);
+		assert.deepEqual(writes(d), ['remove:' + d.marker]);
+		assert.equal(d.time.queue.size, 0);
+		d.indexer.stopIndexRecoveryOnUnload();
+		return { recovered: true, notices: d.notices };
+	}
+	assert.deepEqual(costs(d), beforeTimeout, 'timing out must not trigger more index work');
 	const timedOut = completed;
-	assert.deepEqual(d.notices, []);
+	const atDeadline = [...d.notices];
+	assert.deepEqual(atDeadline, worktree ? ['manual'] : [], 'notify on final timeout without a focus event');
 	release();
 	await finalAttempt;
 	await nextTurn();
 	const afterReply = [...d.notices];
 	assert.equal(timedOut, version !== '4.11.1');
-	assert.deepEqual(afterReply, timedOut ? [] : ['manual']);
+	assert.deepEqual(afterReply, timedOut ? atDeadline : ['manual']);
 	assertBlocked(await observe(api, d, d.core), d, seed);
+	if (worktree) {
+		const details = await d.indexer.getIndexV8Diagnostics();
+		assert.ok(details.codes.includes('RECOVERY_READ_TIMEOUT'));
+		assert.ok(!details.codes.includes('RECOVERY_CONTENT_MISMATCH'));
+		assert.equal(d.time.queue.size, 0);
+	}
 	await d.indexer.retryIndexV8Recovery();
 	assert.deepEqual(d.notices, ['manual']);
 	assertBlocked(await observe(api, d, d.core), d, seed);
+	if (worktree) {
+		const details = await d.indexer.getIndexV8Diagnostics();
+		assert.ok(details.codes.includes('RECOVERY_CONTENT_MISMATCH'));
+		assert.ok(!details.codes.includes('RECOVERY_READ_TIMEOUT'));
+		// The same manifest can outlive a shard. Never present an obsolete mismatch as the current cause.
+		const shard = JSON.parse(d.adapter.files.get(d.paths.indexV8.manifestPath)).shards[0];
+		d.adapter.deleteFile(d.paths.indexV8.rootPath + '/' + shard.path);
+		const incomplete = await d.indexer.getIndexV8Diagnostics();
+		assert.equal(incomplete.manifestStatus, 'incomplete');
+		assert.ok(!incomplete.codes.includes('RECOVERY_CONTENT_MISMATCH'));
+		assert.equal(costs(d).shardReads, beforeTimeout.shardReads, 'diagnostics and focus must not reload shards');
+	}
 	d.indexer.stopIndexRecoveryOnUnload();
-	return { timedOut, afterReply, afterFocus: [...d.notices] };
+	return { timedOut, atDeadline, afterReply, afterFocus: [...d.notices] };
 }
 
 // Publish another complete snapshot between removing the marker and verifying
@@ -678,12 +711,13 @@ async function compare(releases) {
 	const late = {}, delayed = {}, lost = {};
 	for (const release of releases) {
 		late[release.version] = await lateMarkdown(release.api, small, worktree);
-		delayed[release.version] = await delayedLastRead(release, small, worktree);
+		delayed[release.version] = await delayedLastRead(release, small);
 		lost[release.version] = await lostCallback(release, small, worktree);
 	}
 	if (current) assert.deepEqual(late[current.version], late[previous.version]);
 	// The original release scenarios remain unchanged. Current timing tests use a real task edit.
 	const extra = worktree ? {
+		markdownDuringFinalRead: await delayedLastRead(previous, small, true),
 		peerDuringClear: await peerDuringClear(previous.api, small),
 		alternatingClocks: await alternatingClocks(previous.api, small),
 		editDuringClockAdoption: await editDuringClockAdoption(previous.api, small),

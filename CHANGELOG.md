@@ -10,14 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Improved
 
 - Operon can reuse a verified scan during index recovery and avoid repeated index writes when devices report different file times for the same tasks.
+- **Index diagnostics** now explains when a recovery read timed out, part of the index is missing, or local notes differ from the index. **Repair** reminds you to finish syncing first.
 
 ### Fixed
 
 - Fixed task creation staying unavailable after a restart when only text outside tasks or file times changed and all indexed task data still matched.
+- Operon now notifies you once if the last automatic recovery check times out. If the matching notes arrive during that check, recovery can finish without waiting for you to switch back to Obsidian.
 
 ### Validation
 
-- Passed 894 index sync checks and verified that four alternating device restarts caused no repeat index writes.
+- Passed 979 index sync checks and verified that four alternating device restarts caused no repeat index writes.
+- Passed 5,378 local regression checks and verified recovery guidance in all 12 supported languages.
 
 ## [4.11.2] - 2026-12-23
 

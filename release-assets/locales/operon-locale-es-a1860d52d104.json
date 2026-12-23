@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "es",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "Añadir subtarea de archivo",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "Reconstruye V8 desde el Markdown canónico.",
       "diagnosticsActionDesc_refresh": "Actualiza los metadatos agregados sin leer el contenido de los fragmentos.",
-      "diagnosticsActionDesc_repair": "Concilia Markdown y repara la persistencia de V8.",
+      "diagnosticsActionDesc_repair": "Reconstruye el índice de tareas a partir de las notas de este dispositivo. Primero comprueba que la sincronización haya terminado y que las notas estén actualizadas.",
       "diagnosticsActionDesc_validate": "Lee y valida la instantánea V8 activa y sus sumas de comprobación.",
       "diagnosticsAction_rebuild": "Reconstruir",
       "diagnosticsAction_refresh": "Actualizar",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "Fragmentos activos",
       "diagnosticsAverageShardBytes": "Fragmento promedio",
       "diagnosticsCode_io-error": "Error temporal de E/S",
-      "diagnosticsCode_manifest-incomplete": "Manifiesto incompleto",
+      "diagnosticsCode_manifest-incomplete": "Faltan uno o más fragmentos del índice",
       "diagnosticsCode_manifest-invalid": "Manifiesto no válido",
       "diagnosticsCode_manifest-missing": "Falta el manifiesto",
       "diagnosticsCode_manifest-unsupported": "Manifiesto no compatible",
+      "diagnosticsCode_recovery-content-mismatch": "El índice de tareas y los archivos Markdown locales no coinciden",
       "diagnosticsCode_recovery-marker": "Marcador de recuperación presente",
+      "diagnosticsCode_recovery-read-timeout": "Se agotó el tiempo de espera de la última lectura durante la recuperación automática",
       "diagnosticsConfirmButton": "Continuar",
       "diagnosticsConfirmMessage": "¿Ejecutar {{action}}? Operon aplicará las comprobaciones de seguridad actuales antes de realizar cambios.",
       "diagnosticsConfirmTitle": "Confirmar mantenimiento del índice",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "Alternar vista previa de descendientes"
     }
   },
-  "sourceVersion": "ee482918f83f610dc61d081eb03310342e872e608e86119655774b5d19966ab5"
+  "sourceVersion": "55cfc5f9eff1bcf5240f45077c57fa6aafe990b333188ac8d4745efbd407396a"
 }
