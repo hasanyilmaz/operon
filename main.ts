@@ -28725,7 +28725,7 @@ export default class OperonPlugin extends Plugin {
 			this.app.vault.on('modify', (file: TAbstractFile) => {
 				if (!(file instanceof TFile) || file.extension !== 'md') return;
 				this.agentRuntimeSourceHydrator?.invalidatePath(file.path);
-				if (this.captureStartupFileEvent(file.path, 'modify')) return;
+				if (this.indexer.shouldSkipExcludedPath(file.path) || this.captureStartupFileEvent(file.path, 'modify')) return;
 				this.taskSourceModifyReconciler?.handleModify(file.path);
 			})
 		);
@@ -28742,6 +28742,7 @@ export default class OperonPlugin extends Plugin {
 					this.tableFilePropertyIndex?.invalidateFile(file.path);
 					this.scheduleTableFilePropertyRefresh(120);
 					this.markTemplatedFileTaskCreationCandidate(file.path);
+					if (this.indexer.shouldSkipExcludedPath(file.path)) return;
 					this.indexer.scheduleReindex(file.path);
 					getActiveWindow().setTimeout(() => {
 						void this.normalizeWorkflowStateAfterRawEdit(file.path);

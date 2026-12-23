@@ -1038,7 +1038,7 @@ export class OperonIndexer {
 	 * Debounces rapid events (Spec Section 9.4, Architecture doc Section 4.2).
 	 */
 	scheduleReindex(filePath: string): void {
-		if (this.shuttingDown) return;
+		if (this.shuttingDown || this.shouldSkipExcludedPath(filePath)) return;
   this.noteMarkdownEvent();
   if (this.startupScheduledReindex) { this.startupScheduledReindex.add(filePath); return; }
 		this.pendingFiles.add(filePath);
@@ -1085,6 +1085,16 @@ export class OperonIndexer {
 		}
 	}
 
+	/** Clear stale stamps and report whether removing this source needs publication. */
+	private retireSourceMetadata(path: string, taskCount: number): boolean {
+		this.fileMtimes.delete(path);
+		this.fileSizes.delete(path);
+		if (taskCount || this.failedScans.has(path)) return true;
+		// The background scan may have discovered a task not yet present in RAM.
+		this.startupScan?.paths.add(path);
+		return false;
+	}
+
 	private async doReindexFilePath(
 		filePath: string,
 		options: ReindexOptions = {},
@@ -1092,11 +1102,10 @@ export class OperonIndexer {
 		knownContent?: string,
 	): Promise<void> {
 		const startedAt = enginePerfNow();
-		if (isOperonExcludedPath(filePath, this.storage.getSettings({ committedMappings: true }))) {
+		if (!this.isPathIndexable(filePath)) {
 			const beforeById = this.snapshotCanonicalTasksByInstanceFile(filePath);
+			if (!this.retireSourceMetadata(filePath, beforeById.size)) return;
 			const removedTasks = this.removeTasksByFile(filePath);
-			this.fileMtimes.delete(filePath);
-			this.fileSizes.delete(filePath);
 			const deltas = this.applySecondaryDeltas(beforeById);
 			this.generation += 1;
 			await this.persistIndex({
@@ -1488,14 +1497,14 @@ export class OperonIndexer {
 		let unchangedSources = true;
 		const renameSources = new Set(renamedFrom?.values());
 		const scans = options.onCommittedScan ? new Map<TFile, FileScanResult>() : undefined;
-		const forgetPath = (path: string, existing = this.snapshotCanonicalTasksByInstanceFile(path)) => {
+		const forgetPath = (path: string) => {
+			const existing = this.snapshotCanonicalTasksByInstanceFile(path);
+			if (!this.retireSourceMetadata(path, existing.size)) return;
 			unchangedSources = false;
 			for (const [id, task] of existing) {
 				if (!beforeById.has(id)) beforeById.set(id, task);
 			}
 			removedTasks.push(...this.removeTasksByFile(path));
-			this.fileMtimes.delete(path);
-			this.fileSizes.delete(path);
 			mutated = true;
 		};
 		const retireRenameSource = (destination: string) => {
@@ -1506,15 +1515,14 @@ export class OperonIndexer {
 			const file = this.app.vault.getAbstractFileByPath(fp);
 			// Retire a moved task's old identity only when its destination has been read.
 			if (renameSources.has(fp) && !file) continue;
-			if (isOperonExcludedPath(fp, this.storage.getSettings({ committedMappings: true }))) {
+			if (!this.isPathIndexable(fp)) {
 				forgetPath(fp);
 				retireRenameSource(fp);
 				continue;
 			}
 			if (!(file instanceof TFile) || file.extension !== 'md') {
 				if (options.requireAllSources) failedPaths.push(fp);
-				const existing = this.snapshotCanonicalTasksByInstanceFile(fp);
-				if (existing.size || this.failedScans.has(fp)) forgetPath(fp, existing);
+				forgetPath(fp);
 				continue;
 			}
 			const staged = this.createEmptyIndexState();
@@ -1596,16 +1604,15 @@ export class OperonIndexer {
 	 * Handle file deletion: remove all tasks from that file.
 	 */
 	async handleFileDelete(filePath: string): Promise<void> {
-		if (this.shuttingDown) return;
+		if (this.shuttingDown || (!this.pendingRamOperationCount && this.shouldSkipExcludedPath(filePath))) return;
 		this.noteMarkdownEvent();
 		await this.enqueueIndexOperation(() => this.doHandleFileDelete(filePath));
 	}
 
 	private async doHandleFileDelete(filePath: string, options: ReindexOptions = {}): Promise<void> {
 		const beforeById = this.snapshotCanonicalTasksByInstanceFile(filePath);
+		if (!this.retireSourceMetadata(filePath, beforeById.size) && !this.isPathIndexable(filePath)) return;
 		const removedTasks = this.removeTasksByFile(filePath);
-		this.fileMtimes.delete(filePath);
-		this.fileSizes.delete(filePath);
 		const deltas = this.applySecondaryDeltas(beforeById);
 		this.generation += 1;
 		await this.persistIndex({
@@ -1627,6 +1634,7 @@ export class OperonIndexer {
 	 */
 	handleFileRename(oldPath: string, newPath: string): void {
 		if (this.shuttingDown) return;
+		if (!this.pendingRamOperationCount && this.shouldSkipExcludedPath(oldPath) && this.shouldSkipExcludedPath(newPath)) return;
 		this.noteMarkdownEvent();
 		void this.enqueueIndexOperation(() => this.doHandleFileRename(oldPath, newPath));
 	}
@@ -1638,12 +1646,11 @@ export class OperonIndexer {
 		// Freeze the source before changing instance keys, including same-bucket renames.
 		const instances = [...this.instancesForFile(oldPath, state)];
 		const beforeById = this.snapshotCanonicalTasksByInstanceFile(oldPath, instances);
-		if (isOperonExcludedPath(newPath, this.storage.getSettings({ committedMappings: true }))) {
-			const removedTasks = this.removeTasksByFile(oldPath, state, instances);
-			this.fileMtimes.delete(oldPath);
+		if (!this.isPathIndexable(newPath)) {
 			this.fileMtimes.delete(newPath);
-			this.fileSizes.delete(oldPath);
 			this.fileSizes.delete(newPath);
+			if (!this.retireSourceMetadata(oldPath, instances.length)) return;
+			const removedTasks = this.removeTasksByFile(oldPath, state, instances);
 			const deltas = this.applySecondaryDeltas(beforeById);
 			this.generation += 1;
 			await this.persistIndex({
@@ -3026,7 +3033,14 @@ export class OperonIndexer {
 
 	/** Whether a source path can contribute tasks to this index. */
 	isPathIndexable(filePath: string): boolean {
-		return !isOperonExcludedPath(filePath, this.storage.getSettings({ committedMappings: true }));
+		return !isOperonExcludedPath(filePath, this.storage.getSettings());
+	}
+
+	/** Excluded events still need cleanup if the source was previously indexed. */
+	shouldSkipExcludedPath(filePath: string): boolean {
+		return !this.isPathIndexable(filePath) && !this.failedScans.has(filePath)
+			&& !this.fileMtimes.has(filePath) && !this.fileSizes.has(filePath)
+			&& this.instancesForFile(filePath).next().done === true;
 	}
 
 	/** Get task by operonId. O(1) lookup. */

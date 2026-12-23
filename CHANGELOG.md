@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Saving a note in an excluded folder no longer interrupts agent searches or invalidates the next page of task results. ([#382](https://github.com/hasanyilmaz/operon/issues/382))
 - Fixed a mobile **Kanban** issue where lifting your finger from **+** could hide the button before the task menu opened.
 - Fixed a delay that could block further edits when an agent saved a time entry during an index refresh. Operon now checks only the related task hierarchy when calculating totals.
 - Subtasks now count toward their parent's totals even if the parent ID has extra spaces around it in the note's properties.
@@ -39,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,372/5,372** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
+- Passed **5,378/5,378** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
 - Passed **712** index sync checks, including edits during startup scans and updates from another device.
 - Passed **40/40** CLI transport tests and verified that task edit prechecks use the same read channel in development and production builds.
 
