@@ -229,12 +229,35 @@ export class AggregateCoordinator {
 		);
 	}
 
+	/** A move changes just two child sets. A deletion removes the old edge without adding one. */
+	planRelationshipAggregatePatches(
+		operonId: string,
+		nextParent: string,
+		ancestors: Iterable<string>,
+		modifiedTimestamp: string,
+		changedIds: readonly string[] = [],
+	): CreationAggregateProjectionPatch[] {
+		const previousParent = this.indexer.getTask(operonId)?.fieldValues.parentTask?.trim() ?? '';
+		const targets = new Set(changedIds);
+		return this.planProjectedAggregatePatches({
+			tasks: { get: id => this.indexer.getTask(id) },
+			children: { get: id => {
+				const children = this.indexer.secondary.getChildIds(id);
+				if (previousParent === nextParent || (id !== previousParent && id !== nextParent)) return children;
+				const projected = new Set(children);
+				if (id === previousParent) projected.delete(operonId);
+				else projected.add(operonId);
+				return projected;
+			} },
+		}, targets, new Set([...targets, ...ancestors]), modifiedTimestamp);
+	}
+
 	/** Session edits preserve the hierarchy. Overlay only the edited task on the indexed family. */
 	planSessionAggregatePatches(operonId: string, fields: Record<string, string>): CreationAggregateProjectionPatch[] | null {
 		const task = this.indexer.getTask(operonId);
 		if (!task) return null;
 		const updated = this.buildTaskWithPayload(task, fields);
-		const affected = this.sessionAggregateChain(updated);
+		const affected = this.getAggregateChain(updated);
 		if (!affected) return null;
 		return this.planProjectedAggregatePatches({
 			tasks: { get: id => id === operonId ? updated : this.indexer.getTask(id) },
@@ -243,11 +266,11 @@ export class AggregateCoordinator {
 	}
 
 	verifySessionAggregateState(task: Pick<IndexedTask, 'operonId' | 'fieldValues'>): boolean {
-		const affected = this.sessionAggregateChain(task);
+		const affected = this.getAggregateChain(task);
 		return !!affected && this.verifyExactTaskAggregateState(affected).size === affected.size;
 	}
 
-	private sessionAggregateChain(task: Pick<IndexedTask, 'operonId' | 'fieldValues'>): Set<string> | null {
+	getAggregateChain(task: Pick<IndexedTask, 'operonId' | 'fieldValues'>): Set<string> | null {
 		const ids = new Set([task.operonId]);
 		let current = task;
 		for (;;) {

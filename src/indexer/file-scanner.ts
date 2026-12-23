@@ -77,7 +77,7 @@ export async function scanFileWithMappings(
 	const bodyScan = scanFileBody(content, filePath, keyMappings);
 
 	// Scan YAML frontmatter for operonId
-	const yamlTask = scanYamlTask(file, content, filePath, keyMappings);
+	const yamlTask = scanYamlTask(content, filePath, keyMappings, file.basename);
 
 	return {
 		filePath, content, keyMappings,
@@ -168,11 +168,11 @@ function incrementPlainCheckboxProgress(progress: PlainCheckboxProgress, complet
  * A file is a YAML-only task if its frontmatter contains an operonId field.
  * (Spec Section 23.7)
  */
-function scanYamlTask(
-	file: TFile,
+export function scanYamlTask(
 	content: string,
 	filePath: string,
 	keyMappings: KeyMapping[],
+	description = '',
 ): YamlTaskData | null {
 	const fm = parseFrontmatterFromContent(content);
 	if (!fm) return null;
@@ -189,9 +189,6 @@ function scanYamlTask(
 	}
 	if (!operonId) return null;
 	if (!isValidOperonId(operonId)) return null;
-
-	// YAML file task description always comes from the file basename.
-	const description = file.basename;
 
 	// Extract canonicalized field values from frontmatter
 	const fieldValues = readYamlFields(fm, keyMappings);

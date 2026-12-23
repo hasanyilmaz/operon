@@ -3139,6 +3139,12 @@ export class OperonIndexer {
 		);
 	}
 
+	/** Search physical rows, including non-canonical copies, without allocating a vault-wide snapshot. */
+	findTaskInstance(matches: (task: IndexedTaskInstance) => boolean): IndexedTaskInstance | undefined {
+		for (const task of this.taskInstances.values()) if (matches(task)) return task;
+		return undefined;
+	}
+
 	getTaskInstance(instanceKey: string): IndexedTaskInstance | undefined {
 		return this.taskInstances.get(instanceKey);
 	}

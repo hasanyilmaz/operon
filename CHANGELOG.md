@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed the **CLI** reporting an uncertain result after creating a task in a daily or weekly note. Checking the same plan now confirms a completed task without adding it again.
 - Fixed **CLI** task creation rejecting your weekly note or using the wrong daily note. With plain `create`, Operon uses the scheduled date, then the start date, then the day you previewed the task. It links only a parent you specify.
 - Fixed inline subtasks landing in a separate note when you create them together with a **File Task** and choose to save them inside it.
+- Fixed the **CLI** and **Developer API** asking you to unlink a subtask before deleting it. One confirmation now removes the selected task and updates its parent totals when no other task depends on it.
+- Fixed successful parent changes being reported as uncertain when saving a **File Task** changed the file time or moved the subtask to another line.
 
 ### Validation
 
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Passed 41 native CLI transport tests and verified consistent recovery guidance across seven read operations.
 - Passed 122 receipt and recovery tests. Each of 10 daily and weekly note scenarios produced one task write.
 - Verified daily and weekly task creation in three time zones. A preview of 64 tasks in one note read that note once.
+- Verified 12 parent and deletion scenarios in three time zones. Rechecking each completed plan caused no additional writes or index scans.
 
 ## [4.11.2] - 2026-12-23
 

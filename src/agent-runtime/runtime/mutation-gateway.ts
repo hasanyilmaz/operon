@@ -293,6 +293,7 @@ export interface RuntimeMutationGatewayPortsV1 {
 		postflightRevision: ContextRevisionV1,
 		commit: RuntimePreparedMutationCommitV1,
 		settlementWindow: RuntimeMutationSettlementWindowV1,
+		journal?: GraphTransactionJournalV1,
 	): Promise<boolean>;
 	/**
 	 * Read-only same-plan recovery for mutations whose exact sealed after-state
@@ -1427,7 +1428,7 @@ export class RuntimeMutationGatewayV1 {
 			this.ports.verifyCreationTransactionState
 				? (journal, expected) => this.ports.verifyCreationTransactionState!(journal, expected)
 				: undefined,
-			internalPolicy?.onVerifiedCompensation,
+			internalPolicy,
 		);
 		}
 
@@ -1560,10 +1561,15 @@ export class RuntimeMutationGatewayV1 {
 				'Mutation transaction stopped after execution began.',
 			);
 		} finally {
-			// Interrupted sessions do not reach normal postflight. Publish only the already written prefix.
-			if (request.plan.mutationKind === 'timer.session' && attempt?.status !== 'committed' && journal.completedStepCount) {
-				const paths = journal.steps.slice(0, journal.completedStepCount).map(step => step.resourceKey);
-				await this.ports.reindexAffectedSources(paths).catch(() => undefined);
+			// Deferred reindexing normally runs at postflight. On interruption publish only the written prefix.
+			if (attempt?.status !== 'committed' && journal.completedStepCount && (
+				request.plan.mutationKind === 'timer.session'
+				|| batchesHierarchySourcesV1(request.plan, internalPolicy)
+			)) {
+				const paths = journal.steps.slice(0, journal.completedStepCount)
+					.filter(step => step.resourceKind === 'task-source' && step.before.digest !== step.after.digest)
+					.map(step => step.resourceKey);
+				if (paths.length) await this.ports.reindexAffectedSources(paths).catch(() => undefined);
 			}
 		}
 		let commit = attempt;
@@ -1662,6 +1668,7 @@ export class RuntimeMutationGatewayV1 {
 					postflightRevision,
 					commit,
 					settlementWindow,
+					journal,
 				),
 			))) {
 				throw new Error('Mutation semantic postflight did not verify.');
@@ -1773,7 +1780,7 @@ export class RuntimeMutationGatewayV1 {
 			this.ports.verifyMutationTransactionState
 				? (journal, expected) => this.ports.verifyMutationTransactionState!(journal, expected)
 				: undefined,
-			internalPolicy?.onVerifiedCompensation,
+			internalPolicy,
 		);
 	}
 
@@ -1787,7 +1794,7 @@ export class RuntimeMutationGatewayV1 {
 		admissionToken: MutationReceiptApplyAdmissionTokenV1 | null,
 		recover: RuntimeMutationGatewayPortsV1['recoverMutationTransaction'],
 		verifyState: RuntimeMutationGatewayPortsV1['verifyMutationTransactionState'],
-		onVerifiedCompensation?: () => void,
+		internalPolicy?: RuntimeInternalMutationPolicyV1,
 	): Promise<MutationResultV1> {
 		if (!recover || !verifyState) {
 			return await this.outcomeUnknownAfterAuditFence(
@@ -1812,6 +1819,9 @@ export class RuntimeMutationGatewayV1 {
 			);
 		}
 		if (recovery.status === 'outcome-unknown' || !recovery.verified) {
+			if (batchesHierarchySourcesV1(request.plan, internalPolicy)) {
+				await this.ports.reindexAffectedSources(recovery.affectedFilePaths).catch(() => undefined);
+			}
 			const reason = recovery.reason ?? 'Graph recovery remains unresolved.';
 			return await this.outcomeUnknownAfterAuditFence(
 				request,
@@ -1858,7 +1868,7 @@ export class RuntimeMutationGatewayV1 {
 					'Graph recovery was compensated, but terminal audit persistence failed.',
 				);
 			}
-			onVerifiedCompensation?.();
+			internalPolicy?.onVerifiedCompensation?.();
 			return {
 				contractVersion: 1,
 				requestId: request.requestId,
@@ -2670,6 +2680,12 @@ function isSealedMutationSpecV1(
 	spec: MutationPreviewRequestV1['spec'],
 ): spec is MutationSpecV1 {
 	return spec.operation !== 'relocate-inline' || 'source' in spec;
+}
+
+/** Public relationship edits and exact deletes settle their changed notes as one family. */
+export function batchesHierarchySourcesV1(plan: SealedMutationPlanV1, policy?: RuntimeInternalMutationPolicyV1): boolean {
+	return plan.spec.operation === 'replace-relationships'
+		|| (plan.spec.operation === 'delete' && !policy?.detachDirectChildrenOnDelete);
 }
 
 function isPreparedGraphTransactionPlan(plan: SealedMutationPlanV1): boolean {

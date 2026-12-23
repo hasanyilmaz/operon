@@ -202,7 +202,7 @@ import {
 	type IndexV8MaintenanceHandle,
 } from './src/indexer/persistence/index-v8-maintenance-scheduler';
 import type { ProjectSerialDisplay } from './src/core/project-serials';
-import { type FileScanResult, scanFileWithMappings } from './src/indexer/file-scanner';
+import { type FileScanResult, scanFileWithMappings, scanYamlTask } from './src/indexer/file-scanner';
 import {
 	TaskWriter,
 	type GuardedTaskSourceFieldUpdate,
@@ -433,6 +433,7 @@ import {
 	RuntimeSettlementBarrierV1,
 	RuntimeSettingsFreshnessCoordinatorV1,
 	RuntimeMutationGatewayV1,
+	batchesHierarchySourcesV1,
 	RuntimeTimingProbeBufferV1,
 	measureRuntimeTimingSpanV1,
 	executeRuntimeGraphTransactionCommitV1,
@@ -460,6 +461,7 @@ import {
 	prepareRuntimeTimerSessionMutationV1,
 	verifyRuntimeTimerSessionPostflightV1,
 	prepareRuntimeTaskRelationshipMutationV1,
+	matchesRuntimeRelationshipTimeV1,
 	verifyRuntimeTaskRelationshipPostflightV1,
 	prepareRuntimePinnedStateMutationV1,
 	pinnedEntryRevisionV1,
@@ -574,7 +576,7 @@ import type {
 } from './src/core/task-creation-domain';
 import { indexFailureFreshnessV1 } from './src/agent-runtime/runtime/index-recovery';
 import { ContextBridgeV1 } from './src/agent-runtime/runtime/context-bridge';
-import type { TaskSourceLocatorV1 } from './src/agent-runtime/contracts/v1/identity';
+import { sameTaskSourceLocatorV1, type TaskSourceLocatorV1 } from './src/agent-runtime/contracts/v1/identity';
 import { RuntimeContextCursorCodecV1 } from './src/agent-runtime/runtime/context-cursor';
 import { LiveIndexContextProviderV1 } from './src/agent-runtime/runtime/context-provider';
 import { RuntimeSourceHydratorV1 } from './src/agent-runtime/runtime/context-source';
@@ -667,6 +669,7 @@ import { showPlainCheckboxPopover } from './src/ui/plain-checkbox-popover';
 import {
 	collectScopedPlainCheckboxMoveLines,
 	scanPlainCheckboxOwnership,
+	parseOperonTaskLineCandidate,
 	type PlainCheckboxOwner,
 	removePlainCheckboxMoveLinesFromContent,
 	type PlainCheckboxMoveLine,
@@ -5227,8 +5230,9 @@ export default class OperonPlugin extends Plugin {
 			step: GraphTransactionJournalStepV1,
 			direction: 'forward' | 'reverse',
 			conversionSources?: RuntimeInternalMutationPolicyV1['conversionSources'],
+			reindexImmediately = true,
 		): Promise<void> => {
-			if (!await applyGraphStep(step, direction, conversionSources)) throw new Error('Graph CAS conflict.');
+			if (!await applyGraphStep(step, direction, conversionSources, reindexImmediately)) throw new Error('Graph CAS conflict.');
 		};
 		type GraphSourceUpdate = {
             inlinePropertyDraft?: readonly InlinePropertyChange[];
@@ -6443,42 +6447,19 @@ export default class OperonPlugin extends Plugin {
 						reason: 'The sealed relationship graph preparation is unavailable.',
 					};
 				}
-				const projectedTasks = [];
-				for (const patch of relationship.patches) {
-					const indexed = this.indexer.getTaskSnapshot(patch.task.operonId);
-					if (!indexed) {
-						return {
-							ok: false as const,
-							code: 'entity-not-found' as const,
-							reason: `Relationship task disappeared: ${patch.task.operonId}.`,
-						};
-					}
-					const fieldValues = { ...indexed.fieldValues };
-					for (const [field, value] of Object.entries(patch.fieldValues)) {
-						if (value) fieldValues[field] = value;
-						else delete fieldValues[field];
-					}
-					projectedTasks.push({
-						operonId: indexed.operonId,
-						checkbox: indexed.checkbox,
-						fieldValues,
-						filePath: indexed.primary.filePath,
-						format: indexed.primary.format,
-						...(indexed.primary.lineNumber === undefined
-							? {}
-							: { lineNumber: indexed.primary.lineNumber }),
-					});
-				}
+				const parentChange = relationship.sealedSpec.changes.find(change => change.field === 'parentTask');
 				const aggregatePatches = relationship.noChange
 					? []
-					: this.aggregateCoordinator.planCreationAggregatePatches(
-						projectedTasks,
-						toLocalDatetime(new Date(modifiedAt)),
+					: this.aggregateCoordinator.planRelationshipAggregatePatches(
+						relationship.task.operonId,
+						parentChange ? parentChange.targetOperonIds[0] ?? '' : relationship.task.fieldValues.parentTask?.trim() ?? '',
 						relationship.aggregateAncestorOperonIds,
+						toLocalDatetime(new Date(modifiedAt)),
+						relationship.patches.map(patch => patch.task.operonId),
 					);
-					const updatesByFile = new Map<string, Map<string, GraphSourceUpdate>>();
-					for (const patch of relationship.patches) {
-						mergeGraphSourceUpdate(updatesByFile, patch.task.locator.filePath, {
+				const updatesByFile = new Map<string, Map<string, GraphSourceUpdate>>();
+				for (const patch of relationship.patches) {
+					mergeGraphSourceUpdate(updatesByFile, patch.task.locator.filePath, {
 						operonId: patch.task.operonId,
 						format: patch.task.locator.representation === 'file' ? 'yaml' : 'inline',
 						...(patch.task.locator.representation === 'inline'
@@ -6486,13 +6467,10 @@ export default class OperonPlugin extends Plugin {
 							: {}),
 						fieldValues: patch.fieldValues,
 					});
-					}
-					for (const patch of aggregatePatches) {
-						mergeGraphSourceUpdate(updatesByFile, patch.filePath, {
-							...patch,
-							fieldValues: { ...patch.fieldValues },
-						});
-					}
+				}
+				for (const patch of aggregatePatches) {
+					mergeGraphSourceUpdate(updatesByFile, patch.filePath, patch);
+				}
 				const orderedPaths = request.plan.atomicGroups.flatMap(group => (
 					group.resources
 						.filter(resource => resource.resourceKind === 'task-source')
@@ -6573,8 +6551,10 @@ export default class OperonPlugin extends Plugin {
 						status: 'failed' as const, groupResults: [], affectedFilePaths: [],
 						reason: 'Conversion identity or source no longer matches the sealed transaction.',
 					};
-					// Batch and session steps are sealed independently. Reindex their changed sources together before postflight.
-					const batchReindex = request.plan.spec.operation === 'update-batch' || request.plan.mutationKind === 'timer.session';
+					// Settle sealed source groups together so a partial family never enters the live index.
+					const batchReindex = request.plan.spec.operation === 'update-batch'
+						|| batchesHierarchySourcesV1(request.plan, internalPolicy)
+						|| request.plan.mutationKind === 'timer.session';
 					let execution: Awaited<ReturnType<typeof executeRuntimeGraphTransactionCommitV1>>;
 					try {
 						execution = await executeRuntimeGraphTransactionCommitV1(
@@ -7069,9 +7049,11 @@ export default class OperonPlugin extends Plugin {
 							verified: true,
 						};
 					}
-					const affectedFilePaths = journal.steps
+				const batchHierarchy = batchesHierarchySourcesV1(request.plan, internalPolicy);
+				// The executor verifies the exact after-state before building results.
+				const sealedSources = batchHierarchy ? new Map(journal.steps
 					.filter(step => step.resourceKind === 'task-source')
-					.map(step => step.resourceKey);
+					.map(step => [step.resourceKey, step.after])) : undefined;
 				const buildGroupResults = async () => await Promise.all(
 					request.plan.atomicGroups.map(async group => ({
 						groupId: group.groupId,
@@ -7095,16 +7077,16 @@ export default class OperonPlugin extends Plugin {
 										).digest,
 									};
 								}
+							const source = sealedSources?.get(resource.resourceKey)
+								?? await this.readAgentRuntimeMutationSource(resource.resourceKey);
 							return {
 								...resource,
-								revision: sourceRevisionForTaskCreationV1(
-									resource.resourceKey,
-									(await this.readAgentRuntimeMutationSource(resource.resourceKey)).content,
-								),
+								revision: sourceRevisionForTaskCreationV1(resource.resourceKey, source.content),
 							};
 						})),
 					})),
 				);
+				const conversionSources = request.plan.spec.operation === 'convert' ? internalPolicy?.conversionSources : undefined;
 				// An unsafe allowance must not prevent compare-aware compensation.
 				const releaseConversionIdentity = await this.beginAgentRuntimeConversionIdentityTransition(
 					request.plan, journal, true,
@@ -7118,14 +7100,32 @@ export default class OperonPlugin extends Plugin {
 							journal.steps,
 							inspection.completedPrefixLength,
 						),
-						applyForward: async step => await requireGraphStep(step, 'forward', request.plan.spec.operation === 'convert' ? internalPolicy?.conversionSources : undefined),
-						applyCompensation: async step => await requireGraphStep(step, 'reverse', request.plan.spec.operation === 'convert' ? internalPolicy?.conversionSources : undefined),
+						applyForward: async step => {
+							// The receipt can outlive a timer or hierarchy change. Only a still-pending deletion needs fresh admission.
+							const target = request.plan.targets[0];
+							if (batchHierarchy && request.plan.spec.operation === 'delete' && step.resourceKind === 'task-source'
+								&& step.resourceKey === target?.locator?.filePath) {
+								const task = target.operonId && this.indexer.getTask(target.operonId);
+								if (!task || this.indexer.hasDuplicateOperonIdConflict(task.operonId)
+									|| !this.guardAgentRuntimeDelete(task.operonId, task.fieldValues).ok) {
+									throw new Error('Pending exact deletion is no longer safe.');
+								}
+							}
+							await requireGraphStep(step, 'forward', conversionSources, !batchHierarchy);
+						},
+						applyCompensation: async step => await requireGraphStep(step, 'reverse', conversionSources, !batchHierarchy),
 						checkpoint,
 						verifyState: async expected => await verifyGraphSteps(journal.steps, expected),
 					});
 				} finally {
 					releaseConversionIdentity?.();
 				}
+				// Recovery already rebuilt the committed prefix. Only the newly written suffix needs settlement.
+				const start = batchHierarchy && execution.status === 'forward-completed' ? execution.completedPrefixLength : 0;
+				const affectedFilePaths = journal.steps.slice(start)
+					.filter(step => step.resourceKind === 'task-source'
+						&& (!batchHierarchy || !graphStatesMatch(step.before, step.after)))
+					.map(step => step.resourceKey);
 				if (execution.status === 'forward-completed') {
 					return {
 						status: execution.status,
@@ -7184,13 +7184,23 @@ export default class OperonPlugin extends Plugin {
 						'task.convert',
 						'task.delete',
 					].includes(String(request.plan.mutationKind))) {
-						const operonId = request.plan.targets[0]?.operonId;
-						if (!operonId || !await verifyGraphSteps(journal.steps, 'after')) return false;
+						const { operonId, locator } = request.plan.targets[0] ?? {};
+						if (!operonId) return false;
 						if (request.plan.spec.operation === 'delete') {
-							return !this.indexer.getTaskSnapshot(operonId)
+							// The gateway already verified the journal's after-state. Recover the old edge from its preimage.
+							const before = journal.steps.find(step => (
+								step.resourceKind === 'task-source' && step.resourceKey === locator?.filePath
+							))?.before.content;
+							if (!locator || !before) return false;
+							const fields = this.agentRuntimeSourceFields(operonId, locator, before);
+							return !!fields
+								&& !this.indexer.getTask(operonId)
+								&& !this.indexer.hasDuplicateOperonIdConflict(operonId)
 								&& this.pinnedCache?.isPinned(operonId) !== true
-								&& this.indexer.getChildIdsSnapshot(operonId).length === 0;
+								&& this.indexer.getChildIdsSnapshot(operonId).length === 0
+								&& this.verifyAgentRuntimeDeleteAncestors(fields.parentTask?.trim() ?? '', journal.effectiveAt);
 						}
+						if (!await verifyGraphSteps(journal.steps, 'after')) return false;
 						const expectedLocator = request.plan.spec.operation === 'relocate-inline'
 							? request.plan.spec.destination.locator
 							: request.plan.conversionEffect?.afterLocator;
@@ -7448,6 +7458,10 @@ export default class OperonPlugin extends Plugin {
 				if (!sourceOperonId) return false;
 				const source = this.indexer.getTaskSnapshot(sourceOperonId);
 				if (!source || this.indexer.hasDuplicateOperonIdConflict(sourceOperonId)) return false;
+				const locator = request.plan.targets[0]?.locator;
+				if (!locator || !sameTaskSourceLocatorV1(
+					this.agentRuntimeTaskLocator(source), this.committedRelationshipLocator(locator, journal),
+				)) return false;
 				const changedTaskIds = new Set<string>();
 				const aggregateAncestorIds = new Set<string>();
 				const sameIds = (left: readonly string[], right: readonly string[]): boolean => (
@@ -7501,6 +7515,7 @@ export default class OperonPlugin extends Plugin {
 						}
 					}
 				}
+				if (!changedTaskIds.size) return true;
 				for (const operonId of changedTaskIds) {
 					const task = this.indexer.getTaskSnapshot(operonId);
 					if (!task) return false;
@@ -7509,16 +7524,8 @@ export default class OperonPlugin extends Plugin {
 				}
 				const expectedModified = toLocalDatetime(new Date(journal.effectiveAt));
 				for (const operonId of new Set([...changedTaskIds, ...aggregateAncestorIds])) {
-					const task = this.indexer.getTaskSnapshot(operonId);
-					const modified = task?.fieldValues['datetimeModified'] ?? '';
-					if (
-						!task
-						|| (
-							task.primary.format === 'yaml'
-								? modified.localeCompare(expectedModified) < 0
-								: modified !== expectedModified
-						)
-					) return false;
+					const task = this.indexer.getTask(operonId);
+					if (!task || !matchesRuntimeRelationshipTimeV1(task, expectedModified)) return false;
 				}
 				return aggregateAncestorIds.size === 0
 					|| this.aggregateCoordinator
@@ -7759,12 +7766,13 @@ export default class OperonPlugin extends Plugin {
 					settlementWindow,
 				);
 			},
-				verifyMutation: async (request, prepared, _postflightRevision, commit, settlementWindow) => (
+				verifyMutation: async (request, prepared, _postflightRevision, commit, settlementWindow, journal) => (
 					await this.verifyAgentRuntimeTaskMutation(
 						request.plan.createdAt,
 						prepared,
 						commit,
 						settlementWindow,
+						journal,
 					)
 				),
 				recoverMutation: async request => (
@@ -8406,7 +8414,13 @@ export default class OperonPlugin extends Plugin {
 				locator: TaskSourceLocatorV1;
 				fields: Array<'blocking' | 'blockedBy'>;
 			}> = [];
-			let groups: RuntimeSourceTransitionPreparationV1['groups'];
+			const taskUpdatesByPath = new Map<string, Map<string, GuardedTaskSourceFieldUpdate>>();
+			const lines = beforeLocator.representation === 'inline' ? source.content.split('\n') : [];
+			const fields = this.agentRuntimeSourceFields(task.operonId, beforeLocator, source.content, lines);
+			const deletedParentId = detachDirectChildren ? '' : task.fieldValues.parentTask?.trim() ?? '';
+			if (!fields || (!detachDirectChildren && (fields.parentTask?.trim() ?? '') !== deletedParentId)) {
+				return { ok: false, code: 'stale-source', reason: 'Delete target or parent changed.' };
+			}
 			if (detachDirectChildren) {
 				const hierarchy = planTaskEditorDeleteHierarchyV1({
 					parent: {
@@ -8441,8 +8455,6 @@ export default class OperonPlugin extends Plugin {
 				});
 				if (!dependencyCleanup.ok) return dependencyCleanup;
 
-				const sourceByPath = new Map<string, string>([[beforeLocator.filePath, source.content]]);
-				const taskUpdatesByPath = new Map<string, Map<string, GuardedTaskSourceFieldUpdate>>();
 				const addTaskUpdate = (
 					operonId: string,
 					locator: TaskSourceLocatorV1,
@@ -8483,149 +8495,74 @@ export default class OperonPlugin extends Plugin {
 					});
 				}
 
-				for (const filePath of taskUpdatesByPath.keys()) {
-					if (sourceByPath.has(filePath)) continue;
-					const updateSource = await readSource(filePath);
-					if (updateSource.content === null) {
-						return {
-							ok: false,
-							code: 'stale-source',
-							reason: `A Task Editor delete cleanup source is unavailable: ${filePath}.`,
-						};
-					}
-					sourceByPath.set(filePath, updateSource.content);
-				}
-
-				for (const [filePath, content] of sourceByPath) {
-					if (this.getMarkdownViewsForPath(filePath).some(view => (
-						view.editor.getValue() !== content
-					))) {
-						return {
-							ok: false,
-							code: 'stale-source',
-							reason: `Save the open task source before deleting its parent: ${filePath}.`,
-						};
-					}
-				}
-
-				const plannedGroups: RuntimeSourceTransitionPreparationV1['groups'][number][] = [];
-				const orderedSourcePaths = [
-					...[...taskUpdatesByPath.keys()]
-						.filter(filePath => filePath !== beforeLocator.filePath)
-						.sort((left, right) => left.localeCompare(right)),
-					beforeLocator.filePath,
-				];
-				for (const filePath of orderedSourcePaths) {
-					const expectedContent = sourceByPath.get(filePath);
-					if (expectedContent === undefined) {
-						return {
-							ok: false,
-							code: 'stale-source',
-							reason: `A Task Editor delete source was not sealed: ${filePath}.`,
-						};
-					}
-					const updates = [...(taskUpdatesByPath.get(filePath)?.values() ?? [])];
-					const rendered = updates.length === 0
-						? { ok: true as const, content: expectedContent }
-						: this.writer.renderGuardedTaskSourceContent(filePath, expectedContent, updates);
-					if (!rendered.ok) {
-						return {
-							ok: false,
-							code: 'stale-source',
-							reason: `Cannot clean Task Editor delete relationships in ${filePath}: ${rendered.reason}`,
-						};
-					}
-					if (filePath !== beforeLocator.filePath) {
-						plannedGroups.push({
-							filePath,
-							expectedContent,
-							nextContent: rendered.content,
-							action: 'modify',
-						});
-						continue;
-					}
-					if (beforeLocator.representation === 'file') {
-						plannedGroups.push({ filePath, expectedContent, action: 'trash' });
-						continue;
-					}
-					const lines = rendered.content.split('\n');
-					if (this.parseInlineTaskLine(
-						lines[beforeLocator.lineNumber] ?? '',
-						beforeLocator.lineNumber,
-						beforeLocator.filePath,
-					)?.operonId !== task.operonId) {
-						return { ok: false, code: 'stale-source', reason: 'Inline delete source changed.' };
-					}
-					lines[beforeLocator.lineNumber] = '';
-					plannedGroups.push({
-						filePath,
-						expectedContent,
-						nextContent: lines.join('\n'),
-						action: 'modify',
-					});
-				}
-				groups = plannedGroups;
 				detachedDirectChildren = hierarchy.value.survivingChildren.map(child => ({
 					operonId: child.operonId,
 					locator: child.locator,
 				}));
 			} else {
-				const relationValues = [
-					task.fieldValues['parentTask'],
-					task.fieldValues['blocking'],
-					task.fieldValues['blockedBy'],
-					task.fieldValues['related'],
-				].filter(value => !!value?.trim());
-				const inboundReferences = this.indexer.getAllTasks()
-					.filter(candidate => (
-						candidate.operonId !== task.operonId
-						&& [
-							candidate.fieldValues['parentTask'],
-							candidate.fieldValues['blocking'],
-							candidate.fieldValues['blockedBy'],
-							candidate.fieldValues['related'],
-						].some(value => (value ?? '').split(';').map(item => item.trim()).includes(task.operonId))
-					))
-					.map(candidate => candidate.operonId)
-					.sort();
-				const deleteGuard = guardRuntimeExactDeleteV1({
-					activeTimer: this.timeTracker.isTimerRunning(task.operonId),
-					activeTracker: this.storage.activeTrackers.getAll().some(
-						record => record.taskId === task.operonId,
-					),
-					childCount: this.indexer.getChildIdsSnapshot(task.operonId).length,
-					inboundReferences,
-					outboundReferences: relationValues,
-					recurrenceMember: !!(task.fieldValues['repeat'] ?? '').trim()
-						|| !!(task.fieldValues['repeatSeriesId'] ?? '').trim(),
-					repeatSeriesOwner: this.storage.repeatSeries.getAllEntries().some(
-						entry => entry.sourceTaskId === task.operonId,
-					),
-				});
+				// Only the deleted row owns its parent link. Surviving references still block exact deletion.
+				const deleteGuard = this.guardAgentRuntimeDelete(task.operonId, fields);
 				if (!deleteGuard.ok) return deleteGuard;
-				if (beforeLocator.representation === 'inline') {
-					const lines = source.content.split('\n');
-					if (this.parseInlineTaskLine(
-						lines[beforeLocator.lineNumber] ?? '',
-						beforeLocator.lineNumber,
-						beforeLocator.filePath,
-					)?.operonId !== task.operonId) {
-						return { ok: false, code: 'stale-source', reason: 'Inline delete source changed.' };
+				if (deletedParentId) {
+					const ancestors = this.aggregateCoordinator.getAggregateChain(task);
+					if (!ancestors) {
+						return { ok: false, code: 'stale-source', reason: 'Cannot resolve the exact parent chain for deletion.' };
+					}
+					ancestors.delete(task.operonId);
+					const patches = this.aggregateCoordinator.planRelationshipAggregatePatches(
+						task.operonId, '', ancestors, toLocalDatetime(new Date(effectiveAt)),
+					);
+					for (const patch of patches) {
+						const updates = taskUpdatesByPath.get(patch.filePath) ?? new Map<string, GuardedTaskSourceFieldUpdate>();
+						updates.set(patch.operonId, patch);
+						taskUpdatesByPath.set(patch.filePath, updates);
+					}
+				}
+			}
+
+			// Seal each note once, keeping the destructive step last. Blank the selected
+			// row before rendering a YAML update so all locators use the original lines.
+			const groups: RuntimeSourceTransitionPreparationV1['groups'][number][] = [];
+			const paths = [...taskUpdatesByPath.keys()]
+				.filter(filePath => filePath !== beforeLocator.filePath)
+				.sort((left, right) => left.localeCompare(right));
+			paths.push(beforeLocator.filePath);
+			for (const filePath of paths) {
+				const target = filePath === beforeLocator.filePath;
+				const expectedContent = target ? source.content : (await readSource(filePath)).content;
+				if (expectedContent === null) {
+					return { ok: false, code: 'stale-source', reason: `Delete source is unavailable: ${filePath}.` };
+				}
+				if (!detachDirectChildren && this.deleteAffectsOtherTask(task.operonId, beforeLocator, filePath, expectedContent)) {
+					return { ok: false, code: 'invalid-request', reason: 'Deletion would affect another task in this note.' };
+				}
+				if (detachDirectChildren && this.getMarkdownViewsForPath(filePath).some(view => (
+					view.editor.getValue() !== expectedContent
+				))) {
+					return {
+						ok: false,
+						code: 'stale-source',
+						reason: `Save the open task source before deleting its parent: ${filePath}.`,
+					};
+				}
+				let nextContent = expectedContent;
+				if (target) {
+					if (beforeLocator.representation === 'file') {
+						groups.push({ filePath, expectedContent, action: 'trash' });
+						continue;
 					}
 					lines[beforeLocator.lineNumber] = '';
-					groups = [{
-						filePath: beforeLocator.filePath,
-						expectedContent: source.content,
-						nextContent: lines.join('\n'),
-						action: 'modify',
-					}];
-				} else {
-					groups = [{
-						filePath: beforeLocator.filePath,
-						expectedContent: source.content,
-						action: 'trash',
-					}];
+					nextContent = lines.join('\n');
 				}
+				const updates = taskUpdatesByPath.get(filePath);
+				if (updates?.size) {
+					const rendered = this.writer.renderGuardedTaskSourceContent(filePath, nextContent, [...updates.values()]);
+					if (!rendered.ok) {
+						return { ok: false, code: 'stale-source', reason: `Cannot update delete relationships in ${filePath}: ${rendered.reason}` };
+					}
+					nextContent = rendered.content;
+				}
+				groups.push({ filePath, expectedContent, nextContent, action: 'modify' });
 			}
 			token = {
 				kind: 'source-transition',
@@ -8633,6 +8570,7 @@ export default class OperonPlugin extends Plugin {
 				operonId: task.operonId,
 				beforeLocator,
 				groups,
+				...(deletedParentId ? { deletedParentId } : {}),
 				...(detachedDirectChildren.length > 0 ? { detachedDirectChildren } : {}),
 				...(clearedDeletedTaskDependencyReferences.length > 0
 					? { clearedDeletedTaskDependencyReferences }
@@ -8759,7 +8697,11 @@ export default class OperonPlugin extends Plugin {
 			action: group.action === 'create'
 				? 'create' as const
 				: group.action === 'trash' ? 'trash' as const : 'update' as const,
-			summary: `${token.operation} exact Operon task source.`,
+			summary: token.deletedParentId
+				? group.filePath === token.beforeLocator.filePath
+					? 'Delete the selected task and refresh parent totals.'
+					: 'Refresh parent task totals and modification times.'
+				: `${token.operation} exact Operon task source.`,
 		}));
 		if (token.cleanupPinned) {
 			predictedEffects.push({
@@ -9658,31 +9600,21 @@ export default class OperonPlugin extends Plugin {
 				};
 			}
 			if (request.spec.operation === 'replace-relationships') {
-				const snapshots = new Map(this.indexer.getAllTasks().map(task => [
-					task.operonId,
-					{
-						operonId: task.operonId,
-						locator: task.primary.format === 'yaml'
-							? {
-								representation: 'file' as const,
-								filePath: task.primary.filePath,
-							}
-							: {
-								representation: 'inline' as const,
-								filePath: task.primary.filePath,
-								lineNumber: task.primary.lineNumber,
-							},
-						fieldValues: { ...task.fieldValues },
-						sourceContent: '',
-						duplicate: this.indexer.hasDuplicateOperonIdConflict(task.operonId),
-					},
-				]));
 				const preparation = prepareRuntimeTaskRelationshipMutationV1(
 					request,
 					effectiveAt,
 					{
-						getTask: operonId => snapshots.get(operonId) ?? null,
-						getAllTasks: () => [...snapshots.values()],
+						getTask: operonId => {
+							const task = this.indexer.getTask(operonId);
+							return task ? {
+								operonId,
+								locator: this.agentRuntimeTaskLocator(task),
+								fieldValues: { ...task.fieldValues },
+								sourceContent: '',
+								duplicate: this.indexer.hasDuplicateOperonIdConflict(operonId),
+							} : null;
+						},
+						getAllTasks: () => this.indexer.getAllTasks(),
 					},
 				);
 				if (!preparation.ok) return preparation;
@@ -9717,6 +9649,10 @@ export default class OperonPlugin extends Plugin {
 					...preparation.value.task,
 					sourceContent: sourceByPath.get(preparation.value.task.locator.filePath) ?? '',
 				};
+				const fields = this.agentRuntimeSourceFields(exactTask.operonId, exactTask.locator, exactTask.sourceContent);
+				if (!fields || (fields.parentTask?.trim() ?? '') !== (exactTask.fieldValues.parentTask?.trim() ?? '')) {
+					return { ok: false, code: 'stale-source', reason: 'Relationship target or parent changed.' };
+				}
 				const exactPatches = preparation.value.patches.map(patch => ({
 					...patch,
 					task: {
@@ -11429,11 +11365,95 @@ export default class OperonPlugin extends Plugin {
 			&& this.pinnedCache.isPinned(target.operonId) === spec.pinned;
 	}
 
+	private agentRuntimeReferenceTest(operonId: string) {
+		const contains = (value?: string) => value?.includes(operonId)
+			&& value.split(';').some(id => id.trim() === operonId);
+		return (values: Readonly<Record<string, string>>) => !!(
+			contains(values.parentTask) || contains(values.blocking) || contains(values.blockedBy) || contains(values.related)
+		);
+	}
+
+	private guardAgentRuntimeDelete(operonId: string, fields: Readonly<Record<string, string>>) {
+		const references = this.agentRuntimeReferenceTest(operonId);
+		const inbound = this.indexer.findTaskInstance(candidate => (
+			candidate.operonId !== operonId && references(candidate.fieldValues)
+		));
+		return guardRuntimeExactDeleteV1({
+			activeTimer: this.timeTracker.isTimerRunning(operonId),
+			activeTracker: this.storage.activeTrackers.getAll().some(record => record.taskId === operonId),
+			childCount: this.indexer.getChildIdsSnapshot(operonId).length,
+			inboundReferences: inbound ? [inbound.operonId] : [],
+			outboundReferences: [fields.blocking, fields.blockedBy, fields.related].filter(value => !!value?.trim()),
+			recurrenceMember: !!fields.repeat?.trim() || !!fields.repeatSeriesId?.trim(),
+			repeatSeriesOwner: this.storage.repeatSeries.getAllEntries().some(entry => entry.sourceTaskId === operonId),
+		});
+	}
+
+	/** Check the already sealed notes only. A single ID on the selected row is the common case. */
+	private deleteAffectsOtherTask(operonId: string, locator: TaskSourceLocatorV1, path: string, content: string): boolean {
+		const target = path === locator.filePath;
+		const trash = target && locator.representation === 'file';
+		if (!trash && (target ? content.indexOf(operonId) === content.lastIndexOf(operonId) : !content.includes(operonId))) return false;
+		const references = this.agentRuntimeReferenceTest(operonId);
+		if (!trash && content.startsWith('---')) {
+			const task = scanYamlTask(content, path, this.settings.keyMappings);
+			if (task && (task.operonId === operonId || references(task.fieldValues))) return true;
+		}
+		for (const [lineNumber, line] of iterateMarkdownLinesOutsideFences(content)) {
+			if (!trash && (!line.includes(operonId) || (target && locator.representation === 'inline' && lineNumber === locator.lineNumber))) continue;
+			const row = parseOperonTaskLineCandidate(line, lineNumber, path, this.settings.keyMappings);
+			if (row?.operonId && (trash || row.operonId === operonId || references(this.buildParsedTaskFieldValues(row)))) return true;
+		}
+		return false;
+	}
+
+	private agentRuntimeSourceFields(
+		operonId: string,
+		locator: TaskSourceLocatorV1,
+		content: string,
+		lines?: readonly string[],
+	): Record<string, string> | null {
+		if (locator.representation === 'file') {
+			const task = scanYamlTask(content, locator.filePath, this.settings.keyMappings);
+			return task?.operonId === operonId ? task.fieldValues : null;
+		}
+		const line = (lines ?? content.split('\n', locator.lineNumber + 1))[locator.lineNumber] ?? '';
+		const parsed = this.parseInlineTaskLine(line, locator.lineNumber, locator.filePath);
+		return parsed?.operonId === operonId ? this.buildParsedTaskFieldValues(parsed) : null;
+	}
+
+	private verifyAgentRuntimeDeleteAncestors(parentId: string, effectiveAt: string): boolean {
+		if (!parentId) return true;
+		const parent = this.indexer.getTask(parentId);
+		if (!parent || this.indexer.hasDuplicateOperonIdConflict(parentId)) return false;
+		const ancestors = this.aggregateCoordinator.getAggregateChain(parent);
+		if (!ancestors) return false;
+		const modified = toLocalDatetime(new Date(effectiveAt));
+		for (const id of ancestors) {
+			const task = this.indexer.getTask(id);
+			if (!task || !matchesRuntimeRelationshipTimeV1(task, modified)) return false;
+		}
+		return this.aggregateCoordinator.verifyExactTaskAggregateState(ancestors).size === ancestors.size;
+	}
+
+	/** Relationship edits preserve body lines, but a File Task's managed header can grow or shrink. */
+	private committedRelationshipLocator(
+		before: TaskSourceLocatorV1,
+		journal?: GraphTransactionJournalV1,
+	): TaskSourceLocatorV1 {
+		if (before.representation !== 'inline') return before;
+		const step = journal?.steps.find(item => item.resourceKind === 'task-source' && item.resourceKey === before.filePath);
+		if (!step?.before.content || !step.after.content) return before;
+		const shift = this.getFrontmatterLineCount(step.after.content) - this.getFrontmatterLineCount(step.before.content);
+		return shift ? { ...before, lineNumber: before.lineNumber + shift } : before;
+	}
+
 	private async verifyAgentRuntimeTaskMutation(
 			createdAt: string,
 			preparedMutation: RuntimePreparedMutationV1,
 			commit: RuntimePreparedMutationCommitV1,
 			settlementWindow?: RuntimeMutationSettlementWindowV1,
+			journal?: GraphTransactionJournalV1,
 		): Promise<boolean> {
 			if (
 				preparedMutation.token
@@ -11561,6 +11581,7 @@ export default class OperonPlugin extends Plugin {
 							this.aggregateCoordinator.verifyExactTaskAggregateState(ancestorIds).size
 							=== ancestorIds.length
 						),
+						locator => this.committedRelationshipLocator(locator, journal),
 					);
 			}
 			if (
@@ -11861,6 +11882,8 @@ export default class OperonPlugin extends Plugin {
 		) {
 			const prepared = preparedMutation.token as RuntimeSourceTransitionPreparationV1;
 			if (commit.status !== 'committed') return false;
+			// Graph deletes already verify every sealed source against the journal after settlement.
+			if (prepared.operation !== 'delete' || !journal) {
 				for (const group of prepared.groups) {
 					const source = await this.readAgentRuntimeMutationSource(group.filePath);
 					if (group.action === 'trash') {
@@ -11879,6 +11902,7 @@ export default class OperonPlugin extends Plugin {
 						) return false;
 					}
 				}
+			}
 			if (prepared.afterLocator) {
 				// The generic mutation barrier reindexes affected paths in stable
 				// lexical order. A moved Operon ID can therefore be indexed at its
@@ -11916,7 +11940,9 @@ export default class OperonPlugin extends Plugin {
 			if (!sourceTransitionVerified) return false;
 			if (
 				prepared.operation === 'delete'
-				&& this.indexer.getChildIdsSnapshot(prepared.operonId).length > 0
+				&& (this.indexer.getChildIdsSnapshot(prepared.operonId).length > 0
+					|| this.indexer.hasDuplicateOperonIdConflict(prepared.operonId)
+					|| !this.verifyAgentRuntimeDeleteAncestors(prepared.deletedParentId ?? '', createdAt))
 			) return false;
 			for (const detachedChild of prepared.detachedDirectChildren ?? []) {
 				const child = this.indexer.getTaskSnapshot(detachedChild.operonId);

@@ -16,6 +16,22 @@ async function loadUpdateRuntime() {
 	const ast = ts.createSourceFile('main.ts', src, ts.ScriptTarget.Latest, true);
 	const plugin = ast.statements.find((n) => ts.isClassDeclaration(n) && n.name?.text === 'OperonPlugin');
 	const names = new Set([
+		'parseOperonTaskLineCandidate',
+		'iterateMarkdownLinesOutsideFences',
+		'scanYamlTask',
+		'parseFrontmatterDocument',
+		'sameTaskSourceLocatorV1',
+		'guardRuntimeExactDeleteV1',
+		'prepareRuntimeTaskRelationshipMutationV1',
+		'matchesRuntimeRelationshipTimeV1',
+		'verifyRuntimeTaskRelationshipPostflightV1',
+		'verifyRuntimeSourceTransitionPostflightV1',
+		'buildRuntimeConversionAncestorPredictedEffectsV1',
+		'verifyRuntimeConversionAncestorSourceRevisionsV1',
+		'pinnedEntryRevisionV1',
+		'parseDependencyIdList',
+		'isValidOperonId',
+		'compareResourceKeysCanonicalV1',
 		'withRuntimeVaultMutationLockV1',
 		'TimeTracker',
 		'RuntimeSettlementBarrierV1',
@@ -59,6 +75,7 @@ async function loadUpdateRuntime() {
 		'canonicalJsonV1',
 		'toJsonValueV1',
 		'RuntimeMutationGatewayV1',
+		'batchesHierarchySourcesV1',
 		'IndexedDbMutationReceiptStoreV1',
 		'executeRuntimeGraphTransactionCommitV1',
 		'executeRuntimeGraphTransactionRecoveryV1',
@@ -75,6 +92,13 @@ async function loadUpdateRuntime() {
 		})
 		.join('\n');
 	const methods = [
+		'agentRuntimeReferenceTest',
+		'guardAgentRuntimeDelete',
+		'deleteAffectsOtherTask',
+		'agentRuntimeSourceFields',
+		'verifyAgentRuntimeDeleteAncestors',
+		'committedRelationshipLocator',
+		'prepareAgentRuntimeSourceTransition',
 		'applyAgentRuntimeMutation',
 		'planAgentRuntimeTaskFieldAggregatePatches',
 		'readAgentRuntimeTaskSourceResources',
@@ -351,6 +375,281 @@ async function fixture(rows = single, files = { 'Test.md': [a, b, c].join('\n') 
 	const get = (id) => indexer.getTask(id)?.fieldValues;
 	return { probe, contents, handles, indexer, stats, preview, apply, get, gateway, store, request };
 }
+async function hierarchy(files, targets, mappings = {}) {
+	const f = await fixture(single, files, false, mappings);
+	const deleting = targets === undefined;
+	f.probe.app.fileManager = {
+		trashFile: async (file) => {
+			f.stats.writes++;
+			f.handles.delete(file.path);
+			f.contents.delete(file.path);
+		},
+	};
+	const read = f.probe.readAgentRuntimeMutationSource;
+	f.probe.readAgentRuntimeMutationSource = (p) => f.handles.has(p) ? read(p) : { filePath: p, content: null };
+	f.indexer.getAllTasks = () => {
+		f.stats.all++;
+		return OperonIndexer.prototype.getAllTasks.call(f.indexer);
+	};
+	Object.assign(f.probe.storage, {
+		activeTrackers: { getAll: () => [] },
+		repeatSeries: { getAllEntries: () => [] },
+	});
+	f.request.capability = deleting ? 'tasks.delete.preview' : 'tasks.relationship.preview';
+	f.request.mutationKind = deleting ? 'task.delete' : 'task.relationship';
+	f.request.spec = deleting
+		? { operation: 'delete', mode: 'delete-exact-task', cascade: false }
+		: { operation: 'replace-relationships', changes: [{ field: 'parentTask', targetOperonIds: targets }] };
+	return f;
+}
+
+test('detach from a File Task verifies the shifted inline line on first apply', async () => {
+	const header = yaml.replace('datetimeModified:', 'Updated:').replace('totalEstimate:', 'TotalEstimate:');
+	const f = await hierarchy({ 'Test.md': [header, c, d].join('\n') }, [], {
+		datetimeModified: 'Updated',
+		totalEstimate: 'TotalEstimate',
+	});
+	const pr = await f.preview();
+	assert.ok(pr.ok, pr.error?.reason);
+	const result = await f.apply(pr.plan, true);
+	assert.equal(result.status, 'applied', result.error?.reason);
+	assert.ok(f.indexer.getTask(child).primary.lineNumber > f.request.target.locator.lineNumber);
+	assert.equal(f.get(child).parentTask ?? '', '');
+	assert.equal(f.get(sib).parentTask, parent);
+	assert.equal(f.get(parent).totalEstimate, '900');
+	assert.equal(f.get(parent).datetimeModified, f.get(child).datetimeModified);
+	assert.equal(f.stats.writes, 1);
+	assert.equal(f.stats.scans, 1);
+	assert.equal((await f.apply(pr.plan, true)).status, 'already-applied');
+	assert.equal(f.stats.writes, 1);
+});
+
+test('exact child deletion updates the surviving File Task and siblings in one write', async () => {
+	const f = await hierarchy({ 'Test.md': [yaml, c, d].join('\n') });
+	const pr = await f.preview();
+	assert.ok(pr.ok, pr.error?.reason);
+	assert.equal(pr.plan.targets.length, 1);
+	assert.equal(pr.plan.spec.cascade, false);
+	assert.ok(pr.plan.requiredAcknowledgements.length > 0);
+	assert.notEqual((await f.apply(pr.plan)).status, 'applied');
+	assert.equal(f.stats.writes, 0);
+	const result = await f.apply(pr.plan, true);
+	assert.equal(result.status, 'applied', result.error?.reason);
+	assert.ok(!f.get(child));
+	assert.equal(f.get(sib).parentTask, parent);
+	assert.ok(f.contents.get('Test.md').includes(d));
+	assert.equal(f.get(parent).totalEstimate, '900');
+	assert.notEqual(f.get(parent).datetimeModified, '2026-12-01T10:00:00');
+	assert.equal(f.stats.writes, 1);
+	assert.equal(f.stats.scans, 1);
+	assert.equal((await f.apply(pr.plan, true)).status, 'already-applied');
+	assert.equal(f.stats.writes, 1);
+});
+
+const fileChild = '---\noperonId: child01\nparentTask: paren01\nestimate: 900\n---\nBody';
+const unlinked = c.replace(' {{parentTask:: paren01}}', '');
+
+test('a later file mtime verifies a same-line detach or delete on the first attempt', async () => {
+	for (const targets of [[], undefined]) {
+		const f = await hierarchy({ 'Test.md': [yaml, c].join('\n') }, targets);
+		const pr = await f.preview();
+		assert.ok(pr.ok, pr.error?.reason);
+		const modify = f.probe.app.vault.modify;
+		f.probe.app.vault.modify = async (file, value) => {
+			await modify(file, value);
+			file.stat.mtime = Date.parse(pr.plan.createdAt) + 6000;
+		};
+		const result = await f.apply(pr.plan, true);
+		assert.equal(result.status, 'applied', result.error?.reason);
+		assert.equal(f.get(parent).totalEstimate ?? '', '');
+		assert.ok(!f.contents.get('Test.md').includes('parentTask::'));
+		if (targets) {
+			assert.equal(f.indexer.getTask(child).primary.lineNumber, f.request.target.locator.lineNumber);
+			assert.ok(f.get(parent).datetimeModified > f.get(child).datetimeModified);
+		} else assert.ok(!f.get(child));
+		assert.deepEqual([f.stats.scans, f.stats.writes], [1, 1]);
+	}
+});
+
+test('attach and move update both chains once, including a common root', async () => {
+	const next = '- [ ] New {{operonId:: paren02}} {{estimate:: 120}} {{parentTask:: root001}}';
+	for (const row of [unlinked, c]) {
+		const f = await hierarchy({ 'A.md': [a, b, d].join('\n'), 'P.md': next, 'T.md': row }, ['paren02']);
+		const pr = await f.preview();
+		assert.ok(pr.ok, pr.error?.reason);
+		const result = await f.apply(pr.plan, true);
+		assert.equal(result.status, 'applied', result.error?.reason);
+		assert.equal(f.get(child).parentTask, 'paren02');
+		assert.equal(f.get('paren02').totalEstimate, '1020');
+		assert.equal(f.get(root).totalEstimate, '2520');
+		assert.equal(f.get(root).treeDescendantCount, '4');
+		for (const id of [root, 'paren02', ...(row === c ? [parent] : [])]) {
+			assert.equal(f.get(id).datetimeModified, f.get(child).datetimeModified);
+		}
+		if (row === c) assert.equal(f.get(parent).totalEstimate, '900');
+		assert.deepEqual([f.stats.scans, f.stats.writes, f.stats.all], [3, 3, 2]);
+	}
+});
+
+test('exact file deletion seals the parent source and recovers without trashing twice', async () => {
+	const f = await hierarchy({ 'Parent.md': [a, b, d].join('\n'), 'Child.md': fileChild });
+	const pr = await f.preview();
+	assert.ok(pr.ok, pr.error?.reason);
+	assert.deepEqual(pr.plan.predictedEffects.map((e) => [e.resourceKey, e.action]), [
+		['Parent.md', 'update'], ['Child.md', 'trash'],
+	]);
+	const verify = f.gateway.ports.verifyMutation;
+	f.gateway.ports.verifyMutation = async () => false;
+	assert.equal((await f.apply(pr.plan, true)).status, 'outcome-unknown');
+	f.gateway.ports.verifyMutation = verify;
+	assert.equal((await f.apply(pr.plan, true)).status, 'applied');
+	assert.equal((await f.apply(pr.plan, true)).status, 'already-applied');
+	assert.equal(f.contents.has('Child.md'), false);
+	assert.ok(!f.get(child));
+	assert.equal(f.get(parent).totalEstimate, '900');
+	assert.equal(f.get(root).totalEstimate, '1500');
+	assert.equal(f.get(parent).directSubtaskCount, '1');
+	assert.equal(f.get(root).treeDescendantCount, '2');
+	assert.deepEqual([f.stats.writes, f.stats.scans, f.stats.all], [2, 2, 0]);
+});
+
+test('exact deletion preserves every other task and refuses unsafe links', async () => {
+	for (const [source, extra, configure] of [
+		[c + ' {{blockedBy:: other01}}'],
+		[c + ' {{related:: other01}}'],
+		[c + ' {{repeat:: daily}}'],
+		[c, { 'Other.md': d + ' {{blocking:: child01}}' }],
+		[c, { 'Other.md': d.replace(parent, child) }],
+		[c, { 'A.md': d, 'Z.md': d.replace(parent, child) }],
+		[c, { 'Duplicate.md': yaml }],
+		[c.replace(parent, 'missing')],
+		[c, {}, (f) => (f.probe.timeTracker.isTimerRunning = () => true)],
+		[c, {}, (f) => (f.probe.storage.activeTrackers.getAll = () => [{ taskId: child }])],
+		[c, {}, (f) => (f.probe.storage.repeatSeries.getAllEntries = () => [{ sourceTaskId: child }])],
+		[fileChild + '\n' + d, { 'A.md': d }],
+		[fileChild, {}, (f) => f.contents.set('Test.md', fileChild + '\n' + d)],
+		[c, {}, (f) => f.contents.set('Parent.md', yaml.replace('---\n', '---\nrelated: child01\n'))],
+		[c, {}, (f) => f.contents.set('Parent.md', yaml + '\n' + d.replace(parent, child))],
+		[fileChild.replace('---\n', '---\nblocking: child02\n')],
+		[c, {}, (f) => f.contents.set('Test.md', c + ' {{blocking:: other01}}')],
+		[c, {}, (f) => f.contents.set('Test.md', c + '\n' + d.replace(parent, child))],
+	]) {
+		const f = await hierarchy({ 'Parent.md': yaml, 'Test.md': source, ...extra });
+		configure?.(f);
+		assert.equal((await f.preview()).ok, false, source);
+		assert.equal(f.stats.writes, 0);
+	}
+});
+
+test('stale parent identity or a changed source cannot silently redirect a plan', async () => {
+	for (const targets of [undefined, []]) {
+		const f = await hierarchy({ 'A.md': yaml, 'B.md': c }, targets);
+		const pr = await f.preview();
+		assert.ok(pr.ok, pr.error?.reason);
+		f.contents.set('A.md', yaml + '\nUser edit');
+		assert.equal((await f.apply(pr.plan, true)).status, 'failed');
+		f.contents.set('B.md', c.replace(parent, root));
+		assert.equal((await f.preview()).ok, false);
+		assert.equal(f.stats.writes, 0);
+	}
+});
+
+test('interrupted delete or detach publishes only committed sources and resumes the suffix', async () => {
+	for (const targets of [undefined, []]) {
+		const f = await hierarchy({ 'A.md': yaml, 'B.md': [c, d].join('\n') }, targets);
+		const pr = await f.preview();
+		assert.ok(pr.ok, pr.error?.reason);
+		const write = f.probe.writer.applyTaskSourceMutation.bind(f.probe.writer);
+		const persist = f.store.persistJournal.bind(f.store);
+		if (targets) {
+			f.store.persistJournal = async (journal, ...args) => {
+				if (journal.completedStepCount === 1) throw Error('Interrupted checkpoint');
+				return persist(journal, ...args);
+			};
+		} else {
+			f.probe.writer.applyTaskSourceMutation = (step, ...args) =>
+				step.filePath === 'B.md' ? { outcome: 'conflict' } : write(step, ...args);
+		}
+		assert.equal((await f.apply(pr.plan, true)).status, 'outcome-unknown');
+		assert.equal(f.get(parent).totalEstimate, '900');
+		assert.equal(f.get(child).parentTask, parent);
+		assert.deepEqual([f.stats.scans, f.stats.writes], [1, 1]);
+		f.store.persistJournal = persist;
+		f.probe.writer.applyTaskSourceMutation = write;
+		assert.equal((await f.apply(pr.plan, true)).status, 'applied');
+		assert.equal(!!f.get(child), !!targets);
+		assert.equal(f.get(child)?.parentTask ?? '', '');
+		assert.deepEqual([f.stats.scans, f.stats.writes], [3, 2]);
+	}
+});
+
+test('pending deletion respects links and timers started after interruption', async () => {
+	for (const change of ['timer', 'child', 'dependency']) {
+		const f = await hierarchy({ 'A.md': yaml, 'B.md': c, 'C.md': d });
+		const { plan } = await f.preview();
+		const write = f.probe.writer.applyTaskSourceMutation.bind(f.probe.writer);
+		f.probe.writer.applyTaskSourceMutation = (step, ...args) =>
+			step.filePath === 'B.md' ? { outcome: 'conflict' } : write(step, ...args);
+		assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+		f.probe.writer.applyTaskSourceMutation = write;
+		if (change === 'timer') f.probe.timeTracker.isTimerRunning = () => true;
+		else {
+			const file = f.handles.get('C.md');
+			const content = change === 'child' ? d.replace(parent, child) : d + ' {{blockedBy:: child01}}';
+			await f.probe.app.vault.modify(file, content);
+			await f.indexer.forceReindexKnownFileAfterMutation(file, { notify: false }, content);
+		}
+		assert.equal((await f.apply(plan, true)).status, 'failed');
+		assert.equal(f.contents.get('B.md'), c);
+		assert.equal(f.contents.get('A.md'), yaml);
+		assert.equal(f.get(child).parentTask, parent);
+	}
+});
+
+test('postflight and recovery reject stale RAM and verify without replaying the write', async () => {
+	for (const [targets, drift] of [
+		[undefined, (f) => (f.get(parent).totalEstimate = '1')],
+		[[], (f) => (f.indexer.getTask(child).primary.lineNumber += 1)],
+		[[], (f) => (f.get(child).datetimeModified = '2099-01-01T10:00:00')],
+		[[], (f) => (f.get(parent).datetimeModified = '2000-01-01T10:00:00')],
+	]) {
+		const f = await hierarchy({ 'Test.md': [yaml, c, d].join('\n') }, targets);
+		const pr = await f.preview();
+		assert.ok(pr.ok, pr.error?.reason);
+		const settle = f.gateway.ports.settleAfterMutation;
+		f.gateway.ports.settleAfterMutation = async () => drift(f);
+		assert.equal((await f.apply(pr.plan, true)).status, 'outcome-unknown');
+		assert.equal((await f.apply(pr.plan, true)).status, 'outcome-unknown');
+		f.gateway.ports.settleAfterMutation = settle;
+		assert.equal((await f.apply(pr.plan, true)).status, 'applied');
+		assert.equal(f.stats.writes, 1);
+	}
+});
+
+test('postflight never accepts a foreign edit to committed Markdown', async () => {
+	const f = await hierarchy({ 'Test.md': [yaml, c, d].join('\n') }, []);
+	const { plan } = await f.preview();
+	f.gateway.ports.settleAfterMutation = async () => f.contents.set('Test.md', f.contents.get('Test.md') + '\nUser edit');
+	assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+	assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+	assert.ok(f.contents.get('Test.md').endsWith('User edit'));
+	assert.equal(f.stats.writes, 1);
+});
+
+test('unchanged links need no aggregate write, timestamp advance or retry', async () => {
+	for (const interrupted of [false, true]) {
+		const f = await hierarchy({ 'Test.md': [yaml, c].join('\n') }, [parent]);
+		const { plan } = await f.preview();
+		if (interrupted) {
+			f.gateway.ports.verifyMutation = async () => false;
+			assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+		}
+		assert.equal((await f.apply(plan, true)).status, 'applied');
+		assert.equal(f.stats.writes, 0);
+		if (!interrupted) assert.equal(f.stats.scans, 0);
+	}
+});
+
 async function run(f) {
 	const pr = await f.preview();
 	assert.equal(pr.ok, true, JSON.stringify(pr.error));
