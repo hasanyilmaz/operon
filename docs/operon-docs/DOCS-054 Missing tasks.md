@@ -2,7 +2,7 @@
 Notes: When a task is not showing in Operon's views, and how to fix it
 Icon: search-x
 Color: "#dc2626"
-Updated: 2026-12-16T00:47:56+01:00
+Updated: 2026-12-23T11:58:31+01:00
 ---
 
 # Missing tasks
@@ -15,13 +15,15 @@ Run **Show index stats** to check the task totals. Open the source note and chec
 
 ### Recovery after a sync delay
 
-A note and its index data can arrive at different times. If Operon says **The task index is recovering**, keep working in the source note. Operon retries in the background. Once sync catches up, try opening the editor again. You usually don’t need to restart Obsidian.
+A note and its index data can arrive at different times. If Operon says **The task index is recovering**, keep working in the source note. Operon retries in the background, even if a sync read stalls. If a retry was delayed while Obsidian was in the background, bring the window back into view so Operon can resume the check. Once sync catches up, try opening the editor again. You usually don’t need to restart Obsidian.
 
 If Operon reports that it could not recover automatically, open **Operon: Index diagnostics** from the command palette. Check **Health** and **Health details** before deciding whether to [[DOCS-091 Rebuild full index#Rebuild is different from repair|rebuild or repair the index]].
 
 ## Did you just update Operon?
 
-The new persistent layout includes Vault Properties with the other task fields. Its first startup builds a cache automatically when none exists, so rows may take longer to appear once. A normal update does not require manual reindexing. Later startups reuse a valid cache; repeated long waits are worth investigating rather than assuming every restart must rebuild.
+On first startup, if the cache is missing, Operon builds the task index from your notes, including Vault Properties. Rows may take longer to appear during this first scan. A normal update does not require manual reindexing.
+
+When Operon opens with a verified index, you can keep editing tasks while the optional **Full reindex on startup** checks your notes in the background. Operon keeps edits made during the scan when it publishes the results.
 
 Headers appearing before rows, or a loading state in a native-property table, do not by themselves identify the cause. Check index readiness and **Index diagnostics**. Invalid or unsupported persistent data can need guarded repair instead of an ordinary rebuild. See [[DOCS-046 Plugin data and state files|Plugin data and state files]].
 

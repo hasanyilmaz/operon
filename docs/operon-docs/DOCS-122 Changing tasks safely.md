@@ -2,7 +2,7 @@
 Notes: How a change goes from intent to a verified result through one sealed preview-and-apply model
 Icon: square-pen
 Color: "#059669"
-Updated: 2026-08-21T16:12:57
+Updated: 2026-12-23T11:58:31+01:00
 ---
 
 # Changing tasks safely
@@ -77,6 +77,14 @@ The write surface covers the same operations you would perform by hand, each thr
 - Control the **timer**, and edit completed **timer sessions**.
 
 The exact commands and their targeting rules are in [[DOCS-127 Everyday task commands|Everyday task commands]]; the compact field syntax they share is in [[DOCS-126 Compact task syntax|Compact task syntax]]. For the authoritative list of mutation kinds and their capability versions, see [[DOCS-125 CLI contract and discovery reference|CLI contract and discovery reference]].
+
+## How a subtask edit affects its parents
+
+Changing a subtask’s estimate can change the totals of several [[DOCS-016 Parent and sub-tasks|parent tasks]]. For example, if a parent has 10 minutes of its own work and its only child changes from 15 to 25 minutes, the parent’s total becomes 35 minutes. Its own estimate stays at 10 minutes.
+
+With **Automatically expand parent task date range** enabled, changes to a descendant’s dates can also extend an existing parent date range. Operon leaves empty bounds empty and never shortens a range through this setting.
+
+Review the affected notes in the preview. A single update can include parents in other notes. For a [[DOCS-126 Compact task syntax#Compact line batches|compact batch]], all affected parents must be inline tasks in the same note. Operon calculates the combined effect of the edits and verifies the affected totals and dates before reporting success.
 
 ## Periodic relationship changes do not relocate tasks
 

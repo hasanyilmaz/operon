@@ -2,7 +2,7 @@
 Notes: Choose the right CLI read for a real task, from the Catalog to queries, relationships, and Context Packs
 Icon: book-open
 Color: "#059669"
-Updated: 2026-07-30T19:32:00
+Updated: 2026-12-23T11:58:31+01:00
 ---
 
 # Reading tasks and building context
@@ -73,6 +73,8 @@ A query result carries its own page information: how many tasks actually matched
 ```
 
 Keep the original filters and consistency unchanged, preserve the page limit when you want the same page size, use the returned `nextCursor`, and generate a fresh `requestId`. Bounds exist so a single read stays predictable in size and time. Treat "read the next page" as the normal way to walk a large set, not as an error path. If the Runtime returns `stale-cursor`, restart from page one and never combine pages from different Context revisions.
+
+You can keep paging through query and Finder results while another plugin saves notes in an [[DOCS-054 Missing tasks#Is the note in an excluded folder?|excluded folder]]. A save there leaves the task index revision unchanged when the note has no indexed tasks. Moving an indexed note into that folder removes its tasks and can invalidate the cursor.
 
 ## Search the way the Task Finder does
 

@@ -2,12 +2,12 @@
 Notes: Run a rule on demand or automatically update tasks that meet its conditions
 Icon: cog
 Color: "#475569"
-Updated: 2026-12-16T00:44:29+01:00
+Updated: 2026-12-23T11:58:31+01:00
 ---
 
 # Automations
 
-Most projects have a few updates you make over and over. You might tag the work scheduled for today, assign a reviewer, or give a new request a due date. In Operon, you can describe that work once as a rule. **Scope** chooses where to look, **Triggers** narrow that set to the tasks you want, and **Actions** describe what to change.
+Most projects have a few updates you make over and over. You might tag the work scheduled for today, assign a reviewer, or give a new request a due date. In Operon, you can describe that work once as a rule. **Scope** defines which tasks the rule can affect. **Triggers** describe when a task qualifies. **Actions** describe what to change.
 
 You decide when to apply those changes. Click a **task count** to inspect the list. Click **Run** to apply the actions once. Save the rule as **Auto · Active** if you want Operon to apply it as tasks qualify.
 
@@ -34,7 +34,7 @@ Suppose the Projects folder contains 12 tasks. Five are scheduled for today, and
 | **Triggers · 5 Tasks** | The five tasks in scope scheduled for today, including the two already tagged. |
 | **3 tasks will change** beside **Run** | The three tasks that will gain the tag. A task counts once even if several actions change it. |
 
-Click any counter to open its list. The editor previews group tasks by **Last Modified**, with higher priorities first within each day. Subtasks start collapsed. You can open a task’s editor from the list, then return to the rule. The previews update as you change the draft. If Operon is still indexing when you open the rule, the counters recalculate once the index is ready. A parent whose modification time updates because its child changed adds nothing to the Actions count unless an action also changes that parent directly.
+Click any counter to open its list. The editor previews group tasks by **Last Modified**, with higher priorities first within each day. Subtasks start collapsed. You can open a task’s editor from the list, then return to the rule. The previews update as you change the draft. During [[DOCS-054 Missing tasks#Recovery after a sync delay|index recovery]], the counters can still show counts from verified local task data. If a note needed for the count is still updating, the counters recalculate when the data is ready. A parent whose modification time updates because its child changed adds nothing to the Actions count unless an action also changes that parent directly.
 
 ## Run a rule once
 
@@ -68,11 +68,23 @@ Each command has its own vault-specific URI. In **Settings → Operon → Core �
 
 ## Automatic runs and confirmation
 
-A relevant edit to a task in scope can trigger an **Auto · Active** rule. For a rule with only field actions, Operon considers all current matches. A rule with **Move file to** acts on tasks that have just started matching.
+After the initial check, **Auto · Active** watches for tasks that start matching the **Triggers** group. Rules that use the same trigger share that check. A new task can qualify immediately. For an existing task, the group as a whole must change from no match to a match. Operon then checks **Scope** before applying the actions. Moving a task into scope alone won’t start a run.
 
-For **Weekly review**, the **is today** condition changes meaning at midnight. Operon checks the current local day when the day changes or Obsidian reopens. A relative date used only as an action value, such as **Scheduled → Tomorrow**, is calculated when the rule runs. It does not schedule a daily run by itself.
+For **Weekly review**, scheduling a project task for today checks that task. Other tasks already scheduled for today stay untouched. Editing its title won’t run the rule again. To apply the rule to all current matches, use **Run**.
+
+A change to another task can also trigger a rule. If the trigger requires no active blockers, completing the last blocker can make the blocked task qualify.
+
+If a note needed for an automatic run is still updating, Operon waits and rechecks the affected tasks before making changes. These background checks stay quiet. Operon still reports conflicting edits and failed saves.
+
+### When the day changes
+
+At local midnight, or when your device wakes on a new day, **Weekly review** picks up tasks that newly match **Scheduled → is today**. When you open the vault, rules with relative date triggers check current matches once. Rules with **Move file to** leave existing matches in place on startup.
+
+A relative date used only as an action value, such as **Scheduled → Tomorrow**, is calculated when the rule runs. It does not schedule a daily run by itself.
 
 In **Scope** or **Triggers**, **Scheduled → this week** follows your **Week start** setting. **Scheduled → week is → 12** matches tasks scheduled in W12 of any year. Entering W12 alone does not trigger an automatic run. See [[DOCS-073 Filter conditions and operators#Filter by week|Filter by week]] for examples of combining or excluding weeks.
+
+### Confirm a run
 
 For field changes, set **Ask before applying changes** to **Always ask** (the default), a numeric limit, or **No limit**. A numeric limit prompts only when the number of distinct tasks exceeds it. With a limit of **5**, tagging five tasks proceeds without a prompt. Tagging six requires confirmation. File moves have a separate limit.
 
@@ -102,7 +114,7 @@ Inline tasks travel with the note. Operon skips protected Daily and Weekly Notes
 
 Review the count beside **Run** before activating an Auto rule or saving changes to its conditions or actions. Existing matches can move as soon as you save.
 
-After that, all actions run once when a file starts matching. For example, editing a finished task won’t repeat a completion rule. If the file stays in scope, marking the task open and then done again triggers the rule. Restarting Obsidian leaves existing matches in place. Use **Run** to apply the selected rule to current matches.
+After that, the rule runs once when a File Task starts matching the trigger group and is in scope. For example, editing a finished task won’t repeat a completion rule. If the file stays in scope, marking the task open and then done again triggers the rule. Restarting Obsidian leaves existing matches in place. Use **Run** to apply the selected rule to current matches.
 
 ### Rule priority and Task Router
 
