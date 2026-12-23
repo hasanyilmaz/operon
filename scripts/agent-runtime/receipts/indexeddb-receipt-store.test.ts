@@ -3125,7 +3125,7 @@ function workflowLeaseFixture(
 		},
 		reindexAgentRuntimeGraphCommittedPrefix: async () => undefined,
 		awaitAgentRuntimeSettlement: async () => undefined,
-		indexer: { isAutomationSourceCurrent: () => false, reindexAffectedSources: async () => undefined },
+		indexer: { getIndexRecoveryStatus: () => undefined, isAutomationSourceCurrent: () => false, reindexAffectedSources: async () => undefined },
 		storage: { repeatSeries: { getRevision: () => 0 } }, settings: DEFAULT_SETTINGS, app: {},
 		ensureAgentRuntimePeriodicRegistry: async () => ({ status: 'ok' }),
 	});
@@ -3259,7 +3259,7 @@ for (const contiguous of [false, true]) for (const interrupted of [false, true])
   readAgentRuntimeMutationSource: async () => { reads++; return { content }; },
   prepareAgentRuntimeTaskAdoption: async () => ({ ok: true, value: { target, affectedResources: plan.affectedResources, sealedSpec: plan.spec, token: { filePath, beforeContent: before, afterContent: after } } }),
   writer: { applyTaskSourceMutation: async (change: { expectedContent: string; nextContent: string }) => { assert.equal(content, change.expectedContent); content = change.nextContent; writes++; return { outcome: 'committed' }; } },
-  indexer: { reindexAffectedSources: async () => {}, getTaskSnapshot: () => ({ primary: { format: 'inline', filePath, lineNumber: 0 } }), hasDuplicateOperonIdConflict: () => false },
+  indexer: { getIndexRecoveryStatus: () => undefined, reindexAffectedSources: async () => {}, getTaskSnapshot: () => ({ primary: { format: 'inline', filePath, lineNumber: 0 } }), hasDuplicateOperonIdConflict: () => false },
   awaitAgentRuntimeSettlement: async () => { if(failPostflight){ failPostflight=false; throw new Error('interrupted after source write'); } },
   sampleAgentRuntimeRevision: () => ({ contextRevision: transactionIdRevision }),
   taskWorkflowIdentityReceiptReplay: runtimeMainMethod('taskWorkflowIdentityReceiptReplay', {}),

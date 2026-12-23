@@ -396,6 +396,7 @@ import { ReminderScheduler } from './src/core/reminder-scheduler';
 import { automationFilterNeedsGraph, evaluateFilterSet } from './src/core/filter-evaluator';
 import { captureFilterFolderRenames } from './src/core/filter-folder-paths';
 import { structuredErrorV1 } from './src/agent-runtime/contracts/v1/primitives';
+import { indexRecoveryErrorV1 } from './src/agent-runtime/runtime/index-recovery';
 import { getAvailableReminderRuleAnchors } from './src/core/reminder-rules';
 import { ReminderDeliveryController } from './src/systems/reminder-delivery';
 import { MobileNotificationsExporter } from './src/systems/mobile-notifications-exporter';
@@ -5461,6 +5462,7 @@ export default class OperonPlugin extends Plugin {
 		let sourceTransitionPostTrashProbeArmed = OPERON_AGENT_RUNTIME_PROBE_ENABLED;
 		this.agentRuntimeMutationGateway = new RuntimeMutationGatewayV1({
 			isReady: () => this.agentRuntimeLifecycle.getPhase() === 'ready',
+			indexRecoveryStatus: () => this.indexer.getIndexRecoveryStatus(),
 			runSerializedSessionMutation: operation => this.timeTracker.runSerializedSessionMutation(operation),
 			sampleContextRevision: () => this.sampleAgentRuntimeRevision().contextRevision,
 			...(this.agentRuntimeTimingProbe
@@ -9213,6 +9215,11 @@ export default class OperonPlugin extends Plugin {
 			if (!recoveredAfterState && execution.recoveryOnly) return this.agentRuntimeTaskWorkflowApplyFailure(request.requestId, 'stale-source', 'The verified recovery after-state changed.');
 			if (!recoveredAfterState) {
 				const preparation = await this.prepareAgentRuntimeTaskAdoption(plan.spec, plan.createdAt, checkboxAfterDigest !== undefined);
+				const recovery = this.indexer.getIndexRecoveryStatus();
+				if (recovery) {
+					const issue = indexRecoveryErrorV1(recovery);
+					return this.agentRuntimeTaskWorkflowApplyFailure(request.requestId, issue.code, issue.reason);
+				}
 				if (!preparation.ok) {
 					return this.agentRuntimeTaskWorkflowApplyFailure(
 						request.requestId,
@@ -12705,6 +12712,21 @@ export default class OperonPlugin extends Plugin {
 		_context?: RuntimeInvocationContextV1,
 		checkboxPolicy?: { captureAfterDigest: (digest: string) => void },
 	): Promise<TaskWorkflowPreviewResultV1> {
+		let recovery = this.indexer.getIndexRecoveryStatus();
+		if (!recovery) {
+			const preview = await this.prepareAgentRuntimeWorkflowPreview(request, _context, checkboxPolicy);
+			recovery = this.indexer.getIndexRecoveryStatus();
+			if (!recovery) return preview;
+		}
+		const issue = indexRecoveryErrorV1(recovery);
+		return this.agentRuntimeTaskWorkflowPreviewFailure(request.requestId, issue.code, issue.reason);
+	}
+
+	private async prepareAgentRuntimeWorkflowPreview(
+		request: TaskWorkflowPreviewRequestV1,
+		_context?: RuntimeInvocationContextV1,
+		checkboxPolicy?: { captureAfterDigest: (digest: string) => void },
+	): Promise<TaskWorkflowPreviewResultV1> {
 		if (request.mutationKind === 'task.create') {
 			try {
 				return request.capability === 'tasks.create.identity-placeholders'
@@ -13270,9 +13292,13 @@ export default class OperonPlugin extends Plugin {
  private async previewRoutedRuntimeCreation(request:RoutedTaskCreationPreviewRequestV1,context?:RuntimeInvocationContextV1):Promise<RoutedTaskCreationPreviewResultV1> {
   const admission=await this.readAgentRuntimeCatalog({contractVersion:1,requestId:request.requestId,kind:'catalog',consistency:'live-verified'},context);
   if(!admission.ok) return {contractVersion:1,requestId:request.requestId,kind:'mutation-preview-result',ok:false,warnings:[],error:admission.error};
+  const recovery=this.indexer.getIndexRecoveryStatus();
+  if(recovery) return {contractVersion:1,requestId:request.requestId,kind:'mutation-preview-result',ok:false,warnings:[],error:indexRecoveryErrorV1(recovery)};
   for(let attempt=0;attempt<2;attempt++) {
    const revision=this.sampleAgentRuntimeRevision().contextRevision;const createdAt=new Date().toISOString();
    const prepared=await this.prepareRoutedRuntimeCreation(request,createdAt);
+   const interrupted=this.indexer.getIndexRecoveryStatus();
+   if(interrupted) return {contractVersion:1,requestId:request.requestId,kind:'mutation-preview-result',ok:false,warnings:[],error:indexRecoveryErrorV1(interrupted)};
    if(canonicalJsonV1(toJsonValueV1(revision))!==canonicalJsonV1(toJsonValueV1(this.sampleAgentRuntimeRevision().contextRevision))) continue;
    const plan=this.buildRoutedRuntimeCreationPlan(request,prepared,revision,createdAt,getActiveWindow().crypto.randomUUID());
    const output=decodeRoutedTaskCreationPreviewResultV1({contractVersion:1,requestId:request.requestId,kind:'mutation-preview-result',ok:true,warnings:plan.warnings,plan});
@@ -13840,6 +13866,13 @@ export default class OperonPlugin extends Plugin {
 				return this.taskWorkflowIdentityReceiptReplay(request.requestId, plan, admission.receipt);
 			}
 
+			const recovery = this.indexer.getIndexRecoveryStatus();
+			if (recovery && (!admission.journal || journalMatchesPlan)) {
+				const issue = indexRecoveryErrorV1(recovery);
+				return admission.journal
+					? this.agentRuntimeIdentityOutcomeUnknown(request.requestId, [], issue.reason, plan.atomicGroups[0]?.groupId)
+					: this.agentRuntimeTaskWorkflowApplyFailure(request.requestId, issue.code, issue.reason);
+			}
 			const leaseOwner = this.agentRuntimeTaskWorkflowJournalLeaseOwner ??= getActiveWindow().crypto.randomUUID();
 			let journal = admission.journal;
 			let journalOwned = false;
@@ -13873,6 +13906,10 @@ export default class OperonPlugin extends Plugin {
 							plan.atomicGroups[0]?.groupId,
 						);
 					}
+					const interrupted = this.indexer.getIndexRecoveryStatus();
+					if (interrupted) return this.agentRuntimeIdentityOutcomeUnknown(
+						request.requestId, [], indexRecoveryErrorV1(interrupted).reason, plan.atomicGroups[0]?.groupId,
+					);
 					recovered = await executeRuntimeGraphTransactionRecoveryV1(journal, {
 						readState: step => this.readAgentRuntimeIdentityGraphState(step),
 						statesMatch: (left, right) => this.agentRuntimeIdentityGraphStatesMatch(left, right),
@@ -14123,7 +14160,9 @@ export default class OperonPlugin extends Plugin {
 						plan.atomicGroups[0]?.groupId,
 					);
 				}
-				if (!persistedJournal || !identityPlaceholderJournalsEqualV1(persistedJournal, journal)) {
+				const interrupted = this.indexer.getIndexRecoveryStatus();
+				const matches = persistedJournal && identityPlaceholderJournalsEqualV1(persistedJournal, journal);
+				if (!matches || interrupted) {
 					try {
 						if (!persistedJournal || !await receiptStore.deleteJournal(
 							scope,
@@ -14139,6 +14178,10 @@ export default class OperonPlugin extends Plugin {
 							'Identity graph journal readback differed and exact cleanup could not be verified.',
 							plan.atomicGroups[0]?.groupId,
 						);
+					}
+					if (matches && interrupted) {
+						const issue = indexRecoveryErrorV1(interrupted);
+						return this.agentRuntimeTaskWorkflowApplyFailure(request.requestId, issue.code, issue.reason);
 					}
 					return this.agentRuntimeTaskWorkflowApplyFailure(
 						request.requestId,

@@ -9,15 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
-- Operon can reuse a verified scan during index recovery and avoid repeated index writes when devices report different file times for the same tasks.
+- Operon can reuse a verified scan and finish index recovery when matching notes arrive late with different file times, without rewriting the other device’s index.
 - **Index diagnostics** now explains when a recovery read timed out, part of the index is missing, or local notes differ from the index. **Repair** reminds you to finish syncing first.
 - Operon can resume interrupted subtask moves and deletions after a time zone change while checking that parent totals still match the tasks.
 
 ### Fixed
 
 - Fixed task creation staying unavailable after a restart when only text outside tasks or file times changed and all indexed task data still matched.
+- Fixed Operon reporting an outdated task index as ready when a note changed during recovery.
 - Operon now notifies you once if the last automatic recovery check times out. If the matching notes arrive during that check, recovery can finish without waiting for you to switch back to Obsidian.
-- Fixed misleading retry advice in the **CLI** and **Developer API**. They now tell you when Operon is recovering the task index automatically and when to check sync and open **Index diagnostics**.
+- The **CLI** and **Developer API** now give consistent recovery guidance when reading or changing tasks. You can still check a completed operation without repeating it.
 - The **CLI** and **Developer API** now preview parent updates in other notes and confirm new subtasks even when the **File Task** header grows. Checking the same plan again keeps a single copy.
 - Fixed recurring tasks failing to save in daily or weekly notes when the repeat series changed between preview and save.
 - Fixed **CLI** task creation rejecting your weekly note or using the wrong daily note. With plain `create`, Operon uses the scheduled date, then the start date, then the day you previewed the task. It links only a parent you specify.

@@ -181,9 +181,8 @@ export class IndexV8PersistenceCoordinator {
 		return this.baseline?.manifestPayload === manifestPayload;
 	}
 
-	async baselineIsCurrent(): Promise<boolean> {
-		return !!this.baseline
-			&& !!await this.store.manifestPayloadMatches?.(this.baseline.manifestPayload);
+	async baselineIsCurrent(payload: string): Promise<boolean> {
+		return !!await this.store.manifestPayloadMatches?.(payload);
 	}
 
 	/** Equal shards preserve duplicate membership. CAS must follow the exact new payload. */
@@ -245,6 +244,8 @@ export class IndexV8PersistenceCoordinator {
 		autoRecovery?: {
 			base: Extract<IndexV8LoadResult, { status: 'loaded' | 'incomplete' }>;
 			assertCurrent: () => void;
+			read: <T>(operation: Promise<T>) => Promise<T>;
+			verify?: (manifestPayload: string) => Promise<void>;
 			markedStartup?: boolean;
 		},
 	): Promise<IndexV8PersistResult> {
@@ -295,7 +296,8 @@ export class IndexV8PersistenceCoordinator {
 			|| !this.baseline
 			|| !sameIndexV8Content(this.baseline.manifest, recovery.manifest))) {
 			const marked = autoRecovery?.markedStartup && this.startupBase?.manifestPayload === recovery.manifestPayload;
-			adoptPeerClock = !marked && !!this.baseline && this.runtimePhase === 'rebasing';
+			// A late arrival has the same proof as a live peer. Only its clock may differ.
+			adoptPeerClock = !marked && !!this.baseline;
 			if ((!marked && !adoptPeerClock) || recovery.status !== 'loaded' || compiled.mode !== 'full'
 				|| !differsOnlyInSourceStats(recovery.validatedSnapshot, {
 					manifest: compiled.manifest, shardPayloads: compiled.changedShardPayloads,
@@ -310,7 +312,7 @@ export class IndexV8PersistenceCoordinator {
 			const verifyClock = !recovery && this.baseline?.peerClock && compiled.status === 'changed';
 			const active = compiled.status !== 'unchanged' && !adoptPeerClock && !verifyClock ? null
 				: recovery?.status === 'loaded' && this.runtimePhase === 'recovery-required' ? recovery
-				: await this.store.load?.();
+				: autoRecovery && this.store.load ? await autoRecovery.read(this.store.load()) : await this.store.load?.();
 			if (recovery && active && (active.status !== 'loaded' && active.status !== 'incomplete'
 				|| active.manifestPayload !== recovery.manifestPayload)) {
 				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'V8 recovery base changed during compilation');
@@ -330,10 +332,10 @@ export class IndexV8PersistenceCoordinator {
 			if (active?.status === 'loaded' && (adoptPeerClock || sameIndexV8Content(manifest, active.manifest))) {
 				await assertIndexV8Parity(input.indexData, adoptPeerClock ? snapshot : active.validatedSnapshot,
 					Date.now(), input.sourceStats, input.nativeSources);
-				if (!await this.store.manifestPayloadMatches?.(active.manifestPayload)) {
+				const matches = this.store.manifestPayloadMatches?.(active.manifestPayload);
+				if (!await (matches && autoRecovery ? autoRecovery.read(matches) : matches)) {
 					throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Active V8 snapshot changed during verification');
 				}
-				if (adoptPeerClock) autoRecovery?.assertCurrent();
 				manifest = active.manifest;
 				manifestPayload = active.manifestPayload;
 			} else {
@@ -365,6 +367,9 @@ export class IndexV8PersistenceCoordinator {
 				changedShardPayloads: compiled.changedShardPayloads,
 			});
 		}
+		// A failed marker postflight must never let a later retry overwrite an unfamiliar peer.
+		if (autoRecovery?.verify) await autoRecovery.verify(manifestPayload);
+		autoRecovery?.assertCurrent();
 		this.startupBase = null;
 		const peerClock = adoptPeerClock || (compiled.status === 'unchanged' && !!(dirtyBatch.startupStats || this.baseline?.peerClock));
 		this.baseline = { manifestPayload, manifest, membership: compiled.baselineMembership, peerClock };

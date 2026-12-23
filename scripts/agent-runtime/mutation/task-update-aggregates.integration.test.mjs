@@ -106,6 +106,7 @@ async function loadUpdateRuntime() {
 		'executeRuntimeGraphTransactionRecoveryV1',
 		'reindexCommittedRuntimeTaskSourceWriteV1',
 		'structuredErrorV1',
+		'indexRecoveryErrorV1',
 	]);
 	const imports = ast.statements
 		.filter(ts.isImportDeclaration)
@@ -118,6 +119,7 @@ async function loadUpdateRuntime() {
 		.join('\n');
 	const methods = [
 		'previewAgentRuntimeTaskWorkflowExecution',
+		'prepareAgentRuntimeWorkflowPreview',
 		'previewAgentRuntimePeriodicCreation',
 		'prepareAgentRuntimePeriodicCreation',
 		'resolveAgentRuntimePeriodicPlacement',
@@ -507,8 +509,77 @@ async function periodicCreation(note = firstParent, extraFiles = {}, configure) 
 		contractVersion: 1, requestId: crypto.randomUUID(), kind: 'mutation-apply', plan,
 		idempotencyKey: request.idempotencyKey, authorization: request.authorization, acknowledgements: [],
 	}, { recoveryOnly, dispatch: async () => {} });
-	return { ...f, plan, apply, seriesStore };
+	return { ...f, plan, apply, seriesStore, preview: () => probe.previewAgentRuntimeTaskWorkflowExecution(request) };
 }
+
+test('index recovery aligns task preview and apply without blocking completed receipts', async () => {
+	for (const review of [false, true]) {
+		for (const kind of ['update', 'move', 'delete', 'periodic']) {
+			const f = kind === 'update' ? await fixture() : kind === 'periodic' ? await periodicCreation()
+				: await hierarchy({ 'Test.md': [a, b, c].join('\n') }, kind === 'delete' ? undefined : []);
+			const { plan } = await f.preview();
+			assert.ok(plan);
+			const run = () => kind === 'periodic' ? f.apply() : f.apply(plan, kind !== 'update');
+			const { indexer } = f;
+			const recover = () => {
+				indexer.recoveryRequired = true;
+				indexer.recovery = { attempt: 1 };
+				indexer.recoveryNeedsReview = review;
+			};
+			recover();
+			const expected = review ? 'index-review-required' : 'index-recovering';
+			assert.equal(indexer.getLiveReadAuthoritySnapshot().recoveryStatus, expected.slice(6));
+			const before = { ...f.stats };
+			const denied = await f.preview();
+			assert.equal(denied.error?.code, expected, kind);
+			assert.equal(denied.error.retryable, false);
+			assert.equal(denied.plan, undefined);
+			const pending = await run();
+			assert.equal(pending.error?.code, expected, kind);
+			assert.equal(pending.mutationMayHaveApplied, false);
+			assert.equal(pending.retryAllowed, false);
+			assert.deepEqual(f.stats, before);
+			indexer.recoveryRequired = indexer.recoveryNeedsReview = false;
+			indexer.recovery = null;
+			const applied = await run();
+			assert.equal(applied.status, 'applied', applied.error?.reason);
+			recover();
+			const committed = { ...f.stats };
+			assert.equal((await run()).status, 'already-applied');
+			assert.deepEqual(f.stats, committed);
+		}
+	}
+});
+
+test('recovery during final preview or journal readback cannot produce a plan or start a write', async () => {
+	for (const kind of ['update', 'move', 'delete', 'periodic']) {
+		const f = kind === 'update' ? await fixture() : kind === 'periodic' ? await periodicCreation()
+			: await hierarchy({ 'Test.md': [a, b, c].join('\n') }, kind === 'delete' ? undefined : []);
+		const { plan } = await f.preview();
+		const run = () => kind === 'periodic' ? f.apply() : f.apply(plan, kind !== 'update');
+		const interrupt = (owner, key) => {
+			const original = owner[key];
+			owner[key] = async (...args) => {
+				const result = await original.call(owner, ...args);
+				owner[key] = original;
+				f.indexer.recoveryRequired = true;
+				return result;
+			};
+		};
+		if (kind === 'periodic') interrupt(f.probe, 'prepareAgentRuntimeIdentityGraphSteps');
+		else interrupt(f.gateway.ports, 'prepareMutation');
+		assert.equal((await f.preview()).error?.code, 'index-review-required', kind);
+		f.indexer.recoveryRequired = false;
+		if (kind === 'update') interrupt(f.gateway.ports, 'prepareMutation');
+		else interrupt(f.store, 'lookupJournal');
+		const stopped = await run();
+		assert.equal(stopped.error?.code, 'index-review-required', kind);
+		assert.equal(stopped.mutationMayHaveApplied, false);
+		assert.equal(f.stats.writes, 0);
+		f.indexer.recoveryRequired = false;
+		assert.equal((await run()).status, 'applied', kind);
+	}
+});
 
 test('periodic first child seals the final line and rendered digest after File Task header expansion', async () => {
 	const f = await periodicCreation();
@@ -561,6 +632,20 @@ test('periodic creation resumes a written ancestor or an unreceipted child exact
 		assert.equal(f.stats.writes, stop === 'ancestor' ? 1 : 2);
 		f.store.persistJournal = checkpoint;
 		f.store.finalizeReceiptAfterApplyAdmission = finalize;
+		if (stop === 'ancestor') {
+			const claim = f.store.claimJournal.bind(f.store);
+			f.store.claimJournal = async (...args) => {
+				const owned = await claim(...args);
+				f.indexer.recoveryRequired = true;
+				return owned;
+			};
+			const blocked = await f.apply(true);
+			assert.equal(blocked.status, 'outcome-unknown');
+			assert.equal(blocked.retryAllowed, false);
+			assert.equal(f.stats.writes, 1);
+			f.store.claimJournal = claim;
+			f.indexer.recoveryRequired = false;
+		}
 		const recovered = await f.apply(true);
 		assert.equal(recovered.status, 'applied', recovered.error?.reason);
 		assert.equal(recovered.groupResults[0].resourceRevisions.length, 2);

@@ -117,7 +117,7 @@ async function executionHost() {
    if(next.content===null)f.files.delete(step.resourceKey);else f.files.set(step.resourceKey,next.content);sourceWrites++;return true;
   },
   verifyAgentRuntimeIdentityPlanAfterState:async(_plan:unknown,steps?:GraphTransactionJournalStepV1[])=>!!steps&&steps.filter(s=>s.resourceKind==='task-source').every(s=>f.files.get(s.resourceKey)===s.after.content),
-  indexer:{getTaskSnapshot:()=>null,getAllOperonIds:()=>new Set(),isAutomationSourceCurrent:()=>false,reindexAffectedSources:async()=>{}},awaitAgentRuntimeSettlement:async()=>{},reindexAgentRuntimeGraphCommittedPrefix:async()=>{},
+  indexer:{getIndexRecoveryStatus:()=>undefined,getTaskSnapshot:()=>null,getAllOperonIds:()=>new Set(),isAutomationSourceCurrent:()=>false,reindexAffectedSources:async()=>{}},awaitAgentRuntimeSettlement:async()=>{},reindexAgentRuntimeGraphCommittedPrefix:async()=>{},
  });
  const apply={...executionFixture().apply,plan,idempotencyKey:f.request.idempotencyKey};
  return {...f,plan,apply,definitions:()=>definitions,writes:()=>sourceWrites,journal:()=>journal,setFailure(value:boolean){failSource=value;},run:(recoveryOnly=false)=>f.host.applyAgentRuntimeIdentityCreation(apply,{recoveryOnly,dispatch:async()=>{}})};
