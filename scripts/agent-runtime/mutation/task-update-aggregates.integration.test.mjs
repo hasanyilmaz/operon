@@ -748,10 +748,10 @@ test('clearing an estimate also clears a stale leaf total', async () => {
 	assert.equal(f.get(root).totalEstimate, '900');
 });
 
-test('after YAML growth, allowed modified-time drift uses the committed child line', async () => {
+test('after YAML growth, allowed modified-time drift uses the committed child line', async (t) => {
+	t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 10) });
 	const header = yaml.replace('totalEstimate: 1200', 'externalTime: 2026-12-01T10:00:00');
 	const f = await fixture(single, { 'Test.md': header + '\n' + c });
-	f.gateway.ports.nowEpochMs = () => new Date(2026, 11, 22, 10).getTime();
 	f.probe.app.plugins = {
 		getPlugin: (id) => (id === 'update-time' ? { settings: { updatedPropertyName: 'externalTime' } } : null),
 	};
