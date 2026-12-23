@@ -15,15 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Editing a task note now skips unnecessary timer and sidebar refreshes, so you can make consecutive edits with less delay.
 - Operon prepares less index data when you edit a task, reducing pauses between changes in large vaults.
 - **Agent task edits** finish faster. Operon reuses the latest scan of each updated note and checks again if its contents change during the save.
-- **Auto** rules skip unrelated edits. For example, changing **Scheduled** no longer makes a rule that watches **Type** scan your tasks.
+- **Auto** rules share checks for identical triggers and skip unrelated edits. For example, changing **Scheduled** no longer makes a rule that watches **Type** scan your tasks.
 
 ### Changed
 
-- When you create or edit tasks, **Auto** acts only on tasks that start matching the trigger group and meet the rule’s **Scope**. Entering Scope alone no longer triggers a run.
-- Saving or enabling an **Auto** rule checks existing matches once. Rules with relative date triggers also check current matches when you open the vault, except for rules that move files.
+- **Auto** acts only on tasks that start matching the trigger group and meet the rule’s **Scope**. This includes indirect changes, such as a task becoming unblocked when you finish its last blocker. Entering Scope alone no longer triggers a run.
+- **Auto** checks existing matches once when you create an active rule, enable a rule, or save changes to its scope, triggers, or actions. Renaming a rule alone skips this check.
+- When you open the vault, **Auto** checks current matches for relative date triggers, except in rules that move files. When the day changes, only newly matching tasks qualify, even if your device was asleep.
 
 ### Fixed
 
+- Fixed an issue that could leave the task index stuck in recovery if a sync read stalled or a scheduled retry never ran.
 - Saving a note in an excluded folder no longer interrupts agent searches or invalidates the next page of task results. ([#382](https://github.com/hasanyilmaz/operon/issues/382))
 - Fixed a mobile **Kanban** issue where lifting your finger from **+** could hide the button before the task menu opened.
 - Fixed a delay that could block further edits when an agent saved a time entry during an index refresh. Operon now checks only the related task hierarchy when calculating totals.
