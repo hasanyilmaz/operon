@@ -234,6 +234,7 @@ export type CachedIndexLoadResult =
 
 export interface IndexV8ReadStore {
 	load(): Promise<IndexV8LoadResult>;
+	load(verifiedManifest: string | undefined): Promise<IndexV8LoadResult | undefined>;
 	stillMissingShard?(base: Extract<IndexV8LoadResult, { status: 'incomplete' }>): Promise<boolean>;
 	manifestPayloadMatches?(expectedPayload: string): Promise<boolean>;
 	planCleanup?(): Promise<IndexV8CleanupPlan>;
@@ -533,8 +534,8 @@ export class OperonIndexer {
 		// Read after any queued write has finished postflight and adopted its baseline.
 		const loaded = await this.enqueueIndexOperation(async () => {
 			if (this.shuttingDown || this.recoveryRequired) return;
-			const current = await store.load();
-			if (current.status !== 'loaded') return current;
+			const current = await store.load(writer.verifiedBaseline?.manifestPayload);
+			if (current?.status !== 'loaded') return current;
 			if (store.manifestPayloadMatches && !await store.manifestPayloadMatches(current.manifestPayload)) return current;
 			if (writer.isVerifiedBaseline(current.manifestPayload)) return;
 			if (this.getIndexV8RuntimePhase() === 'idle' && this.isRamSettled()

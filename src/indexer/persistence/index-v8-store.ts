@@ -264,8 +264,9 @@ export class IndexV8Store {
 	private readonly ioConcurrency: number;
 	private readonly collectLoadMetrics: boolean | undefined;
 	private readonly recoveryRequiredPath: string;
-	private readonly verifiedShardFingerprints = new Map<string, { sha256: string; bytes: number; mtimeMs: number }>();
+	private readonly verifiedShardFingerprints = new Map<IndexV8ShardId, { sha256: string; bytes: number; mtimeMs: number }>();
 	private verifiedSnapshotId: string | null = null;
+	private pendingLocalManifest?: string;
 
 	constructor(
 		private readonly adapter: DataAdapter,
@@ -282,7 +283,12 @@ export class IndexV8Store {
 		}
 	}
 
-	async load(): Promise<IndexV8LoadResult> {
+	/** Only the monitor can consume an incremental commit's verified echo. */
+	async load(verifiedManifest: string | undefined): Promise<IndexV8LoadResult | undefined>;
+	async load(): Promise<IndexV8LoadResult>;
+	async load(verifiedManifest?: string): Promise<IndexV8LoadResult | undefined> {
+		const local = this.pendingLocalManifest;
+		this.pendingLocalManifest = undefined;
 		const collectTimings = this.collectLoadMetrics ?? isOperonEnginePerfDebugEnabled();
 		const startedAt = collectTimings ? enginePerfNow() : 0;
 		const metrics: IndexV8LoadMetrics = {
@@ -334,6 +340,7 @@ export class IndexV8Store {
 				return this.finishLoad(this.codecFailure(error, metrics), startedAt);
 			}
 
+			const localEcho = manifestPayload === local && manifestPayload === verifiedManifest;
 			const missingShardIds: IndexV8ShardId[] = [];
 			const shardPhaseStartedAt = collectTimings ? enginePerfNow() : 0;
 			const pipelineConcurrency = Math.min(this.ioConcurrency, MAX_LOAD_PIPELINE_CONCURRENCY);
@@ -350,6 +357,7 @@ export class IndexV8Store {
 				if (stat.type !== 'file' || stat.size > INDEX_V8_MAX_SHARD_BYTES || stat.size !== descriptor.bytes) {
 					throw new IndexV8CodecError(`Shard byte count mismatch: ${descriptor.shardId}`);
 				}
+				if (localEcho && this.matchesVerifiedShard(descriptor, stat.mtime)) return null;
 				const readStartedAt = collectTimings ? enginePerfNow() : 0;
 				const bytes = await this.adapter.readBinary(path);
 				if (collectTimings) metrics.shardReadMs = (metrics.shardReadMs ?? 0) + enginePerfNow() - readStartedAt;
@@ -365,11 +373,7 @@ export class IndexV8Store {
 				}
 				try {
 					const validated = await validateIndexV8ShardBinaryPayload(descriptor, bytes);
-					this.verifiedShardFingerprints.set(path, {
-						sha256: descriptor.sha256,
-						bytes: descriptor.bytes,
-						mtimeMs: stat.mtime,
-					});
+					this.verifiedShardFingerprints.set(descriptor.shardId, { sha256: descriptor.sha256, bytes: descriptor.bytes, mtimeMs: stat.mtime });
 					if (collectTimings) metrics.shardValidationPasses = (metrics.shardValidationPasses ?? 0) + 1;
 					return validated;
 				} finally {
@@ -405,6 +409,12 @@ export class IndexV8Store {
 					missingShardIds,
 					metrics,
 				}, startedAt);
+			}
+
+			if (localEcho) {
+				// A peer may have replaced the manifest while we checked the shards.
+				if (await this.manifestPayloadMatches(manifestPayload)) return;
+				return this.load();
 			}
 
 			try {
@@ -687,9 +697,7 @@ export class IndexV8Store {
 
 			const changedIds = new Set(changedDescriptors.map(descriptor => descriptor.shardId));
 			const reusedDescriptors = candidateManifest.shards.filter(descriptor => !changedIds.has(descriptor.shardId));
-			await mapBounded(reusedDescriptors, this.ioConcurrency, async descriptor => {
-				await this.verifyReusedShard(descriptor);
-			});
+			await mapBounded(reusedDescriptors, this.ioConcurrency, descriptor => this.verifyShard(descriptor));
 
 			const shardStartedAt = enginePerfNow();
 			const outcomes = await mapBounded(changedDescriptors, this.ioConcurrency, async descriptor => (
@@ -736,18 +744,8 @@ export class IndexV8Store {
 
 			const postflightStartedAt = enginePerfNow();
 			try {
-				await mapBounded(changedDescriptors, this.ioConcurrency, async descriptor => {
-					const payload = await this.readOptionalBounded(
-						this.getShardPath(descriptor.shardId, descriptor.sha256),
-						INDEX_V8_MAX_SHARD_BYTES,
-						`Shard ${descriptor.shardId} exceeds the storage size limit`,
-					);
-					if (payload === null) throw new IndexV8CodecError(`Missing changed shard: ${descriptor.shardId}`);
-					await validateIndexV8ShardPayload(descriptor, payload);
-				});
-				await mapBounded(reusedDescriptors, this.ioConcurrency, async descriptor => {
-					await this.verifyReusedShard(descriptor);
-				});
+				await mapBounded(candidateManifest.shards, this.ioConcurrency, descriptor =>
+					this.verifyShard(descriptor, changedIds.has(descriptor.shardId)));
 			} catch {
 				await this.restoreManifestBestEffort(
 					sealedInput.expectedBaseManifestPayload,
@@ -757,6 +755,7 @@ export class IndexV8Store {
 			}
 			const postflightMs = enginePerfNow() - postflightStartedAt;
 
+			if (manifestWritten) this.pendingLocalManifest = sealedInput.manifestPayload;
 			const written = outcomes.filter(outcome => outcome.written);
 			const result: IndexV8CommitResult = {
 				status: written.length === 0 && !manifestWritten ? 'unchanged' : 'committed',
@@ -1421,20 +1420,24 @@ export class IndexV8Store {
 		}
 	}
 
-	private async verifyReusedShard(descriptor: IndexShardDescriptorV8): Promise<void> {
+	// Both callers check file type and byte count first. Keep only the latest version per shard.
+	private matchesVerifiedShard(descriptor: IndexShardDescriptorV8, mtime: number): boolean {
+		const cached = this.verifiedShardFingerprints.get(descriptor.shardId);
+		return cached?.sha256 === descriptor.sha256 && cached.bytes === descriptor.bytes && cached.mtimeMs === mtime;
+	}
+
+	private async verifyShard(descriptor: IndexShardDescriptorV8, changed = false): Promise<void> {
 		const path = this.getShardPath(descriptor.shardId, descriptor.sha256);
 		const stat = await this.adapter.stat(path);
 		if (!stat || stat.type !== 'file' || stat.size !== descriptor.bytes || stat.size > INDEX_V8_MAX_SHARD_BYTES) {
-			throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', `Reused shard ${descriptor.shardId} is missing or changed`);
+			throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', `Shard ${descriptor.shardId} is missing or changed`);
 		}
-		const cached = this.verifiedShardFingerprints.get(path);
-		if (cached && cached.sha256 === descriptor.sha256 && cached.bytes === descriptor.bytes && cached.mtimeMs === stat.mtime) return;
+		if (!changed && this.matchesVerifiedShard(descriptor, stat.mtime)) return;
 		try {
-			const bytes = await this.adapter.readBinary(path);
-			await validateIndexV8ShardBinaryPayload(descriptor, bytes);
-			this.verifiedShardFingerprints.set(path, { sha256: descriptor.sha256, bytes: descriptor.bytes, mtimeMs: stat.mtime });
+			await validateIndexV8ShardBinaryPayload(descriptor, await this.adapter.readBinary(path));
+			this.verifiedShardFingerprints.set(descriptor.shardId, { sha256: descriptor.sha256, bytes: descriptor.bytes, mtimeMs: stat.mtime });
 		} catch {
-			throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', `Reused shard ${descriptor.shardId} fingerprint changed`);
+			throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', `Shard ${descriptor.shardId} fingerprint changed`);
 		}
 	}
 

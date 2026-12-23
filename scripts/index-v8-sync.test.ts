@@ -501,7 +501,8 @@ async function testReusedShardFingerprintCache(): Promise<void> {
 		changedShardPayloads: changedShardPayloads(base, first),
 	});
 	const normalReuseOperations = adapter.operations.slice(operationStart);
-	equal(normalReuseOperations.filter(operation => operation.startsWith('readBinary:')).length, 0);
+	const firstChanged = first.manifest.shards.find(shard => shard.shardId === getIndexV8ShardId(changedPath))!;
+	deepEqual(normalReuseOperations.filter(op => op.startsWith('readBinary:')), ['readBinary:' + paths.rootPath + '/' + firstChanged.path]);
 
 	const secondData = structuredClone(firstData);
 	mutateSource(secondData, changedPath, ' second');
@@ -695,6 +696,54 @@ async function testEquivalentPublicationGuards(): Promise<void> {
 	equal(indexer.getIndexV8RuntimePhase(), 'recovery-required');
 	equal(adapter.files.get(paths.manifestPath), invalid.manifestPayload);
 	deepEqual(indexWrites(adapter), [], 'invalid scan provenance must not be adopted or overwritten');
+}
+
+async function testLocalManifestEcho(): Promise<void> {
+	for (const scenario of ['local', 'peer', 'missing', 'corrupt', 'race', 'touched']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const { indexer, file, edit, counts, writer } = syncDevice(adapter);
+		await indexer.fullReindex();
+		edit('- [ ] Edited {{operonId:: child19}}');
+		await indexer.reindexFilePath(file.path);
+		await indexer.flushPendingPersist();
+		const local = adapter.files.get(paths.manifestPath)!;
+		const manifest = decodeIndexV8Manifest(local);
+		const path = paths.rootPath + '/' + manifest.shards.find(shard => shard.sourceCount > 0)!.path;
+		if (scenario === 'missing') adapter.deleteFile(path);
+		if (scenario === 'touched') adapter.setFile(path, adapter.files.get(path)!, adapter.mtimes.get(path)! + 1);
+		if (scenario === 'corrupt') {
+			const payload = adapter.files.get(path)!;
+			adapter.setFile(path, '!' + payload.slice(1), adapter.mtimes.get(path)! + 1);
+		}
+		if (scenario === 'peer') await publishSameContent(adapter, DEVICE_A_TIME);
+		if (scenario === 'race') {
+			adapter.afterRead = key => {
+				if (key !== paths.manifestPath) return;
+				adapter.afterRead = null;
+				adapter.setFile(key, 'invalid');
+			};
+		}
+		adapter.operations.length = 0;
+		await indexer.observeIndexV8ManifestChange();
+		const reads = () => adapter.operations.filter(op => op.startsWith('readBinary:') || op.startsWith('read:' + paths.shardsPath)).length;
+		deepEqual(indexWrites(adapter), [], scenario);
+		if (scenario === 'local') {
+			equal(reads(), 0, 'a verified local edit must not reload the shards');
+			equal(counts.scans, 1);
+			equal(counts.waits, 0);
+			equal(indexer.getIndexV8RuntimePhase(), 'idle');
+			await indexer.observeIndexV8ManifestChange();
+			equal(reads(), manifest.shards.length, 'only the first observation can reuse local postflight');
+		} else if (scenario === 'touched') {
+			equal(reads(), 1, 'revalidate only the shard that changed since postflight');
+			equal(indexer.getIndexV8RuntimePhase(), 'idle');
+		} else if (scenario === 'peer') {
+			equal(reads(), manifest.shards.length, 'validate a peer publication in full');
+			check(writer.isVerifiedBaseline(adapter.files.get(paths.manifestPath)!));
+		} else {
+			equal(indexer.getIndexV8RuntimePhase(), 'recovery-required', scenario);
+		}
+	}
 }
 
 async function testMonitorDuringCommit(): Promise<void> {
@@ -1632,6 +1681,7 @@ async function run(): Promise<void> {
 	await testEquivalentPublicationsConverge();
 	await testRebuildVerifiesCurrentSnapshot();
 	await testEquivalentPublicationGuards();
+	await testLocalManifestEcho();
 	await testMonitorDuringCommit();
 	await testRecoverInSession();
 	await testPeerWhileHealthy();
@@ -1670,6 +1720,7 @@ async function run(): Promise<void> {
 			'equivalent-publications-and-incremental-follow-up',
 			'full-rebuild-disk-integrity-and-late-winner',
 			'pending-local-edit-and-invalid-provenance',
+			'local-manifest-echo-and-peer-revalidation',
 			'monitor-and-edit-during-commit',
 			'late-shard-recovery-without-restart',
 			'peer-before-markdown-on-monitor-and-cas',
