@@ -28,15 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed 995 index sync checks and verified that four alternating device restarts caused no repeat index writes.
-- Passed 5,381 local regression checks and verified recovery guidance in all 12 supported languages.
-- Passed 41 native CLI transport tests and verified consistent recovery guidance across seven read operations.
-- Passed 122 receipt and recovery tests. Each of 10 daily and weekly note scenarios produced one task write.
-- Verified daily and weekly task creation in three time zones. A preview of 64 tasks in one note read that note once.
-- Verified 12 parent and deletion scenarios in three time zones. Rechecking each completed plan caused no additional writes or index scans.
-- Tested three tasks in Obsidian through the **CLI** and **Markdown**. Both workflows kept reminders intact during edits and restored the weekly note’s original task totals after deletion.
-- Verified that queries over notes with 41 and 89 tasks completed in one attempt without reindexing unchanged notes.
-- Verified that eight YAML task ID examples loaded on the first attempt and that replaying edits and time entries caused no duplicate writes.
+- Passed **5,381/5,381** local regression tests.
 
 ## [4.11.2] - 2026-12-23
 
