@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
-- Hover over a cell in a collapsed **Kanban** column or swimlane to add a task with **+** without expanding the board. ([#376](https://github.com/hasanyilmaz/operon/issues/376))
+- Add a task without expanding a **Kanban** column or swimlane. Hover over the cell on desktop or tap it on mobile, then select **+**. ([#376](https://github.com/hasanyilmaz/operon/issues/376))
 - When Operon opens with a verified index, you can keep editing tasks while the optional full startup scan checks your notes.
 - After you edit a task, Operon can check for synced changes without rereading the entire task index, reducing pauses between edits.
 - Editing a task note now skips unnecessary timer and sidebar refreshes, so you can make consecutive edits with less delay.
@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed a mobile **Kanban** issue where lifting your finger from **+** could hide the button before the task menu opened.
 - Fixed a delay that could block further edits when an agent saved a time entry during an index refresh. Operon now checks only the related task hierarchy when calculating totals.
 - Subtasks now count toward their parent's totals even if the parent ID has extra spaces around it in the note's properties.
 - Fixed parent tasks keeping outdated time estimates and date ranges after an agent edited one or more subtasks. Date ranges expand only when automatic expansion is enabled.
@@ -38,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,368/5,368** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
+- Passed **5,372/5,372** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
 - Passed **712** index sync checks, including edits during startup scans and updates from another device.
 - Passed **40/40** CLI transport tests and verified that task edit prechecks use the same read channel in development and production builds.
 

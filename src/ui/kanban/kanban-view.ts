@@ -2554,6 +2554,13 @@ export class KanbanView extends ItemView {
 			const target = asHTMLElement(event.target, boardEl);
 			if (!target) return;
 
+			if (boardEl.classList.contains('is-mobile-layout') && target.matches('.operon-kanban-cell.is-collapsed')) {
+				if (this.draggedCardContext || this.poolDragActive) return;
+				if (this.cellQuickAddCleanups.has(target)) this.clearCellQuickAdd(target);
+				else this.showCollapsedQuickAdd(target, boardEl);
+				return;
+			}
+
 			const descendantToggle = target.closest<HTMLButtonElement>('.operon-kanban-descendant-toggle');
 			if (descendantToggle && !descendantToggle.disabled) {
 				const card = descendantToggle.closest<HTMLElement>('.operon-kanban-card');
@@ -2731,15 +2738,10 @@ export class KanbanView extends ItemView {
 			if (isTouchLikeAxisPointer(event)) return;
 			const cell = resolveCellFromTarget(event.target);
 			activateCellAxis(cell);
-			// Collapsed cells skip card materialization. Bind only the hovered cell.
-			if (!cell?.classList.contains('is-collapsed') || this.draggedCardContext
-				|| boardEl.classList.contains('is-mobile-layout') || this.cellQuickAddCleanups.has(cell)) return;
-			const board = this.lastRenderedBoard;
-			if (!board) return;
-			const { kanbanStatusId, kanbanLaneKey } = cell.dataset;
-			const column = board.columns.find(item => item.statusId === kanbanStatusId);
-			const lane = board.lanes.find(item => item.key === kanbanLaneKey);
-			if (column && lane) this.bindCellQuickAdd(cell, column, lane, board.preset, boardEl);
+			if (cell?.classList.contains('is-collapsed') && !this.draggedCardContext
+				&& !boardEl.classList.contains('is-mobile-layout') && !this.cellQuickAddCleanups.has(cell)) {
+				this.showCollapsedQuickAdd(cell, boardEl);
+			}
 		});
 		boardEl.addEventListener('pointerout', event => {
 			if (isTouchLikeAxisPointer(event)) return;
@@ -4114,6 +4116,16 @@ export class KanbanView extends ItemView {
 		this.scheduleOptimisticMoveExpiryRender();
 	}
 
+	// Collapsed cells skip materialization. Only bind the cell being hovered or tapped.
+	private showCollapsedQuickAdd(cell: HTMLElement, boardEl: HTMLElement): void {
+		const board = this.lastRenderedBoard;
+		if (!board) return;
+		const { kanbanStatusId, kanbanLaneKey } = cell.dataset;
+		const column = board.columns.find(item => item.statusId === kanbanStatusId);
+		const lane = board.lanes.find(item => item.key === kanbanLaneKey);
+		if (column && lane) this.bindCellQuickAdd(cell, column, lane, board.preset, boardEl);
+	}
+
 	private bindCellQuickAdd(
 		cell: HTMLElement,
 		column: KanbanColumn,
@@ -4131,12 +4143,13 @@ export class KanbanView extends ItemView {
 				type: 'button',
 			},
 		});
-		const desktopIcon = button.createSpan('operon-kanban-cell-add-icon is-desktop-icon');
-		setIcon(desktopIcon, 'plus');
-		if (!desktopIcon.querySelector('svg')) {
-			desktopIcon.setText('+');
+		const mobileCollapsed = collapsedBoard?.classList.contains('is-mobile-layout');
+		if (!mobileCollapsed) {
+			const desktopIcon = button.createSpan('operon-kanban-cell-add-icon is-desktop-icon');
+			setIcon(desktopIcon, 'plus');
+			if (!desktopIcon.querySelector('svg')) desktopIcon.setText('+');
 		}
-		if (!collapsedBoard) {
+		if (!collapsedBoard || mobileCollapsed) {
 			const mobileIcon = button.createSpan('operon-kanban-cell-add-icon is-mobile-icon');
 			setIcon(mobileIcon, 'plus');
 			if (!mobileIcon.querySelector('svg')) mobileIcon.setText('+');
@@ -4248,6 +4261,8 @@ export class KanbanView extends ItemView {
 		};
 
 		const handlePointerLeave = (): void => {
+			// A touch release can send pointerleave before the button click.
+			if (isMobileQuickAddLayout()) return;
 			if (collapsedBoard) this.clearCellQuickAdd(cell);
 			else setVisible(false);
 		};
@@ -4265,6 +4280,7 @@ export class KanbanView extends ItemView {
 			clearAxisHighlight();
 		};
 		if (collapsedBoard) {
+			if (mobileCollapsed) this.hideCellQuickAdds(collapsedBoard);
 			setVisible(true);
 		} else {
 			cell.addEventListener('click', handleMobileCellClick);
@@ -4272,8 +4288,10 @@ export class KanbanView extends ItemView {
 			cell.addEventListener('dragstart', handleDragStart);
 			cell.addEventListener('drop', handleDrop);
 		}
-		cell.addEventListener('pointermove', updateFromPointer);
-		cell.addEventListener('pointerleave', handlePointerLeave);
+		if (!mobileCollapsed) {
+			cell.addEventListener('pointermove', updateFromPointer);
+			cell.addEventListener('pointerleave', handlePointerLeave);
+		}
 		this.cellQuickAddCleanups.set(cell, () => {
 			if (!collapsedBoard) {
 				cell.removeEventListener('click', handleMobileCellClick);
@@ -4281,8 +4299,10 @@ export class KanbanView extends ItemView {
 				cell.removeEventListener('dragstart', handleDragStart);
 				cell.removeEventListener('drop', handleDrop);
 			}
-			cell.removeEventListener('pointermove', updateFromPointer);
-			cell.removeEventListener('pointerleave', handlePointerLeave);
+			if (!mobileCollapsed) {
+				cell.removeEventListener('pointermove', updateFromPointer);
+				cell.removeEventListener('pointerleave', handlePointerLeave);
+			}
 			overlay.remove();
 			cell.classList.remove('is-add-hotspot-active');
 		});
@@ -4306,6 +4326,10 @@ export class KanbanView extends ItemView {
 	}
 
 	private hideCellQuickAdd(cell: HTMLElement): void {
+		if (cell.classList.contains('is-collapsed') && cell.closest('.operon-kanban-board.is-mobile-layout')) {
+			this.clearCellQuickAdd(cell);
+			return;
+		}
 		cell.classList.remove('is-add-hotspot-active');
 		const overlay = cell.querySelector<HTMLElement>('.operon-kanban-cell-add-overlay');
 		overlay?.classList.remove('is-visible');
@@ -4697,6 +4721,8 @@ export class KanbanView extends ItemView {
 			root.classList.toggle('is-mobile-layout', mobileLayout);
 			boardEl.classList.toggle('is-mobile-layout', mobileLayout);
 			if (mobileLayoutChanged) {
+				const cell = boardEl.querySelector('.operon-kanban-cell.is-collapsed .operon-kanban-cell-add-overlay')?.parentElement;
+				if (cell) this.clearCellQuickAdd(cell);
 				this.markDirty();
 				return;
 			}
