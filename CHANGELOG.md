@@ -37,8 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,363/5,363** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
+- Passed **5,365/5,365** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
 - Passed **712** index sync checks, including edits during startup scans and updates from another device.
+- Passed **40/40** CLI transport tests and verified that task edit prechecks use the same read channel in development and production builds.
 
 ## [4.11.1] - 2026-12-21
 
