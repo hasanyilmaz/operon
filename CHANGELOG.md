@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Passed 122 receipt and recovery tests. Each of 10 daily and weekly note scenarios produced one task write.
 - Verified daily and weekly task creation in three time zones. A preview of 64 tasks in one note read that note once.
 - Verified 12 parent and deletion scenarios in three time zones. Rechecking each completed plan caused no additional writes or index scans.
+- Tested three tasks in Obsidian through the **CLI** and **Markdown**. Both workflows kept reminders intact during edits and restored the weekly note’s original task totals after deletion.
 
 ## [4.11.2] - 2026-12-23
 
