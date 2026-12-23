@@ -7,7 +7,7 @@ import {DEFAULT_SETTINGS} from '../../../src/types/settings';
 import {buildTaskCreationPolicyV1} from '../../../src/agent-runtime/extensions/task-creation-v1/policy';
 import {prepareRuntimeTaskCreationV1,type RuntimeTaskCreationAdapterPortsV1} from '../../../src/agent-runtime/runtime/task-creation-adapter';
 import {sha256HexV1} from '../../../src/agent-runtime/contracts/v1/canonical';
-import {decodeRoutedTaskCreationPlanV1} from '../../../src/agent-runtime/extensions/task-creation-v1/decode';
+import {decodeRoutedTaskCreationMutationResultV1,decodeRoutedTaskCreationPlanV1} from '../../../src/agent-runtime/extensions/task-creation-v1/decode';
 import type {GraphTransactionJournalStepV1} from '../../../src/agent-runtime/runtime/receipts/graph-transaction-journal';
 import {executionFixture} from './execution.test';
 const now='2026-11-07T12:00:00.000Z';
@@ -104,7 +104,12 @@ async function executionHost() {
 import {applyCreationDefinitionStepV1,verifyRetainedCreationDefinitionsV1} from '../../../src/agent-runtime/extensions/task-creation-v1/definition-journal';
 test('Plugin apply uses approved journal, registers definitions first and replays receipt without a second write',async()=>{
  const f=await executionHost();const result=await f.run();assert.equal(result.status,'applied',JSON.stringify(result));assert.equal(f.writes(),1);assert.equal(f.definitions()?.entries[0].sourceName,'score');assert.equal(f.journal(),null);
- assert.equal((await f.run()).status,'already-applied');assert.equal(f.writes(),1);
+ assert.ok(decodeRoutedTaskCreationMutationResultV1(result).ok);
+ const replay=await f.run();
+ assert.equal(replay.status,'already-applied');
+ assert.ok(decodeRoutedTaskCreationMutationResultV1(replay).ok);
+ assert.deepEqual(replay.receipt,{...result.receipt,terminalOutcome:'already-applied'});
+ assert.equal(f.writes(),1);
 });
 test('Plugin rejects changed settings or source before definition and task writes',async()=>{
  for(const change of ['settings','specific-heading','source','template','types'] as const){

@@ -58,6 +58,7 @@ globalThis.__operonAgentRuntimeCoreTestRun = run();
 async function run(): Promise<void> {
 	testLifecycleAndAdmission();
 	testIdentityGraphSourceBeforeContent();
+	testIdentityGraphResultOrder();
 	await testIdentityGraphModifiedTimeSettlement();
 	await testTaskSourceWriteReindex();
 	await testFrozenFacadeAndHealth();
@@ -118,6 +119,34 @@ function graphStep(
 			? { state: 'absent', digest: sha256HexV1(`absent:${resourceKey}`), content: null }
 			: { state: 'present', digest: sha256HexV1(afterContent), content: afterContent },
 	};
+}
+
+function testIdentityGraphResultOrder(): void {
+	const first = graphStep('First.md', 'first');
+	const second = graphStep('Second.md', 'second');
+	const series = graphStep('series-1', 'series', 'repeat-series');
+	const internal = graphStep('definitions', '{}', 'inline-property-definitions');
+	const groups = [
+		{ groupId: 'group-1', order: 0, resources: [
+			{ resourceKind: 'repeat-series' as const, resourceKey: series.resourceKey },
+			{ resourceKind: 'task-source' as const, resourceKey: first.resourceKey },
+		] },
+		{ groupId: 'group-2', order: 1, resources: [{ resourceKind: 'task-source' as const, resourceKey: second.resourceKey }] },
+	];
+	const seriesRevision = sha256HexV1('series-store');
+	const build = (...steps: GraphTransactionJournalStepV1[]) => buildRuntimeIdentityGraphGroupResultsV1(groups, steps, seriesRevision);
+	assert.deepEqual(build(internal, second, first, series), [
+		{ groupId: 'group-1', status: 'committed', resourceRevisions: [
+			{ ...groups[0].resources[0], revision: seriesRevision },
+			{ ...groups[0].resources[1], revision: first.after.digest },
+		] },
+		{ groupId: 'group-2', status: 'committed', resourceRevisions: [
+			{ ...groups[1].resources[0], revision: second.after.digest },
+		] },
+	]);
+	assert.equal(build(first, second), null, 'a missing series has no proof');
+	assert.equal(build(first, second, series, graphStep('Extra.md', 'extra')), null, 'extra sources cannot be hidden');
+	assert.equal(build(first, second, series, first), null, 'duplicate observations are ambiguous');
 }
 
 async function testIdentityGraphModifiedTimeSettlement(): Promise<void> {
@@ -192,9 +221,11 @@ async function testIdentityGraphModifiedTimeSettlement(): Promise<void> {
 		)).ok, true, `${exactOrigin} accepts only the exact sealed state`);
 	}
 	const groupResults = buildRuntimeIdentityGraphGroupResultsV1(
+		[{ groupId: 'group-1', order: 0, resources: [{ resourceKind: 'task-source', resourceKey: 'Task.md' }] }],
 		reconciled.observedSteps,
 		sha256HexV1('repeat-revision'),
 	);
+	assert.ok(groupResults);
 	assert.equal(
 		groupResults[0]?.resourceRevisions?.[0]?.revision,
 		sha256HexV1(observed),

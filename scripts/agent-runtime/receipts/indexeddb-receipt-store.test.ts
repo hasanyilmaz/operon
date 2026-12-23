@@ -1,5 +1,6 @@
 import { canonicalJsonV1, toJsonValueV1, computeReceiptTargetDigestV1 } from '../../../src/agent-runtime/contracts/v1/canonical';
-import { sourceRevisionForTaskCreationV1 } from '../../../src/agent-runtime/runtime/task-creation-adapter';
+import { decodeTaskWorkflowApplyRequestExtensionV1, decodeTaskWorkflowMutationResultExtensionV1 } from '../../../src/agent-runtime/extensions/task-workflows-v1/decode';
+import { sealPeriodicNoteCreatePreviewResultV1, sourceRevisionForTaskCreationV1 } from '../../../src/agent-runtime/runtime/task-creation-adapter';
 import { sealCheckboxOwnershipPlanV1, checkboxOwnershipExecutionKeyV1, decodeCheckboxOwnershipMutationResultV1 } from '../../../src/agent-runtime/extensions/checkbox-ownership-v1/decode';
 import { TaskWorkflowGatewayV1 } from '../../../src/agent-runtime/extensions/task-workflows-v1/gateway';
 import type { AdoptTaskSealedPlanV1 } from '../../../src/agent-runtime/extensions/task-workflows-v1/contracts';
@@ -2932,18 +2933,56 @@ test('same-plan lease: concurrent recovery queues behind the active apply', asyn
 	assert.equal(f.stats().writes, 1);
 });
 
-function workflowLeaseFixture(capability: 'tasks.create.identity-placeholders' | 'tasks.create.periodic-note.preview' | 'tasks.update.periodic-note.preview') {
+function periodicWorkflowPlan(filePath: string, idempotencyKey: string, now: number) {
+	const periodicKind = filePath.startsWith('Weekly/') ? 'weekly' : 'daily';
+	const routeDateKey = '2026-12-23';
+	const build = runtimeMainMethod('buildAgentRuntimePeriodicPlanCandidate', {
+		computeReceiptTargetDigestV1,
+		buildIdentityPlaceholderCreateEffectsV1: () => [{
+			itemRef: 'item', operonId: 'work001', locator: { representation: 'inline', filePath, lineNumber: 0 },
+			targetBeforeDigest: sha256HexV1('before'), renderedTaskDigest: sha256HexV1('after'),
+			plannedSourceDigest: sha256HexV1('after'), resolvedRelatedOperonIds: [],
+		}],
+	});
+	const candidate = build(
+		{ requestId: 'periodic-preview', clientInstanceId: 'client-fixture-v1', idempotencyKey,
+			spec: { operation: 'create', items: [{ itemRef: 'item', description: 'Reminder',
+				target: { representation: 'inline', mode: 'periodic-note', periodicKind },
+				fields: [{ kind: 'date', field: 'dateScheduled', value: routeDateKey }],
+			}] } },
+		{ plan: { sourceGroups: [{ filePath, expectedRevision: sha256HexV1('before') }] }, createEffects: [] },
+		{ periodicKind, routeDateKey, periodicAnchorDateKey: periodicKind === 'weekly' ? '2026-12-21' : routeDateKey,
+			routeSource: 'date-scheduled', localToday: routeDateKey, notePath: filePath, headingKeyword: '## Tasks',
+			configDigest: sha256(703), templatePath: null, templateDigest: sha256HexV1(''),
+			noteExpectedState: 'present', noteExpectedDigest: sha256HexV1('before'), preparedNoteContent: 'before',
+			container: { mode: 'none', registryState: 'not-required' } },
+		transactionIdRevision, new Date(now).toISOString(), 'periodic-plan', [],
+	) as Parameters<typeof sealPeriodicNoteCreatePreviewResultV1>[0];
+	const sealed = sealPeriodicNoteCreatePreviewResultV1(candidate);
+	assert.ok(sealed.ok, JSON.stringify(sealed));
+	return sealed.value.plan;
+}
+
+function workflowLeaseFixture(
+	capability: 'tasks.create.identity-placeholders' | 'tasks.create.periodic-note.preview' | 'tasks.update.periodic-note.preview',
+	{ interrupt = true, filePath = 'Workflow.md' } = {},
+) {
 	let now = Date.now();
 	let content = 'before';
 	let writes = 0;
 	let sequence = 0;
-	let failWrite = true;
+	let failWrite = interrupt;
 	const factory = new FakeIndexedDbFactory();
 	const store = new IndexedDbMutationReceiptStoreV1({ indexedDBFactory: factory as unknown as IDBFactory, now: () => now });
 	const idempotencyKey = 'workflow-lease-key';
 	const base = identityPlaceholderPlan(705);
-	const step: GraphTransactionJournalV1['steps'][number] = { stepId: 'source:Workflow.md', groupId: 'task-source:Workflow.md', resourceKind: 'task-source', resourceKey: 'Workflow.md', operation: 'modify', before: transactionState('before'), after: transactionState('after') };
-	const plan = { ...base, capability, mutationKind: capability === 'tasks.update.periodic-note.preview' ? 'task.update' : 'task.create',
+	const step: GraphTransactionJournalV1['steps'][number] = {
+		stepId: boundRuntimeTransactionIdV1(`source:${filePath}`),
+		groupId: capability === 'tasks.update.periodic-note.preview' ? 'periodic-update:work001' : boundRuntimeTransactionIdV1(`task-source:${filePath}`),
+		resourceKind: 'task-source', resourceKey: filePath, operation: 'modify', before: transactionState('before'), after: transactionState('after'),
+	};
+	const plan = capability === 'tasks.create.periodic-note.preview' ? periodicWorkflowPlan(filePath, idempotencyKey, now) : {
+		...base, capability, mutationKind: capability === 'tasks.update.periodic-note.preview' ? 'task.update' : 'task.create',
 		idempotencyKeyHash: sha256HexV1(idempotencyKey), createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 300_000).toISOString(),
 		affectedResources: [{ resourceKind: 'task-source', resourceKey: step.resourceKey, revision: step.before.digest }],
 		atomicGroups: [{ groupId: step.groupId, order: 0, resources: [{ resourceKind: 'task-source', resourceKey: step.resourceKey }] }],
@@ -2951,7 +2990,7 @@ function workflowLeaseFixture(capability: 'tasks.create.identity-placeholders' |
 		periodicUpdate: {},
 	};
 	const computeHash = runtimeMainMethod('computeTaskWorkflowPlanHash', {});
-	plan.planHash = computeHash(plan) as string;
+	if (capability !== 'tasks.create.periodic-note.preview') plan.planHash = computeHash(plan) as string;
 	const bindings = {
 		withRuntimeVaultMutationLockV1, buildIdentityPlaceholderJournalV1, identityPlaceholderJournalByteLengthV1,
 		identityPlaceholderJournalsEqualV1, GRAPH_TRANSACTION_JOURNAL_MAX_BYTES_V1, MutationReceiptStoreErrorV1,
@@ -2962,7 +3001,7 @@ function workflowLeaseFixture(capability: 'tasks.create.identity-placeholders' |
 		getExternalModifiedTimeFrontmatterPropertyNames: () => [],
 		// Domain preparation is fixed; journal acquisition, execution and recovery stay real.
 		compareRebuiltIdentityPlaceholderPlanV1: (candidate: { plan: unknown }, expected: unknown) => ({ ok: true, matches: JSON.stringify(candidate.plan) === JSON.stringify(expected) }),
-		sealPeriodicNoteCreatePreviewResultV1: (candidate: unknown) => ({ ok: true, value: candidate }),
+		sealPeriodicNoteCreatePreviewResultV1,
 	};
 	const execute = runtimeMainMethod('applyAgentRuntimeIdentityCreation', bindings);
 	const newHost = () => ({
@@ -2972,14 +3011,17 @@ function workflowLeaseFixture(capability: 'tasks.create.identity-placeholders' |
 		agentRuntimeIdentityJournalMatchesPlan: runtimeMainMethod('agentRuntimeIdentityJournalMatchesPlan', {}),
 		agentRuntimeTaskWorkflowApplyFailure: runtimeMainMethod('agentRuntimeTaskWorkflowApplyFailure', bindings),
 		agentRuntimeIdentityOutcomeUnknown: runtimeMainMethod('agentRuntimeIdentityOutcomeUnknown', bindings),
-		taskWorkflowIdentityReceipt: (value: unknown) => value,
+		taskWorkflowIdentityReceiptReplay: runtimeMainMethod('taskWorkflowIdentityReceiptReplay', bindings),
 		sampleAgentRuntimeRevision: () => ({ contextRevision: plan.contextRevision }),
 		prepareAgentRuntimeIdentityCreation: async () => ({ ok: true }),
 		prepareAgentRuntimePeriodicCreation: async () => ({ ok: true, preparation: { ok: true }, route: {} }),
-		prepareAgentRuntimePeriodicUpdate: async () => ({ ok: true, steps: [step], target: plan.targets[0], evidence: plan.periodicUpdate }),
+		prepareAgentRuntimePeriodicUpdate: async () => ({ ok: true, steps: [step], target: plan.targets[0], evidence: 'periodicUpdate' in plan ? plan.periodicUpdate : {} }),
 		prepareAgentRuntimeIdentityGraphSteps: async () => ({ ok: true, steps: [step] }),
 		buildAgentRuntimeIdentityPlanCandidate: () => ({ ok: true, plan }),
-		buildAgentRuntimePeriodicPlanCandidate: () => ({ ok: true, plan }),
+		buildAgentRuntimePeriodicPlanCandidate: () => {
+			const { planHash: _hash, ...unsealed } = plan;
+			return { contractVersion: 1, requestId: 'workflow-apply', kind: 'mutation-preview-result', ok: true, warnings: [], plan: unsealed };
+		},
 		verifyAgentRuntimeIdentityPlanAfterState: async () => content === 'after',
 		verifyAgentRuntimeIdentityGraphSteps: async (_steps: unknown, expected: string) => content === expected,
 		readAgentRuntimeIdentityGraphState: async () => transactionState(content),
@@ -2999,7 +3041,7 @@ function workflowLeaseFixture(capability: 'tasks.create.identity-placeholders' |
 	const request = { contractVersion: 1, requestId: 'workflow-apply', kind: 'mutation-apply', plan, idempotencyKey, authorization: { basis: 'user-explicit-request' }, acknowledgements: [] };
 	const events: string[] = [];
 	const apply = async (target = host) => await execute.call(target, request, { recoveryOnly: false, dispatch: async (event: string) => { events.push(event); } }) as MutationResultV1;
-	return { host, newHost, apply, factory, store, events, stats: () => ({ writes, now }), advance: (milliseconds: number) => { now += milliseconds; } };
+	return { host, newHost, apply, request, factory, store, events, stats: () => ({ writes, now }), advance: (milliseconds: number) => { now += milliseconds; } };
 }
 
 for (const capability of ['tasks.create.identity-placeholders', 'tasks.create.periodic-note.preview', 'tasks.update.periodic-note.preview'] as const) {
@@ -3013,13 +3055,71 @@ for (const capability of ['tasks.create.identity-placeholders', 'tasks.create.pe
 		const recovered = await f.apply();
 		assert.equal(recovered.status, 'applied', JSON.stringify(recovered));
 		assert.equal(f.host.agentRuntimeTaskWorkflowJournalLeaseOwner, owner);
-		assert.equal((await f.apply()).status, 'already-applied');
+		assert.equal(decodeTaskWorkflowMutationResultExtensionV1(recovered).ok, true);
+		assert.equal(recovered.groupResults[0]?.groupId, f.request.plan.atomicGroups[0].groupId);
+		const replay = await f.apply(f.newHost());
+		assert.equal(replay.status, 'already-applied');
+		assert.equal(decodeTaskWorkflowMutationResultExtensionV1(replay).ok, true, JSON.stringify(replay));
+		assert.deepEqual(replay.groupResults, []);
+		assert.deepEqual(replay.receipt, { ...recovered.receipt, terminalOutcome: 'already-applied' });
+		assert.deepEqual([...f.factory.records.values()].map(record => record.receipt), [recovered.receipt]);
 		assert.equal(f.stats().writes, 1);
 		assert.equal(f.stats().now, before);
 		assert.equal(f.factory.journals.size, 0);
 		assert.deepEqual(f.events.slice(0, 2), ['apply-dispatched', 'recovery-dispatched']);
 	});
 }
+
+for (const filePath of ['Weekly/2026-W52.md', `Daily/${'x'.repeat(130)}.md`]) {
+	test(`periodic creation returns the sealed group and observed revision for ${filePath}`, async () => {
+		const f = workflowLeaseFixture('tasks.create.periodic-note.preview', { interrupt: false, filePath });
+		const decoded = decodeTaskWorkflowApplyRequestExtensionV1(f.request);
+		assert.ok(decoded.ok, JSON.stringify(decoded));
+		const result = await f.apply();
+		assert.equal(result.status, 'applied', JSON.stringify(result));
+		assert.equal(decodeTaskWorkflowMutationResultExtensionV1(result).ok, true);
+		assert.deepEqual(result.groupResults, [{
+			groupId: decoded.value.plan.atomicGroups[0].groupId, status: 'committed',
+			resourceRevisions: [{ resourceKind: 'task-source', resourceKey: filePath, revision: sha256HexV1('after') }],
+		}]);
+		assert.equal(f.stats().writes, 1);
+		assert.equal(f.factory.journals.size, 0);
+	});
+}
+
+test('periodic creation retains genuine uncertainty until the same plan can finalize its receipt', async () => {
+	const f = workflowLeaseFixture('tasks.create.periodic-note.preview', { interrupt: false });
+	const finalize = f.store.finalizeReceiptAfterApplyAdmission.bind(f.store);
+	f.store.finalizeReceiptAfterApplyAdmission = async () => { throw new Error('Interrupted after verification'); };
+	const pending = await f.apply();
+	assert.equal(pending.status, 'outcome-unknown', JSON.stringify(pending));
+	assert.equal(pending.retryAllowed, false);
+	assert.equal(pending.groupResults[0]?.groupId, f.request.plan.atomicGroups[0].groupId);
+	assert.equal(f.factory.records.size, 0);
+	assert.equal(f.factory.journals.size, 1);
+	f.store.finalizeReceiptAfterApplyAdmission = finalize;
+	assert.equal((await f.apply()).status, 'applied');
+	assert.equal((await f.apply()).status, 'already-applied');
+	assert.equal(f.stats().writes, 1);
+});
+
+test('an unresolved receipt or a different plan never proves successful replay', async () => {
+	const f = workflowLeaseFixture('tasks.create.periodic-note.preview', { interrupt: false });
+	const { plan } = f.request;
+	const value = receipt(705, f.stats().now, {
+		vaultIdentityHash: f.host.agentRuntimeVaultIdentityHash, idempotencyKeyHash: plan.idempotencyKeyHash,
+		planHash: plan.planHash, targetDigest: plan.receiptTargetDigest, terminalOutcome: 'outcome-unknown',
+	});
+	await f.store.persist(value);
+	const pending = await f.apply();
+	assert.equal(pending.status, 'outcome-unknown');
+	assert.equal(pending.retryAllowed, false);
+	assert.ok(decodeTaskWorkflowMutationResultExtensionV1(pending).ok);
+	const record = [...f.factory.records.values()][0];
+	record.receipt = { ...value, terminalOutcome: 'applied', planHash: sha256(711) };
+	assert.equal((await f.apply()).error?.code, 'stale-plan');
+	assert.equal(f.stats().writes, 0);
+});
 
 test('same-plan lease: new Task Workflow session preserves the previous owner lease until expiry', async () => {
 	const f = workflowLeaseFixture('tasks.update.periodic-note.preview');
@@ -3048,11 +3148,11 @@ test('same-plan lease: recovery checkpoint failure preserves the existing compen
 	assert.equal(f.factory.records.size, 0);
 });
 
-for (const interrupted of [false, true]) test(`contiguous adoption real receipt store: after-state recovery=${interrupted}, terminal replay is canonical`, async () => {
+for (const contiguous of [false, true]) for (const interrupted of [false, true]) test(`adoption real receipt store: contiguous=${contiguous}, after-state recovery=${interrupted}, terminal replay is canonical`, async () => {
  const factory = new FakeIndexedDbFactory();
  const receiptStore = new IndexedDbMutationReceiptStoreV1({ indexedDBFactory: factory as unknown as IDBFactory, now: () => BASE_TIME });
  const filePath = 'Adoption.md', before = '- [ ] Adopt me', after = '- [ ] Adopt me {{operonId:: adopt01}}';
- let content = before, writes = 0, failPostflight = interrupted;
+ let content = before, writes = 0, reads = 0, failPostflight = interrupted;
  const capability = 'tasks.adopt.contiguous.preview', rawKey = 'adoption-extension-key';
  const innerKey = checkboxOwnershipExecutionKeyV1(capability, rawKey);
  const locator = { representation: 'inline' as const, filePath, lineNumber: 0 };
@@ -3064,22 +3164,45 @@ for (const interrupted of [false, true]) test(`contiguous adoption real receipt 
  const host = {
   agentRuntimeReceiptStore: receiptStore, agentRuntimeVaultIdentityHash: sha256(930),
   computeTaskWorkflowPlanHash: (p: AdoptTaskSealedPlanV1) => { const { planHash: _h, ...fields } = p; return sha256HexV1(canonicalJsonV1(toJsonValueV1(fields))); },
-  readAgentRuntimeMutationSource: async () => ({ content }),
+  readAgentRuntimeMutationSource: async () => { reads++; return { content }; },
   prepareAgentRuntimeTaskAdoption: async () => ({ ok: true, value: { target, affectedResources: plan.affectedResources, sealedSpec: plan.spec, token: { filePath, beforeContent: before, afterContent: after } } }),
   writer: { applyTaskSourceMutation: async (change: { expectedContent: string; nextContent: string }) => { assert.equal(content, change.expectedContent); content = change.nextContent; writes++; return { outcome: 'committed' }; } },
   indexer: { reindexAffectedSources: async () => {}, getTaskSnapshot: () => ({ primary: { format: 'inline', filePath, lineNumber: 0 } }), hasDuplicateOperonIdConflict: () => false },
   awaitAgentRuntimeSettlement: async () => { if(failPostflight){ failPostflight=false; throw new Error('interrupted after source write'); } },
   sampleAgentRuntimeRevision: () => ({ contextRevision: transactionIdRevision }),
-  taskWorkflowReceiptFromShadow: runtimeMainMethod('taskWorkflowReceiptFromShadow', {}),
+  taskWorkflowIdentityReceiptReplay: runtimeMainMethod('taskWorkflowIdentityReceiptReplay', {}),
+  agentRuntimeIdentityOutcomeUnknown: runtimeMainMethod('agentRuntimeIdentityOutcomeUnknown', { structuredErrorV1 }),
   hasContiguousAdoptionAfterState: runtimeMainMethod('hasContiguousAdoptionAfterState', {}),
   agentRuntimeTaskWorkflowApplyFailure: runtimeMainMethod('agentRuntimeTaskWorkflowApplyFailure', { structuredErrorV1 }),
  };
  const apply = runtimeMainMethod('applyAgentRuntimeTaskAdoption', { withRuntimeVaultMutationLockV1, sourceRevisionForTaskCreationV1, structuredErrorV1 });
  const gateway = (recovery: boolean) => new TaskWorkflowGatewayV1({ isReady: () => true, nowEpochMs: () => BASE_TIME,
   preview: async () => { throw new Error('unused'); }, hasSamePlanRecoveryEvidence: async () => content === after,
-  apply: async (request, execution) => await apply.call(host, request, { ...execution, recoveryOnly: recovery }, sha256HexV1(after)) as import('../../../src/agent-runtime/extensions/task-workflows-v1/contracts').TaskWorkflowMutationResultV1,
+  apply: async (request, execution) => await apply.call(host, request, contiguous ? { ...execution, recoveryOnly: recovery } : execution, contiguous ? sha256HexV1(after) : undefined) as import('../../../src/agent-runtime/extensions/task-workflows-v1/contracts').TaskWorkflowMutationResultV1,
   auditDispatched: async () => {}, auditCompleted: async () => {},
  });
+ if (!contiguous) {
+  const request = { contractVersion: 1, kind: 'mutation-apply', requestId: 'adoption', idempotencyKey: innerKey, plan, authorization: { basis: 'user-explicit-request' }, acknowledgements: [] };
+  const first = await gateway(false).apply(request);
+  assert.equal(first.status, interrupted ? 'outcome-unknown' : 'applied', JSON.stringify(first));
+  if (interrupted) {
+   const recovered = await gateway(true).recover(request);
+   assert.equal(recovered.status, 'already-applied', JSON.stringify(recovered));
+  } else {
+   assert.equal(first.groupResults[0]?.resourceRevisions?.[0]?.revision, sha256HexV1(after));
+  }
+  const replay = await gateway(false).apply(request);
+  assert.equal(replay.status, 'already-applied', JSON.stringify(replay));
+  assert.ok(decodeTaskWorkflowMutationResultExtensionV1(replay).ok);
+  const stored = [...factory.records.values()][0].receipt;
+  assert.equal(stored.mutationKind, 'task.update');
+  assert.equal(stored.idempotencyKeyHash, sha256HexV1(`task-adopt\0${innerKey}`));
+  assert.equal(stored.terminalOutcome, interrupted ? 'already-applied' : 'applied');
+  assert.deepEqual(replay.receipt, { ...stored, mutationKind: 'task.adopt', idempotencyKeyHash: plan.idempotencyKeyHash, terminalOutcome: 'already-applied' });
+  assert.equal(writes, 1);
+  assert.equal(reads, interrupted ? 3 : 2, 'no source read after the receipt is stored');
+  return;
+ }
  const extension = createCheckboxOwnershipRuntimeV1({ ready: () => true, hasRecoveryEvidence: async () => content === after,
   previewCore: async () => { throw new Error('unused'); }, applyCore: async () => { throw new Error('unused'); }, previewAdopt: async () => { throw new Error('unused'); }, filterQuery: async () => { throw new Error('unused'); }, audit: async () => {},
   applyAdopt: (request, _digest, recovery) => recovery ? gateway(true).recover(request) : gateway(false).apply(request),

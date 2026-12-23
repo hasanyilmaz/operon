@@ -9135,17 +9135,7 @@ export default class OperonPlugin extends Plugin {
 						'The adoption idempotency key is bound to a different plan.',
 					);
 				}
-				return {
-					contractVersion: 1,
-					requestId: request.requestId,
-					kind: 'mutation-result',
-					status: 'already-applied',
-					mutationMayHaveApplied: true,
-					retryAllowed: false,
-					groupResults: [],
-					receipt: { ...this.taskWorkflowReceiptFromShadow(admission.receipt, plan.idempotencyKeyHash), ...(checkboxAfterDigest === undefined ? {} : { terminalOutcome: 'already-applied' as const }) },
-					postflight: { status: 'receipt-replay' },
-				};
+				return this.taskWorkflowIdentityReceiptReplay(request.requestId, plan, admission.receipt);
 			}
 
 			const existingSource = await this.readAgentRuntimeMutationSource(plan.spec.locator.filePath);
@@ -9199,12 +9189,14 @@ export default class OperonPlugin extends Plugin {
 					'The adoption after-state could not be established.',
 				);
 			}
+			let settledRevision: string;
 			try {
 				await this.indexer.reindexAffectedSources([plan.spec.locator.filePath], { notify: false });
 				await this.awaitAgentRuntimeSettlement({ requestId: request.requestId });
 				const indexed = this.indexer.getTaskSnapshot(plan.spec.operonId);
 				const settledSource = await this.readAgentRuntimeMutationSource(plan.spec.locator.filePath);
 				const settledLine = settledSource.content?.split(/\r?\n/u)[plan.spec.locator.lineNumber];
+				settledRevision = sourceRevisionForTaskCreationV1(plan.spec.locator.filePath, settledSource.content);
 				if (
 					!indexed
 					|| this.indexer.hasDuplicateOperonIdConflict(plan.spec.operonId)
@@ -9212,7 +9204,7 @@ export default class OperonPlugin extends Plugin {
 					|| indexed.primary.filePath !== plan.spec.locator.filePath
 					|| indexed.primary.lineNumber !== plan.spec.locator.lineNumber
 					|| settledLine !== plan.spec.resultingLine
-					|| (checkboxAfterDigest !== undefined && sha256HexV1(settledSource.content ?? '') !== checkboxAfterDigest)
+					|| (checkboxAfterDigest !== undefined && settledRevision !== checkboxAfterDigest)
 				) throw new Error('Adoption postflight mismatch.');
 			} catch {
 				return {
@@ -9251,12 +9243,15 @@ export default class OperonPlugin extends Plugin {
 			} else {
 				await receiptStore.persist(shadowReceipt);
 			}
+			if (shadowReceipt.terminalOutcome === 'already-applied') {
+				return this.taskWorkflowIdentityReceiptReplay(request.requestId, plan, shadowReceipt);
+			}
 			const postflightRevision = this.sampleAgentRuntimeRevision().contextRevision;
 			return {
 				contractVersion: 1,
 				requestId: request.requestId,
 				kind: 'mutation-result',
-				status: prepared || checkboxAfterDigest !== undefined ? 'applied' : 'already-applied',
+				status: 'applied',
 				mutationMayHaveApplied: true,
 				retryAllowed: false,
 				groupResults: [{
@@ -9265,13 +9260,10 @@ export default class OperonPlugin extends Plugin {
 					resourceRevisions: [{
 						resourceKind: 'task-source',
 						resourceKey: plan.spec.locator.filePath,
-						revision: sourceRevisionForTaskCreationV1(
-							plan.spec.locator.filePath,
-							(await this.readAgentRuntimeMutationSource(plan.spec.locator.filePath)).content,
-						),
+						revision: settledRevision,
 					}],
 				}],
-				receipt: this.taskWorkflowReceiptFromShadow(shadowReceipt, plan.idempotencyKeyHash),
+				receipt: { ...shadowReceipt, mutationKind: 'task.adopt', idempotencyKeyHash: plan.idempotencyKeyHash },
 				postflight: {
 					status: 'verified',
 					observedAt: completedAt,
@@ -9279,25 +9271,6 @@ export default class OperonPlugin extends Plugin {
 				},
 			};
 		});
-	}
-
-	private taskWorkflowReceiptFromShadow(
-		receipt: MutationReceiptV1,
-		idempotencyKeyHash: string,
-	): TaskWorkflowMutationReceiptV1 {
-		return {
-			contractVersion: 1,
-			vaultIdentityHash: receipt.vaultIdentityHash,
-			clientInstanceId: receipt.clientInstanceId,
-			idempotencyKeyHash,
-			planHash: receipt.planHash,
-			mutationKind: 'task.adopt',
-			targetDigest: receipt.targetDigest,
-			terminalOutcome: receipt.terminalOutcome,
-			effectiveAt: receipt.effectiveAt,
-			completedAt: receipt.completedAt,
-			expiresAt: receipt.expiresAt,
-		};
 	}
 
 	private computeTaskWorkflowPlanHash(plan: TaskWorkflowSealedPlanV1 | ExecutableRoutedCreationPlanV1): string {
@@ -13679,23 +13652,12 @@ export default class OperonPlugin extends Plugin {
 						'The creation idempotency key is bound to a different plan.',
 					);
 				}
-				return {
-					contractVersion: 1,
-					requestId: request.requestId,
-					kind: 'mutation-result',
-					status: 'already-applied',
-					mutationMayHaveApplied: true,
-					retryAllowed: false,
-					groupResults: [],
-					receipt: this.taskWorkflowIdentityReceipt(admission.receipt),
-					postflight: { status: 'receipt-replay' },
-				};
+				return this.taskWorkflowIdentityReceiptReplay(request.requestId, plan, admission.receipt);
 			}
 
 			const leaseOwner = this.agentRuntimeTaskWorkflowJournalLeaseOwner ??= getActiveWindow().crypto.randomUUID();
 			let journal = admission.journal;
 			let journalOwned = false;
-			let appliedThisAttempt = false;
 			let freshCommitSettlement: RuntimeIdentityGraphFreshCommitSettlementV1 | null = null;
 			let groupResults: TaskWorkflowMutationResultV1['groupResults'] = [];
 			const checkpoint = async (value: { phase: GraphTransactionJournalV1['phase']; completedStepCount: number }): Promise<void> => {
@@ -13765,11 +13727,6 @@ export default class OperonPlugin extends Plugin {
 				if (recovered.status !== 'forward-completed') {
 					return this.agentRuntimeIdentityOutcomeUnknown(request.requestId, [], 'Identity graph recovery could not prove a safe terminal state.', plan.atomicGroups[0]?.groupId);
 				}
-				appliedThisAttempt = true;
-				groupResults = buildRuntimeIdentityGraphGroupResultsV1(
-					journal.steps,
-					sha256HexV1(String(this.storage.repeatSeries.getRevision())),
-				);
 			}
 			if (!journal) {
 				const applyStartedAt = new Date().toISOString();
@@ -14019,7 +13976,6 @@ export default class OperonPlugin extends Plugin {
 						return this.agentRuntimeTaskWorkflowApplyFailure(request.requestId, 'stale-source', 'Identity graph source changed before the first commit.');
 					}
 					if (execution.status !== 'committed') return this.agentRuntimeIdentityOutcomeUnknown(request.requestId, [], 'Identity graph commit stopped after a durable prefix.', plan.atomicGroups[0]?.groupId);
-					appliedThisAttempt = true;
 				} catch {
 					return this.agentRuntimeIdentityOutcomeUnknown(
 						request.requestId,
@@ -14061,10 +14017,13 @@ export default class OperonPlugin extends Plugin {
 					if (!settled.ok) throw new Error();
 					verificationSteps = settled.observedSteps;
 					sourceProofs = settled.sourceProofs;
-					groupResults = buildRuntimeIdentityGraphGroupResultsV1(
-						settled.observedSteps,
-						sha256HexV1(String(this.storage.repeatSeries.getRevision())),
+					const observedGroups = buildRuntimeIdentityGraphGroupResultsV1(
+						plan.atomicGroups, settled.observedSteps, sha256HexV1(String(this.storage.repeatSeries.getRevision())),
 					);
+					if (!observedGroups) return this.agentRuntimeIdentityOutcomeUnknown(
+						request.requestId, [], 'Observed resources do not match the sealed task groups.', plan.atomicGroups[0]?.groupId,
+					);
+					groupResults = observedGroups;
 				}
 				if (!await this.verifyAgentRuntimeIdentityPlanAfterState(plan, verificationSteps, sourceProofs)) throw new Error();
 				if (plan.capability === 'tasks.create.periodic-note.preview' || plan.capability === 'tasks.update.periodic-note.preview' || plan.capability === 'tasks.create.routed.preview' && plan.creation.periodicRoute) {
@@ -14116,7 +14075,7 @@ export default class OperonPlugin extends Plugin {
 					request.requestId,
 					groupResults,
 					`${creationLabel} committed, but postflight did not settle.`,
-					plan.atomicGroups[plan.atomicGroups.length - 1]?.groupId,
+					plan.atomicGroups[0]?.groupId,
 				);
 			}
 
@@ -14140,7 +14099,7 @@ export default class OperonPlugin extends Plugin {
 				planHash: plan.planHash,
 				mutationKind: plan.mutationKind === 'task.update' ? 'task.update' : 'task.create',
 				targetDigest: plan.receiptTargetDigest,
-				terminalOutcome: appliedThisAttempt ? 'applied' : 'already-applied',
+				terminalOutcome: 'applied',
 				effectiveAt: receiptEffectiveAt,
 				completedAt,
 				expiresAt: new Date(Date.parse(completedAt) + 24 * 60 * 60_000).toISOString(),
@@ -14167,7 +14126,7 @@ export default class OperonPlugin extends Plugin {
 				contractVersion: 1,
 				requestId: request.requestId,
 				kind: 'mutation-result',
-				status: appliedThisAttempt ? 'applied' : 'already-applied',
+				status: 'applied',
 				mutationMayHaveApplied: true,
 				retryAllowed: false,
 				groupResults,
@@ -14234,21 +14193,27 @@ export default class OperonPlugin extends Plugin {
 		}
 	}
 
-	private taskWorkflowIdentityReceipt(
+	private taskWorkflowIdentityReceiptReplay(
+		requestId: string,
+		plan: TaskWorkflowSealedPlanV1 | ExecutableRoutedCreationPlanV1,
 		receipt: MutationReceiptV1,
-	): TaskWorkflowMutationReceiptV1 {
+	): TaskWorkflowMutationResultV1 {
+		if (receipt.terminalOutcome === 'outcome-unknown') {
+			return this.agentRuntimeIdentityOutcomeUnknown(
+				requestId, [], 'The stored receipt does not prove a successful outcome.', plan.atomicGroups[0]?.groupId,
+			);
+		}
 		return {
 			contractVersion: 1,
-			vaultIdentityHash: receipt.vaultIdentityHash,
-			clientInstanceId: receipt.clientInstanceId,
-			idempotencyKeyHash: receipt.idempotencyKeyHash,
-			planHash: receipt.planHash,
-			mutationKind: receipt.mutationKind === 'task.update' ? 'task.update' : 'task.create',
-			targetDigest: receipt.targetDigest,
-			terminalOutcome: receipt.terminalOutcome,
-			effectiveAt: receipt.effectiveAt,
-			completedAt: receipt.completedAt,
-			expiresAt: receipt.expiresAt,
+			requestId,
+			kind: 'mutation-result',
+			status: 'already-applied',
+			mutationMayHaveApplied: true,
+			retryAllowed: false,
+			groupResults: [],
+			// Project the public identity (adoption uses a shadow update) without rewriting the original receipt.
+			receipt: { ...receipt, mutationKind: plan.mutationKind, idempotencyKeyHash: plan.idempotencyKeyHash, terminalOutcome: 'already-applied' },
+			postflight: { status: 'receipt-replay' },
 		};
 	}
 
