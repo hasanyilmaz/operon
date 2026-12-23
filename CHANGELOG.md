@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Operon can reuse a verified scan during index recovery and avoid repeated index writes when devices report different file times for the same tasks.
 - **Index diagnostics** now explains when a recovery read timed out, part of the index is missing, or local notes differ from the index. **Repair** reminds you to finish syncing first.
+- Before resuming an interrupted subtask move or deletion, Operon checks that the planned parent totals still match the tasks.
 
 ### Fixed
 
@@ -20,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed the **CLI** reporting an uncertain result after creating a task in a daily or weekly note. Checking the same plan now confirms a completed task without adding it again.
 - Fixed **CLI** task creation rejecting your weekly note or using the wrong daily note. With plain `create`, Operon uses the scheduled date, then the start date, then the day you previewed the task. It links only a parent you specify.
 - Fixed inline subtasks landing in a separate note when you create them together with a **File Task** and choose to save them inside it.
-- Fixed the **CLI** and **Developer API** asking you to unlink a subtask before deleting it. One confirmation now removes the selected task and updates its parent totals when no other task depends on it.
+- The **CLI** and **Developer API** can delete a subtask without unlinking it first. Operon checks for new dependencies and running timers before removal and updates the parent totals.
 - Fixed successful parent changes being reported as uncertain when saving a **File Task** changed the file time or moved the subtask to another line.
 - Fixed **CLI** and **Developer API** reads failing when an inline task repeated a hashtag, mixed hashtags with tag fields or used custom text fields. ([#393](https://github.com/hasanyilmaz/operon/issues/393))
 - Editing a note or tracking time now preserves inline tag fields, including those on parent tasks.

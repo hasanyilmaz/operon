@@ -1656,6 +1656,12 @@ export class RuntimeMutationGatewayV1 {
 					settlementWindow,
 				);
 			}
+			// A dependency can arrive during journal reads. Check the live hierarchy last,
+			// as on recovery, without rereading the committed sources.
+			const hierarchy = batchesHierarchySourcesV1(request.plan, internalPolicy);
+			if (hierarchy && !await this.ports.verifyMutationTransactionState(journal, 'after')) {
+				throw new Error('Mutation resources changed during settlement.');
+			}
 			postflightRevision = await this.ports.sampleContextRevision();
 			if (!(await this.measureMutation(
 				request.requestId,
@@ -1673,7 +1679,7 @@ export class RuntimeMutationGatewayV1 {
 			))) {
 				throw new Error('Mutation semantic postflight did not verify.');
 			}
-			if (!await this.ports.verifyMutationTransactionState(journal, 'after')) {
+			if (!hierarchy && !await this.ports.verifyMutationTransactionState(journal, 'after')) {
 				throw new Error('Mutation resources changed during settlement.');
 			}
 			observedAt = new Date(this.ports.nowEpochMs()).toISOString();

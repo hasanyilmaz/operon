@@ -19,6 +19,9 @@ async function loadUpdateRuntime() {
 		'parseOperonTaskLineCandidate',
 		'iterateMarkdownLinesOutsideFences',
 		'scanYamlTask',
+		'resolveWorkflowStatus',
+		'buildReverseMapping',
+		'TASK_STATS_CANONICAL_KEYS',
 		'parseFrontmatterDocument',
 		'sameTaskSourceLocatorV1',
 		'guardRuntimeExactDeleteV1',
@@ -96,6 +99,7 @@ async function loadUpdateRuntime() {
 		'guardAgentRuntimeDelete',
 		'deleteAffectsOtherTask',
 		'agentRuntimeSourceFields',
+		'matchesRuntimeHierarchySource',
 		'verifyAgentRuntimeDeleteAncestors',
 		'committedRelationshipLocator',
 		'prepareAgentRuntimeSourceTransition',
@@ -285,7 +289,7 @@ async function fixture(rows = single, files = { 'Test.md': [a, b, c].join('\n') 
 	const probe = new Probe(),
 		store = new IndexedDbMutationReceiptStoreV1({ indexedDBFactory: new FakeIndexedDbFactory() });
 	const revision = {
-		index: { sessionId: 'fixture', ramGeneration: 1, durable: { status: 'missing' } },
+		index: { sessionId: 'fixture', ramGeneration: indexer.getGeneration(), durable: { status: 'missing' } },
 		settingsFingerprint: sha256HexV1('settings'),
 		pinnedGeneration: 0,
 		activeTrackerGeneration: 0,
@@ -392,8 +396,8 @@ async function hierarchy(files, targets, mappings = {}) {
 		return OperonIndexer.prototype.getAllTasks.call(f.indexer);
 	};
 	Object.assign(f.probe.storage, {
-		activeTrackers: { getAll: () => [] },
-		repeatSeries: { getAllEntries: () => [] },
+		activeTrackers: { getAll: () => [], getGeneration: () => 0 },
+		repeatSeries: { getAllEntries: () => [], getRevision: () => 0 },
 	});
 	f.request.capability = deleting ? 'tasks.delete.preview' : 'tasks.relationship.preview';
 	f.request.mutationKind = deleting ? 'task.delete' : 'task.relationship';
@@ -551,6 +555,247 @@ test('stale parent identity or a changed source cannot silently redirect a plan'
 		f.contents.set('B.md', c.replace(parent, root));
 		assert.equal((await f.preview()).ok, false);
 		assert.equal(f.stats.writes, 0);
+	}
+});
+
+test('stale ancestor edges and estimates fail before deletion, detach or move writes', async () => {
+	for (const targets of [undefined, [], ['paren02']]) {
+		for (const stale of [b.replace(root, 'paren02'), b.replace('300', '420')]) {
+			const f = await hierarchy({
+				'A.md': a, 'B.md': b, 'C.md': c, 'D.md': '- [ ] New {{operonId:: paren02}}',
+			}, targets);
+			f.contents.set('B.md', stale);
+			const result = await f.preview();
+			assert.equal(result.error?.code, 'stale-source');
+			assert.equal(f.stats.writes, 0);
+		}
+	}
+});
+
+test('a stale checkbox, sibling or new child in a sealed source fails before writing', async () => {
+	for (const targets of [undefined, [], ['paren02']]) {
+		for (const [file, replacement] of [
+			['B.md', b.replace('[ ]', '[x]')],
+			['B.md', b + ' {{dateCancelled:: 2026-12-01}}'],
+			['B.md', b + '\n' + d.replace(sib, 'added01')],
+			['C.md', c + '\n' + d.replace('600', '1800')],
+			['C.md', c + '\n' + d.replace(parent, root)],
+			['C.md', c + '\n' + d.replace('[ ]', '[x]')],
+			['C.md', c],
+		]) {
+			const f = await hierarchy({
+				'A.md': a, 'B.md': b, 'C.md': c + '\n' + d, 'D.md': '- [ ] New {{operonId:: paren02}}',
+			}, targets);
+			f.contents.set(file, replacement);
+			assert.equal((await f.preview()).error?.code, 'stale-source', replacement);
+			assert.equal(f.stats.writes, 0);
+		}
+	}
+});
+
+test('only meaningful changes to a parent or sibling affect the operation', async () => {
+	const note = [yaml, c, d].join('\n');
+	for (const [content, ok] of [
+		[note.replace('2026-12-24', '2026-12-23'), true],
+		[note.replace('Sibling', 'Edited note'), true],
+		[note.replace('---\n', '---\ndateCancelled: 2026-12-01\n'), false],
+		[note.replace('600', '1800'), false],
+		[note + '\n- [ ] Other {{operonId:: extra01}}', true],
+	]) {
+		const f = await hierarchy({ 'Test.md': note });
+		f.contents.set('Test.md', content);
+		const pr = await f.preview();
+		assert.equal(pr.ok, ok, content);
+		if (ok) assert.equal((await f.apply(pr.plan, true)).status, 'applied');
+		else assert.equal(f.stats.writes, 0);
+	}
+});
+
+test('sibling checks respect mapped fields and the effective workflow checkbox', async () => {
+	const note = [yaml, c, d.replace('estimate::', 'Cost::') + ' {{status:: Project.Finished}}'].join('\n');
+	const f = await hierarchy({ 'Test.md': note }, undefined, { estimate: 'Cost' });
+	assert.equal(f.indexer.getTask(sib).checkbox, 'done');
+	f.contents.set('Test.md', note.replace('Cost:: 600', 'Cost:: 800'));
+	assert.equal((await f.preview()).error?.code, 'stale-source');
+	f.contents.set('Test.md', note.replace('[ ] Sibling', '[x] Sibling'));
+	const result = await f.preview();
+	assert.ok(result.ok);
+	assert.equal((await f.apply(result.plan, true)).status, 'applied');
+	assert.equal(f.get(parent).totalEstimate, '900');
+});
+
+async function changeSibling(f, content) {
+	const file = f.handles.get('C.md');
+	await f.probe.app.vault.modify(file, content);
+	await f.indexer.forceReindexKnownFileAfterMutation(file, { notify: false }, content);
+}
+
+test('the final writer guard prevents an unsafe delete and restores only the sealed prefix', async () => {
+	for (const source of [c, fileChild]) {
+		for (const change of ['timer', 'tracker', 'series', 'child', 'dependency', 'estimate']) {
+			const f = await hierarchy({ 'A.md': yaml, 'B.md': source, 'C.md': d });
+			const { plan } = await f.preview();
+			const read = f.probe.app.vault.read;
+			let reads = 0;
+			f.probe.app.vault.read = async (file) => {
+				const value = await read(file);
+				if (file.path === 'B.md' && f.stats.writes === 1 && ++reads === 2) {
+					if (change === 'timer') f.probe.timeTracker.isTimerRunning = () => true;
+					else if (change === 'tracker') f.probe.storage.activeTrackers = {
+						getGeneration: () => 1, getAll: () => [{ taskId: child }],
+					};
+					else if (change === 'series') f.probe.storage.repeatSeries = {
+						getRevision: () => 1, getAllEntries: () => [{ sourceTaskId: child }],
+					};
+					else await changeSibling(f, change === 'child' ? d.replace(parent, child)
+						: change === 'estimate' ? d.replace('600', '1800') : d + ' {{blockedBy:: child01}}');
+				}
+				return value;
+			};
+			const result = await f.apply(plan, true);
+			assert.equal(result.status, 'failed', change);
+			assert.equal(result.mutationMayHaveApplied, false);
+			assert.equal(f.contents.get('B.md'), source);
+			assert.equal(f.contents.get('A.md'), yaml);
+			assert.equal(f.get(child).parentTask, parent);
+		}
+	}
+});
+
+test('a concurrent edit to the parent survives a blocked delete', async () => {
+	const f = await hierarchy({ 'A.md': yaml, 'B.md': c, 'C.md': d });
+	const { plan } = await f.preview();
+	const write = f.probe.writer.applyTaskSourceMutation.bind(f.probe.writer);
+	f.probe.writer.applyTaskSourceMutation = async (step, ...args) => {
+		if (step.filePath === 'B.md') {
+			f.contents.set('A.md', yaml + '\nKeep this edit');
+			f.probe.timeTracker.isTimerRunning = () => true;
+		}
+		return write(step, ...args);
+	};
+	assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+	assert.equal(f.contents.get('A.md'), yaml + '\nKeep this edit');
+	assert.equal(f.contents.get('B.md'), c);
+});
+
+test('recovery cannot finish deleting or detaching against stale sibling totals', async () => {
+	for (const targets of [undefined, []]) {
+		const f = await hierarchy({ 'A.md': yaml, 'B.md': c, 'C.md': d }, targets);
+		const { plan } = await f.preview();
+		const write = f.probe.writer.applyTaskSourceMutation.bind(f.probe.writer);
+		f.probe.writer.applyTaskSourceMutation = (step, ...args) =>
+			step.filePath === 'B.md' ? { outcome: 'conflict' } : write(step, ...args);
+		assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+		f.probe.writer.applyTaskSourceMutation = write;
+		await changeSibling(f, d.replace('600', '1800'));
+		assert.equal((await f.apply(plan, true)).status, 'failed');
+		assert.equal(f.contents.get('B.md'), c);
+		assert.equal(f.contents.get('A.md'), yaml);
+		assert.equal(f.get(sib).estimate, '1800');
+	}
+});
+
+test('unrelated changes can finish, stable deletion does not search for inbound references again', async () => {
+	for (const change of [false, true]) {
+		const f = await hierarchy({ 'A.md': yaml, 'B.md': c, 'C.md': d });
+		const { plan } = await f.preview();
+		let searches = 0;
+		const find = f.indexer.findTaskInstance.bind(f.indexer);
+		f.indexer.findTaskInstance = (test) => { searches++; return find(test); };
+		const write = f.probe.writer.applyTaskSourceMutation.bind(f.probe.writer);
+		f.probe.writer.applyTaskSourceMutation = async (step, ...args) => {
+			if (change && step.filePath === 'B.md') await changeSibling(f, d.replace('Sibling', 'Renamed'));
+			return write(step, ...args);
+		};
+		const result = await f.apply(plan, true);
+		assert.equal(result.status, 'applied', result.error?.reason);
+		assert.equal((await f.apply(plan, true)).status, 'already-applied');
+		assert.equal(f.get(parent).totalEstimate, '900');
+		if (!change) {
+			assert.equal(searches, 1);
+			assert.deepEqual([f.stats.writes, f.stats.scans, f.stats.all], [2, 2, 0]);
+		}
+	}
+});
+
+test('a late dependency or timer after the write cannot produce a verified receipt on apply or replay', async () => {
+	for (const change of ['timer', 'dependency']) {
+		const f = await hierarchy({ 'A.md': yaml, 'B.md': c, 'C.md': d });
+		const { plan } = await f.preview();
+		const settle = f.gateway.ports.settleAfterMutation;
+		f.gateway.ports.settleAfterMutation = async () => {
+			if (change === 'timer') f.probe.timeTracker.isTimerRunning = () => true;
+			else await changeSibling(f, d + ' {{blockedBy:: child01}}');
+		};
+		const result = await f.apply(plan, true);
+		assert.equal(result.status, 'outcome-unknown');
+		assert.equal(f.contents.get('B.md'), '');
+		f.gateway.ports.settleAfterMutation = settle;
+		const writes = f.stats.writes;
+		assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+		assert.equal(f.stats.writes, writes);
+	}
+});
+
+test('a dependency introduced during the final journal read prevents a success receipt', async () => {
+	const f = await hierarchy({ 'A.md': yaml, 'B.md': c, 'C.md': d });
+	const { plan } = await f.preview();
+	const verify = f.gateway.ports.verifyMutationTransactionState;
+	f.gateway.ports.verifyMutationTransactionState = async (...args) => {
+		await changeSibling(f, d + ' {{blockedBy:: child01}}');
+		return verify(...args);
+	};
+	assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+});
+
+test('an indexed edit to a written parent survives and prevents the pending deletion', async () => {
+	const f = await hierarchy({ 'A.md': yaml, 'B.md': c, 'C.md': d });
+	const { plan } = await f.preview();
+	const write = f.probe.writer.applyTaskSourceMutation.bind(f.probe.writer);
+	f.probe.writer.applyTaskSourceMutation = async (step, ...args) => {
+		if (step.filePath === 'B.md') {
+			const file = f.handles.get('A.md');
+			const content = f.contents.get('A.md').replace('900', '777');
+			await f.probe.app.vault.modify(file, content);
+			await f.indexer.forceReindexKnownFileAfterMutation(file, { notify: false }, content);
+		}
+		return write(step, ...args);
+	};
+	assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+	assert.match(f.contents.get('A.md'), /777/);
+	assert.equal(f.contents.get('B.md'), c);
+});
+
+test('an example in a code fence cannot block recovery of an inline ancestor', async () => {
+	const note = b.replace(' {{parentTask:: root001}}', '') + '\n~~~md\n' + b + '\n~~~';
+	const f = await hierarchy({ 'A.md': note, 'B.md': c, 'C.md': d });
+	const { plan } = await f.preview();
+	const write = f.probe.writer.applyTaskSourceMutation.bind(f.probe.writer);
+	f.probe.writer.applyTaskSourceMutation = (step, ...args) =>
+		step.filePath === 'B.md' ? { outcome: 'conflict' } : write(step, ...args);
+	assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+	f.probe.writer.applyTaskSourceMutation = write;
+	assert.equal((await f.apply(plan, true)).status, 'applied');
+	assert.ok(f.contents.get('A.md').includes('\n' + b + '\n'));
+});
+
+test('moving an indexed child rechecks both affected families after a partial commit', async () => {
+	for (const drift of [false, true]) {
+		const f = await hierarchy({
+			'A.md': c, 'B.md': yaml, 'C.md': d.replace(parent, 'paren02'),
+			'D.md': '- [ ] New {{operonId:: paren02}} {{estimate:: 120}}',
+		}, ['paren02']);
+		const { plan } = await f.preview();
+		const write = f.probe.writer.applyTaskSourceMutation.bind(f.probe.writer);
+		f.probe.writer.applyTaskSourceMutation = (step, ...args) =>
+			step.filePath === 'B.md' ? { outcome: 'conflict' } : write(step, ...args);
+		assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+		assert.equal(f.get(child).parentTask, 'paren02');
+		f.probe.writer.applyTaskSourceMutation = write;
+		if (drift) await changeSibling(f, d.replace(parent, 'paren02').replace('600', '1800'));
+		assert.equal((await f.apply(plan, true)).status, drift ? 'failed' : 'applied');
+		assert.equal(f.get(child).parentTask, drift ? parent : 'paren02');
+		if (!drift) assert.equal(f.get('paren02').totalEstimate, '1620');
 	}
 });
 

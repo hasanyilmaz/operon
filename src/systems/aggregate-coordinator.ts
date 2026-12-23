@@ -237,10 +237,22 @@ export class AggregateCoordinator {
 		modifiedTimestamp: string,
 		changedIds: readonly string[] = [],
 	): CreationAggregateProjectionPatch[] {
-		const previousParent = this.indexer.getTask(operonId)?.fieldValues.parentTask?.trim() ?? '';
 		const targets = new Set(changedIds);
-		return this.planProjectedAggregatePatches({
-			tasks: { get: id => this.indexer.getTask(id) },
+		return this.planProjectedAggregatePatches(
+			this.relationshipProjection(operonId, nextParent), targets, new Set([...targets, ...ancestors]), modifiedTimestamp,
+		);
+	}
+
+	private relationshipProjection(
+		operonId: string, nextParent: string, sealed?: ReadonlyMap<string, Record<string, string>>,
+	): AggregateProjectionGraph {
+		const previousParent = this.indexer.getTask(operonId)?.fieldValues.parentTask?.trim() ?? '';
+		return {
+			tasks: { get: id => {
+				const task = this.indexer.getTask(id);
+				const fieldValues = sealed?.get(id);
+				return task && fieldValues ? { ...task, fieldValues } : task;
+			} },
 			children: { get: id => {
 				const children = this.indexer.secondary.getChildIds(id);
 				if (previousParent === nextParent || (id !== previousParent && id !== nextParent)) return children;
@@ -249,7 +261,15 @@ export class AggregateCoordinator {
 				else projected.add(operonId);
 				return projected;
 			} },
-		}, targets, new Set([...targets, ...ancestors]), modifiedTimestamp);
+		};
+	}
+
+	/** Recheck the journal's final fields against live descendants without publishing a partial move. */
+	verifyRelationshipProjection(
+		operonId: string, nextParent: string, sealed: ReadonlyMap<string, Record<string, string>>,
+	): boolean {
+		const projection = this.relationshipProjection(operonId, nextParent, sealed);
+		return this.verifyExactTaskAggregateState(sealed.keys(), projection).size === sealed.size;
 	}
 
 	/** Session edits preserve the hierarchy. Overlay only the edited task on the indexed family. */
@@ -505,14 +525,14 @@ export class AggregateCoordinator {
 	 * fields already match the current hierarchy and no corrective write would
 	 * be produced.
 	 */
-	verifyExactTaskAggregateState(operonIds: Iterable<string>): Set<string> {
+	verifyExactTaskAggregateState(operonIds: Iterable<string>, projection?: AggregateProjectionGraph): Set<string> {
 		const verified = new Set<string>();
 		const cache = new Map<string, AggregateSubtreeContribution>();
 		for (const operonId of operonIds) {
-			const task = this.indexer.getTask(operonId);
+			const task = projection ? projection.tasks.get(operonId) : this.indexer.getTask(operonId);
 			if (!task) continue;
 			try {
-				const summary = this.calculateAggregateSummaryBottomUp(task, cache);
+				const summary = this.calculateAggregateSummaryBottomUp(task, cache, projection);
 				const { payload } = this.buildAggregatePayloadFromSummary(task, 'full', summary);
 				if (Object.keys(payload).length === 0) verified.add(operonId);
 			} catch {
