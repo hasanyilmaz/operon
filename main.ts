@@ -6,7 +6,7 @@ import { resolveFileLightboxOpening } from './src/ui/file-lightbox-opening';
 import { cleanupTaskContextualHoverMenus } from './src/ui/contextual-hover-menu';
 import { SidebarTaskRows } from './src/ui/sidebar-task-rows';
 import { MiniCalendarView, MINI_CALENDAR_VIEW_TYPE, openMiniCalendar } from './src/ui/calendar/mini-calendar-view';
-import { resolveStatusValue, resolvePriorityValue } from './src/agent-runtime/runtime/task-creation-adapter';
+import { CreationAdapterError, resolveStatusValue, resolvePriorityValue } from './src/agent-runtime/runtime/task-creation-adapter';
 import { createRoutedCreationMutationGatewayV1 } from './src/agent-runtime/extensions/task-creation-v1/mutation-gateway';
 import type { ExecutableRoutedCreationPlanV1, RoutedTaskCreationApplyRequestV1, RoutedTaskCreationMutationResultV1, RoutedTaskCreationPreviewRequestV1, RoutedTaskCreationPreviewResultV1, RoutedCreationEvidenceV1 } from './src/agent-runtime/extensions/task-creation-v1/contracts';
 import { decodeRoutedTaskCreationPreviewResultV1, decodeRoutedTaskCreationMutationResultV1 } from './src/agent-runtime/extensions/task-creation-v1/decode';
@@ -439,6 +439,7 @@ import {
 	executeRuntimeGraphTransactionCommitV1,
 	executeRuntimeGraphTransactionRecoveryV1,
 	buildRuntimeIdentityGraphGroupResultsV1,
+	matchesRuntimeCreationJournalV1,
 	resolveRuntimeIdentityGraphFreshCommitSettlementV1,
 	settleRuntimeIdentityGraphPostflightV1,
 	resolveRuntimeIdentityGraphSourceBeforeContentV1,
@@ -7272,6 +7273,25 @@ export default class OperonPlugin extends Plugin {
 				}
 			},
 			verifyRecoveredMutationTransaction: async (request, journal) => {
+				// The after-images already passed byte verification. Their local timestamps
+				// belong to the writing session, which need not share this session's zone.
+				let sources: Map<string, { content: string; lines?: string[] }> | undefined;
+				const matchesWrittenTime = (task: IndexedTask): boolean => {
+					if (!sources) {
+						sources = new Map();
+						for (const step of journal.steps) {
+							if (step.resourceKind === 'task-source' && step.after.content) {
+								sources.set(step.resourceKey, { content: step.after.content });
+							}
+						}
+					}
+					const locator = this.agentRuntimeTaskLocator(task);
+					const source = sources.get(locator.filePath);
+					if (!source) return false;
+					if (locator.representation === 'inline') source.lines ??= source.content.split('\n');
+					const written = this.agentRuntimeSourceFields(task.operonId, locator, source.content, source.lines)?.datetimeModified;
+					return !!written && matchesRuntimeRelationshipTimeV1(task, written);
+				};
 					if ([
 						'task.inline-relocate',
 						'task.convert',
@@ -7291,7 +7311,7 @@ export default class OperonPlugin extends Plugin {
 								&& !this.indexer.hasDuplicateOperonIdConflict(operonId)
 								&& this.pinnedCache?.isPinned(operonId) !== true
 								&& this.guardAgentRuntimeDelete(operonId, {}).ok
-								&& this.verifyAgentRuntimeDeleteAncestors(fields.parentTask?.trim() ?? '', journal.effectiveAt);
+								&& this.verifyAgentRuntimeDeleteAncestors(fields.parentTask?.trim() ?? '', matchesWrittenTime);
 						}
 						if (!await verifyGraphSteps(journal.steps, 'after')) return false;
 						const expectedLocator = request.plan.spec.operation === 'relocate-inline'
@@ -7615,10 +7635,9 @@ export default class OperonPlugin extends Plugin {
 					const parentId = (task.fieldValues['parentTask'] ?? '').trim();
 					if (parentId && !collectAncestors(parentId)) return false;
 				}
-				const expectedModified = toLocalDatetime(new Date(journal.effectiveAt));
 				for (const operonId of new Set([...changedTaskIds, ...aggregateAncestorIds])) {
 					const task = this.indexer.getTask(operonId);
-					if (!task || !matchesRuntimeRelationshipTimeV1(task, expectedModified)) return false;
+					if (!task || !matchesWrittenTime(task)) return false;
 				}
 				return aggregateAncestorIds.size === 0
 					|| this.aggregateCoordinator
@@ -11567,16 +11586,15 @@ export default class OperonPlugin extends Plugin {
 		return expected.size === 0;
 	}
 
-	private verifyAgentRuntimeDeleteAncestors(parentId: string, effectiveAt: string): boolean {
+	private verifyAgentRuntimeDeleteAncestors(parentId: string, matchesTime: (task: IndexedTask) => boolean): boolean {
 		if (!parentId) return true;
 		const parent = this.indexer.getTask(parentId);
 		if (!parent || this.indexer.hasDuplicateOperonIdConflict(parentId)) return false;
 		const ancestors = this.aggregateCoordinator.getAggregateChain(parent);
 		if (!ancestors) return false;
-		const modified = toLocalDatetime(new Date(effectiveAt));
 		for (const id of ancestors) {
 			const task = this.indexer.getTask(id);
-			if (!task || !matchesRuntimeRelationshipTimeV1(task, modified)) return false;
+			if (!task || !matchesTime(task)) return false;
 		}
 		return this.aggregateCoordinator.verifyExactTaskAggregateState(ancestors).size === ancestors.size;
 	}
@@ -12083,12 +12101,13 @@ export default class OperonPlugin extends Plugin {
 					|| indexed?.description === prepared.expectedDescription
 				);
 			if (!sourceTransitionVerified) return false;
-			if (
-				prepared.operation === 'delete'
-				&& (this.indexer.getChildIdsSnapshot(prepared.operonId).length > 0
+			if (prepared.operation === 'delete') {
+				const modified = toLocalDatetime(new Date(createdAt));
+				if (this.indexer.getChildIdsSnapshot(prepared.operonId).length > 0
 					|| this.indexer.hasDuplicateOperonIdConflict(prepared.operonId)
-					|| !this.verifyAgentRuntimeDeleteAncestors(prepared.deletedParentId ?? '', createdAt))
-			) return false;
+					|| !this.verifyAgentRuntimeDeleteAncestors(prepared.deletedParentId ?? '', task =>
+						matchesRuntimeRelationshipTimeV1(task, modified))) return false;
+			}
 			for (const detachedChild of prepared.detachedDirectChildren ?? []) {
 				const child = this.indexer.getTaskSnapshot(detachedChild.operonId);
 				if (
@@ -12687,10 +12706,14 @@ export default class OperonPlugin extends Plugin {
 		checkboxPolicy?: { captureAfterDigest: (digest: string) => void },
 	): Promise<TaskWorkflowPreviewResultV1> {
 		if (request.mutationKind === 'task.create') {
-			if (request.capability === 'tasks.create.identity-placeholders') {
-				return await this.previewAgentRuntimeIdentityCreation(request, _context);
+			try {
+				return request.capability === 'tasks.create.identity-placeholders'
+					? await this.previewAgentRuntimeIdentityCreation(request, _context)
+					: await this.previewAgentRuntimePeriodicCreation(request, _context);
+			} catch (error) {
+				if (!(error instanceof CreationAdapterError)) throw error;
+				return this.agentRuntimeTaskWorkflowPreviewFailure(request.requestId, error.code, error.message);
 			}
-			return await this.previewAgentRuntimePeriodicCreation(request, _context);
 		}
 		if (request.mutationKind === 'task.update') {
 			return await this.previewAgentRuntimePeriodicUpdate(request, _context);
@@ -12812,13 +12835,24 @@ export default class OperonPlugin extends Plugin {
 		planId: string,
 		graphSteps: readonly GraphTransactionJournalStepV1[],
 	): UnsealedPeriodicNoteCreatePreviewResultV1 {
-		const affectedResources = prepared.plan.sourceGroups.map(group => ({
-			resourceKind: 'task-source' as const,
-			resourceKey: group.filePath,
-			revision: group.expectedRevision,
-		}));
-		const finalSources = new Map(graphSteps.filter(step => step.resourceKind === 'task-source').map(step => [step.resourceKey, step.after]));
-		const createEffects = buildIdentityPlaceholderCreateEffectsV1(prepared.createEffects, finalSources).map(effect => {
+		// The journal also writes ancestors outside the periodic note. Bind each source
+		// once, in execution order, to its already captured preimage.
+		const sources = graphSteps.filter(step => step.resourceKind === 'task-source');
+		const affectedResources = [
+			...sources.map(step => ({
+				resourceKind: 'task-source' as const,
+				resourceKey: step.resourceKey,
+				revision: step.before.state === 'present'
+					? step.before.digest : sourceRevisionForTaskCreationV1(step.resourceKey, null),
+			})),
+			...prepared.recurrenceResources.map(series => ({
+				resourceKind: 'repeat-series' as const,
+				resourceKey: series.seriesId,
+				revision: series.revision,
+			})),
+		];
+		const finalSources = new Map(sources.map(step => [step.resourceKey, step.after]));
+		const createEffects = buildIdentityPlaceholderCreateEffectsV1(prepared.createEffects, finalSources, this.settings.keyMappings).map(effect => {
 			const { templateIdentityAllocations: _allocations, ...baseEffect } = effect;
 			return baseEffect;
 		});
@@ -12833,14 +12867,21 @@ export default class OperonPlugin extends Plugin {
 			resources: affectedResources.map(resource => ({ resourceKind: resource.resourceKind, resourceKey: resource.resourceKey })),
 		}];
 		const predictedEffects = [
-			...affectedResources.map(resource => ({
-				resourceKind: resource.resourceKind,
-				resourceKey: resource.resourceKey,
-				action: periodicRoute.noteExpectedState === 'absent' ? 'create' as const : 'update' as const,
-				summary: periodicRoute.noteExpectedState === 'absent'
-					? `Create ${periodicRoute.periodicKind} note and inline task at ${resource.resourceKey}.`
-					: `Append an inline task to ${resource.resourceKey}.`,
-			})),
+			...affectedResources.map(({ resourceKind, resourceKey }) => {
+				if (resourceKind === 'repeat-series') return {
+					resourceKind, resourceKey, action: 'state-change' as const,
+					summary: 'Create the repeat series for the new task.',
+				};
+				const target = resourceKey === periodicRoute.notePath;
+				const create = target && periodicRoute.noteExpectedState === 'absent';
+				return {
+					resourceKind, resourceKey,
+					action: create ? 'create' as const : 'update' as const,
+					summary: !target ? `Update task metadata at ${resourceKey}.`
+						: create ? `Create ${periodicRoute.periodicKind} note and inline task at ${resourceKey}.`
+						: `Append an inline task to ${resourceKey}.`,
+				};
+			}),
 			...(periodicRoute.container.registryState === 'register' ? [{
 				resourceKind: 'task-source' as const,
 				resourceKey: periodicRoute.notePath,
@@ -13615,6 +13656,7 @@ export default class OperonPlugin extends Plugin {
 		const createEffects = buildIdentityPlaceholderCreateEffectsV1(
 			prepared.createEffects,
 			finalSources,
+			this.settings.keyMappings,
 		);
 		const targets = createEffects.map(effect => ({
 			operonId: effect.operonId,
@@ -13812,6 +13854,14 @@ export default class OperonPlugin extends Plugin {
 				if (!journalMatchesPlan) {
 					return this.agentRuntimeTaskWorkflowApplyFailure(request.requestId, 'stale-plan', 'The unresolved identity graph journal belongs to a different sealed plan.');
 				}
+				if (plan.mutationKind === 'task.create'
+					&& !matchesRuntimeCreationJournalV1(plan, journal.steps, this.settings.keyMappings)) {
+					return this.agentRuntimeIdentityOutcomeUnknown(
+						request.requestId, [],
+						'The pending creation plan does not match its saved sources. Check the notes before creating another task.',
+						plan.atomicGroups[0]?.groupId,
+					);
+				}
 				let recovered: Awaited<ReturnType<typeof executeRuntimeGraphTransactionRecoveryV1>>;
 				try {
 					journalOwned = await receiptStore.claimJournal(scope, journal, leaseOwner);
@@ -13919,7 +13969,7 @@ export default class OperonPlugin extends Plugin {
 						graph = { ok: true, steps: preparedPeriodicUpdate.steps };
 					} else if (plan.capability === 'tasks.create.periodic-note.preview') {
 						preparedPeriodic = await this.prepareAgentRuntimePeriodicCreation(
-							request.requestId, plan.spec, plan.createdAt, sealedIds, plan.periodicRoute,
+							request.requestId, plan.spec, plan.createdAt, sealedIds, plan.periodicRoute, undefined, sealedSeriesIds,
 						);
 						if (!preparedPeriodic.ok) {
 							return this.agentRuntimeTaskWorkflowApplyFailure(
@@ -14032,7 +14082,10 @@ export default class OperonPlugin extends Plugin {
 							`Identity graph journal exceeds ${GRAPH_TRANSACTION_JOURNAL_MAX_BYTES_V1} bytes.`,
 						);
 					}
-				} catch {
+				} catch (error) {
+					if (error instanceof CreationAdapterError) {
+						return this.agentRuntimeTaskWorkflowApplyFailure(request.requestId, error.code, error.message);
+					}
 					return this.agentRuntimeTaskWorkflowApplyFailure(
 						request.requestId,
 						'internal-error',
@@ -14130,12 +14183,14 @@ export default class OperonPlugin extends Plugin {
 			}
 
 			try {
-				await this.indexer.reindexAffectedSources(
-					[...new Set(plan.affectedResources
-						.filter(resource => resource.resourceKind === 'task-source')
-						.map(resource => resource.resourceKey))],
-					{ notify: false },
-				);
+				// Each successful source write already published its committed content.
+				// Retry a missed or stale scan, retaining the full barrier during recovery.
+				const freshCreation = freshCommitSettlement && plan.mutationKind === 'task.create';
+				const paths = plan.affectedResources
+					.filter(resource => resource.resourceKind === 'task-source')
+					.map(resource => resource.resourceKey);
+				const refresh = freshCreation ? paths.filter(path => !this.indexer.isAutomationSourceCurrent(path)) : paths;
+				if (refresh.length) await this.indexer.reindexAffectedSources(refresh, { notify: false });
 				await this.awaitAgentRuntimeSettlement({
 					requestId: request.requestId,
 					mutationOwnedMaintenance: true,
@@ -14156,7 +14211,15 @@ export default class OperonPlugin extends Plugin {
 						this.settings.keyMappings,
 						getExternalModifiedTimeFrontmatterPropertyNames(this.app),
 						settlementWindow,
-					);
+					).catch(() => ({ ok: false as const }));
+					// A concurrent edit can share the size and mtime of the known-content scan.
+					// On a failed comparison even later steps may be unread, so refresh the touched notes.
+					if (freshCreation) {
+						const changed = settled.ok
+							? settled.sourceProofs.filter(proof => proof.reconciled).map(proof => proof.filePath)
+							: paths;
+						if (changed.length) await this.indexer.reindexAffectedSources(changed, { notify: false });
+					}
 					if (!settled.ok) throw new Error();
 					verificationSteps = settled.observedSteps;
 					sourceProofs = settled.sourceProofs;
@@ -14722,6 +14785,9 @@ export default class OperonPlugin extends Plugin {
 		}
 		for (const effect of plan.createEffects) {
 			const indexed = this.indexer.getTaskSnapshot(effect.operonId);
+			if (!indexed) return false;
+			// A temporary RAM mismatch must withhold the receipt, not reverse a verified write.
+			if (sourceProofs && effect.repeatSeriesId && indexed.fieldValues.repeatSeriesId !== effect.repeatSeriesId) return false;
 			let sourceProof = sourceProofByPath.get(effect.locator.filePath);
 			if (!sourceProof && sourceProofs === undefined) {
 				const source = await this.readAgentRuntimeMutationSource(effect.locator.filePath);
@@ -14741,14 +14807,14 @@ export default class OperonPlugin extends Plugin {
 				: undefined;
 			if (!verifyRuntimeIdentityCreationEffectAfterStateV1(
 				effect,
-				indexed ? {
+				{
 					operonId: indexed.operonId,
 					duplicate: this.indexer.hasDuplicateOperonIdConflict(effect.operonId),
 					filePath: indexed.primary.filePath,
 					format: indexed.primary.format,
 					...(indexed.primary.lineNumber === undefined ? {} : { lineNumber: indexed.primary.lineNumber }),
 					fieldValues: indexed.fieldValues,
-				} : null,
+				},
 				sourceProof,
 				repeatSeriesSourceTaskId,
 			)) return false;

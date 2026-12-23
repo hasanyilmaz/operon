@@ -16,6 +16,28 @@ async function loadUpdateRuntime() {
 	const ast = ts.createSourceFile('main.ts', src, ts.ScriptTarget.Latest, true);
 	const plugin = ast.statements.find((n) => ts.isClassDeclaration(n) && n.name?.text === 'OperonPlugin');
 	const names = new Set([
+		'prepareRuntimeTaskCreationV1',
+		'buildIdentityPlaceholderCreateEffectsV1',
+		'sealPeriodicNoteCreatePreviewResultV1',
+		'resolveRuntimeIdentityGraphSourceBeforeContentV1',
+		'resolvePeriodicNoteCreateRouteV1',
+		'localToday',
+		'localNow',
+		'generateOperonId',
+		'generateRepeatSeriesId',
+		'CreationAdapterError',
+		'computeReceiptTargetDigestV1',
+		'buildIdentityPlaceholderJournalV1',
+		'identityPlaceholderJournalsEqualV1',
+		'identityPlaceholderJournalByteLengthV1',
+		'GRAPH_TRANSACTION_JOURNAL_MAX_BYTES_V1',
+		'resolveRuntimeIdentityGraphFreshCommitSettlementV1',
+		'settleRuntimeIdentityGraphPostflightV1',
+		'buildRuntimeIdentityGraphGroupResultsV1',
+		'matchesRuntimeCreationJournalV1',
+		'verifyRuntimeIdentityCreationEffectAfterStateV1',
+		'resolveAutomationWorkflowStatus',
+		'normalizeInlineTaskHeadingKeyword',
 		'parseOperonTaskLineCandidate',
 		'iterateMarkdownLinesOutsideFences',
 		'scanYamlTask',
@@ -95,6 +117,27 @@ async function loadUpdateRuntime() {
 		})
 		.join('\n');
 	const methods = [
+		'previewAgentRuntimeTaskWorkflowExecution',
+		'previewAgentRuntimePeriodicCreation',
+		'prepareAgentRuntimePeriodicCreation',
+		'resolveAgentRuntimePeriodicPlacement',
+		'requireAgentRuntimeCatalogProjection',
+		'prepareAgentRuntimeIdentityGraphSteps',
+		'buildAgentRuntimePeriodicPlanCandidate',
+		'applyAgentRuntimeIdentityCreation',
+		'ensureAgentRuntimePeriodicRegistry',
+		'computeTaskWorkflowPlanHash',
+		'agentRuntimeIdentityJournalMatchesPlan',
+		'taskWorkflowIdentityReceiptReplay',
+		'agentRuntimeIdentityOutcomeUnknown',
+		'agentRuntimeTaskWorkflowApplyFailure',
+		'agentRuntimeTaskWorkflowPreviewFailure',
+		'agentRuntimeIdentityGraphState',
+		'agentRuntimeIdentityGraphStatesMatch',
+		'readAgentRuntimeIdentityGraphState',
+		'applyAgentRuntimeIdentityGraphStep',
+		'verifyAgentRuntimeIdentityGraphSteps',
+		'verifyAgentRuntimeIdentityPlanAfterState',
 		'agentRuntimeReferenceTest',
 		'guardAgentRuntimeDelete',
 		'deleteAffectsOtherTask',
@@ -175,7 +218,9 @@ async function loadUpdateRuntime() {
 		src.slice(start, end),
 		'}}',
 		"export { DEFAULT_SETTINGS } from './src/types/settings';",
-		'export {withRuntimeVaultMutationLockV1,TimeTracker,RuntimeSettlementBarrierV1,RuntimeLifecycleCoordinatorV1,RuntimeSourceHydratorV1,TFile,TFolder,OperonIndexer,TaskWriter,AggregateCoordinator,FakeIndexedDbFactory,IndexedDbMutationReceiptStoreV1,sha256HexV1,buildLivePropertyCatalogV1};',
+		"export { RepeatSeriesStore } from './src/storage/repeat-series-store';",
+		"export { WriteQueue } from './src/storage/write-queue';",
+		'export {withRuntimeVaultMutationLockV1,TimeTracker,RuntimeSettlementBarrierV1,RuntimeLifecycleCoordinatorV1,RuntimeSourceHydratorV1,TFile,TFolder,OperonIndexer,TaskWriter,AggregateCoordinator,FakeIndexedDbFactory,IndexedDbMutationReceiptStoreV1,sha256HexV1,canonicalJsonV1,toJsonValueV1,computeReceiptTargetDigestV1,buildLivePropertyCatalogV1};',
 	].join('\n');
 	const dir = mkdtempSync(path.join(tmpdir(), 'operon-task-update-'));
 	try {
@@ -199,6 +244,8 @@ async function loadUpdateRuntime() {
 
 const {
 	Probe,
+	RepeatSeriesStore,
+	WriteQueue,
 	withRuntimeVaultMutationLockV1,
 	TimeTracker,
 	RuntimeSettlementBarrierV1,
@@ -212,6 +259,9 @@ const {
 	FakeIndexedDbFactory,
 	IndexedDbMutationReceiptStoreV1,
 	sha256HexV1,
+	canonicalJsonV1,
+	toJsonValueV1,
+	computeReceiptTargetDigestV1,
 	buildLivePropertyCatalogV1,
 	DEFAULT_SETTINGS,
 } = await loadUpdateRuntime();
@@ -406,6 +456,336 @@ async function hierarchy(files, targets, mappings = {}) {
 		: { operation: 'replace-relationships', changes: [{ field: 'parentTask', targetOperonIds: targets }] };
 	return f;
 }
+
+const periodPath = 'Weekly/2026-W52.md';
+const firstParent = '---\noperonId: paren01\nestimate: 300\n---\n## Tasks\n';
+
+async function periodicCreation(note = firstParent, extraFiles = {}, configure) {
+	const f = await fixture([], { [periodPath]: note, ...extraFiles }, false);
+	const { probe, indexer } = f;
+	indexer.getAllOperonIds = () => OperonIndexer.prototype.getAllOperonIds.call(indexer);
+	indexer.getAllTasks = () => OperonIndexer.prototype.getAllTasks.call(indexer);
+	const persisted = new Map();
+	probe.app.vault.adapter = {
+		exists: async path => persisted.has(path),
+		read: async path => persisted.get(path),
+		write: async (path, value) => persisted.set(path, value),
+		remove: async path => persisted.delete(path),
+	};
+	const seriesStore = new RepeatSeriesStore(probe.app, new WriteQueue(), 'series.json');
+	probe.storage.repeatSeries = seriesStore;
+	probe.storage.periodicNoteContainers = {
+		isHealthy: () => true,
+		lookup: () => ({ kind: 'periodic', periodicKind: 'weekly', anchorDateKey: '2026-12-21' }),
+	};
+	probe.resolveEffectivePeriodicNoteConfig = async () => ({
+		available: true,
+		config: { kind: 'weekly', source: 'operon', format: 'GGGG-[W]WW', folder: 'Weekly', template: '', createAsOperonTask: true },
+	});
+	probe.resolveWeeklyNoteDailyDateHeading = async () => '## Tasks';
+	probe.getPeriodicNoteService = () => ({ prepareAt: async () => ({ status: 'existing', result: { path: periodPath } }) });
+	const request = {
+		contractVersion: 1, requestId: crypto.randomUUID(), kind: 'mutation-preview', clientInstanceId: 'periodic-test',
+		idempotencyKey: 'periodic-first-child', capability: 'tasks.create.periodic-note.preview', mutationKind: 'task.create',
+		authorization: { basis: 'user-explicit-request' },
+		spec: { operation: 'create', items: [{
+			itemRef: 'item', description: 'Evening reminder',
+			target: { representation: 'inline', mode: 'periodic-note', periodicKind: 'weekly' },
+			fields: [
+				{ kind: 'date', field: 'dateScheduled', value: '2026-12-23' },
+				{ kind: 'datetime', field: 'datetimeStart', value: '2026-12-23T19:00:00' },
+				{ kind: 'datetime', field: 'datetimeEnd', value: '2026-12-23T19:15:00' },
+				{ kind: 'number', field: 'estimate', value: 900 },
+			],
+		}] },
+	};
+	configure?.(probe, request);
+	const preview = await probe.previewAgentRuntimeTaskWorkflowExecution(request);
+	assert.ok(preview.ok, preview.error?.reason);
+	const { plan } = preview;
+	const apply = (recoveryOnly = false) => probe.applyAgentRuntimeIdentityCreation({
+		contractVersion: 1, requestId: crypto.randomUUID(), kind: 'mutation-apply', plan,
+		idempotencyKey: request.idempotencyKey, authorization: request.authorization, acknowledgements: [],
+	}, { recoveryOnly, dispatch: async () => {} });
+	return { ...f, plan, apply, seriesStore };
+}
+
+test('periodic first child seals the final line and rendered digest after File Task header expansion', async () => {
+	const f = await periodicCreation();
+	const result = await f.apply();
+	const effect = f.plan.createEffects[0];
+	const task = f.indexer.getTask(effect.operonId);
+	assert.equal(effect.locator.lineNumber, task?.primary.lineNumber, result.error?.reason);
+	assert.deepEqual(f.plan.targets[0].locator, effect.locator);
+	assert.equal(effect.renderedTaskDigest, sha256HexV1(f.contents.get(periodPath).split('\n')[effect.locator.lineNumber]));
+	assert.equal(result.status, 'applied', result.error?.reason);
+	assert.equal(result.postflight.status, 'verified');
+	assert.equal((await f.apply(true)).status, 'already-applied');
+	assert.equal(f.stats.writes, 1);
+});
+
+test('periodic creation includes external ancestors in preview, group revisions and receipt recovery', async () => {
+	const f = await periodicCreation(firstParent.replace('estimate:', 'parentTask: root001\nestimate:'), { 'Parent.md': a });
+	const keys = (rows) => rows.map((r) => r.resourceKey).sort();
+	const expected = ['Parent.md', periodPath];
+	assert.deepEqual(keys(f.plan.affectedResources), expected);
+	assert.deepEqual(keys(f.plan.atomicGroups[0].resources), expected);
+	assert.deepEqual(keys(f.plan.predictedEffects), expected);
+	assert.equal(f.plan.affectedResources.find(r => r.resourceKey === 'Parent.md').revision, sha256HexV1(a));
+	assert.equal(f.plan.predictedEffects.find(r => r.resourceKey === 'Parent.md').action, 'update');
+	const result = await f.apply();
+	assert.equal(result.status, 'applied', result.error?.reason);
+	assert.equal(f.stats.scans, 2);
+	assert.deepEqual(keys(result.groupResults[0].resourceRevisions), expected);
+	for (const r of result.groupResults[0].resourceRevisions) assert.equal(r.revision, sha256HexV1(f.contents.get(r.resourceKey)));
+	assert.equal(f.get(parent).totalEstimate, '1200');
+	assert.equal(f.get(root).totalEstimate, '1800');
+	assert.equal((await f.apply(true)).status, 'already-applied');
+	assert.equal(f.stats.writes, 2);
+});
+
+test('periodic creation resumes a written ancestor or an unreceipted child exactly once', async () => {
+	for (const stop of ['ancestor', 'receipt']) {
+		const f = await periodicCreation(firstParent.replace('estimate:', 'parentTask: root001\nestimate:'), { 'Parent.md': a });
+		const checkpoint = f.store.persistJournal.bind(f.store);
+		const finalize = f.store.finalizeReceiptAfterApplyAdmission.bind(f.store);
+		if (stop === 'ancestor') {
+			f.store.persistJournal = (journal, ...args) => {
+				if (journal.completedStepCount === 1) throw Error('Interrupted after the first write');
+				return checkpoint(journal, ...args);
+			};
+		} else {
+			f.store.finalizeReceiptAfterApplyAdmission = async () => { throw Error('No receipt yet'); };
+		}
+		assert.equal((await f.apply()).status, 'outcome-unknown', stop);
+		assert.equal(f.stats.writes, stop === 'ancestor' ? 1 : 2);
+		f.store.persistJournal = checkpoint;
+		f.store.finalizeReceiptAfterApplyAdmission = finalize;
+		const recovered = await f.apply(true);
+		assert.equal(recovered.status, 'applied', recovered.error?.reason);
+		assert.equal(recovered.groupResults[0].resourceRevisions.length, 2);
+		const replay = await f.apply(true);
+		assert.equal(replay.status, 'already-applied');
+		assert.equal(replay.receipt.targetDigest, f.plan.receiptTargetDigest);
+		assert.equal(f.stats.writes, 2);
+		assert.equal(f.get(f.plan.createEffects[0].operonId).parentTask, parent);
+		assert.equal(f.contents.get(periodPath).match(/Evening reminder/g)?.length, 1);
+	}
+});
+
+test('a concurrent external parent edit invalidates periodic creation before its first write', async () => {
+	const f = await periodicCreation(firstParent.replace('estimate:', 'parentTask: root001\nestimate:'), { 'Parent.md': a });
+	const edit = a + '\nPreserved user text';
+	f.contents.set('Parent.md', edit);
+	const result = await f.apply();
+	assert.equal(result.status, 'failed');
+	assert.equal(result.error.code, 'stale-source');
+	assert.equal(f.stats.writes, 0);
+	assert.equal(f.contents.get('Parent.md'), edit);
+});
+
+test('periodic creation without a container remains one note with no parent', async () => {
+	const f = await periodicCreation('## Tasks\n');
+	assert.deepEqual(f.plan.affectedResources.map(r => r.resourceKey), [periodPath]);
+	assert.equal(f.plan.createEffects[0].resolvedParentOperonId, undefined);
+	const result = await f.apply();
+	assert.equal(result.status, 'applied', result.error?.reason);
+	assert.equal((await f.apply(true)).status, 'already-applied');
+	assert.equal(f.stats.writes, 1);
+});
+
+test('periodic creation reuses committed scans and retries a missed scan without another write', async () => {
+	for (const miss of [false, true]) {
+		const f = await periodicCreation();
+		if (miss) {
+			const scan = f.indexer.indexFile;
+			f.indexer.indexFile = async () => {
+				f.indexer.indexFile = scan;
+				throw Error('Interrupted first scan');
+			};
+		}
+		const result = await f.apply();
+		assert.equal(result.status, 'applied', result.error?.reason);
+		assert.equal(f.stats.scans, 1);
+		const after = { ...f.stats };
+		assert.equal((await f.apply(true)).status, 'already-applied');
+		assert.deepEqual(f.stats, after);
+		assert.equal(f.stats.writes, 1);
+	}
+});
+
+test('periodic creation preserves a same-size concurrent edit in Markdown and RAM', async () => {
+	for (const failRead of [false, true]) {
+		const f = await periodicCreation();
+		const { vault } = f.probe.app;
+		const modify = vault.modify;
+		vault.modify = async (file, content) => {
+			await modify(file, content);
+			f.contents.set(file.path, content.replace('Evening reminder', 'Morning reminder'));
+			file.stat.mtime += 511;
+		};
+		if (failRead) {
+			const read = f.probe.readAgentRuntimeIdentityGraphState;
+			f.probe.readAgentRuntimeIdentityGraphState = async () => {
+				f.probe.readAgentRuntimeIdentityGraphState = read;
+				throw Error('Interrupted verification read');
+			};
+		}
+		const result = await f.apply();
+		assert.equal(result.status, 'outcome-unknown');
+		assert.match(f.contents.get(periodPath), /Morning reminder/);
+		assert.equal(f.indexer.getTask(f.plan.createEffects[0].operonId).description, 'Morning reminder');
+		assert.equal(f.stats.writes, 1);
+	}
+});
+
+test('periodic creation rejects an ambiguous shifted row without committing a source', async () => {
+	const render = Probe.prototype.prepareAgentRuntimeIdentityGraphSteps;
+	const f = await periodicCreation();
+	f.probe.prepareAgentRuntimeIdentityGraphSteps = async function (...args) {
+		const graph = await render.apply(this, args);
+		const step = graph.steps[0];
+		const row = step.after.content.split('\n').find(line => line.includes('Evening reminder'));
+		step.after = this.agentRuntimeIdentityGraphState(step.after.content + '\n' + row);
+		return graph;
+	};
+	const result = await f.apply();
+	assert.equal(result.status, 'failed');
+	assert.equal(result.error.code, 'stale-source');
+	assert.equal(f.stats.writes, 0);
+});
+
+test('periodic recurrence preserves the sealed series across interruption and receipt replay', async () => {
+	for (const stop of ['none', 'after-note', 'occupied', 'race', 'stale-index']) {
+		const f = await periodicCreation(firstParent, {}, (probe, request) => {
+			request.spec.items[0].fields.push({ kind: 'recurrence', rule: 'mode=schedule|freq=day|interval=1' });
+		});
+		const effect = f.plan.createEffects[0];
+		const series = effect.repeatSeriesId;
+		assert.ok(series);
+		assert.deepEqual(f.plan.affectedResources.map(r => r.resourceKey), [periodPath, series]);
+		assert.equal(f.plan.predictedEffects[1].action, 'state-change');
+		assert.equal(f.plan.atomicGroups[0].resources[1].resourceKind, 'repeat-series');
+		const occupy = () => f.seriesStore.ensureSeries({
+			seriesId: series, sourceTaskId: 'other01', sourceFormat: 'inline', baseTitle: null, now: '2026-12-23T12:00:00',
+		});
+		if (stop === 'occupied') {
+			await occupy();
+			const result = await f.apply();
+			assert.equal(result.error.code, 'stale-source');
+			assert.equal(f.stats.writes, 0);
+			assert.equal(f.seriesStore.getEntry(series).sourceTaskId, 'other01');
+			continue;
+		}
+		if (stop === 'race') {
+			const { vault } = f.probe.app;
+			const modify = vault.modify;
+			vault.modify = async (...args) => { await modify(...args); await occupy(); };
+			assert.equal((await f.apply()).status, 'outcome-unknown');
+			assert.equal((await f.apply(true)).status, 'outcome-unknown');
+			assert.equal(f.seriesStore.getEntry(series).sourceTaskId, 'other01');
+			assert.equal(f.stats.writes, 1);
+			continue;
+		}
+		if (stop === 'stale-index') {
+			f.probe.awaitAgentRuntimeSettlement = async () => { f.get(effect.operonId).repeatSeriesId = 'rswrong'; };
+			assert.equal((await f.apply()).status, 'outcome-unknown');
+			assert.equal((await f.apply(true)).status, 'outcome-unknown');
+			assert.equal(f.stats.writes, 1);
+			f.probe.awaitAgentRuntimeSettlement = async () => {};
+		}
+		if (stop === 'after-note') {
+			const checkpoint = f.store.persistJournal.bind(f.store);
+			f.store.persistJournal = async () => { throw Error('Interrupted before series'); };
+			assert.equal((await f.apply()).status, 'outcome-unknown');
+			assert.equal(f.stats.writes, 1);
+			assert.equal(f.seriesStore.getAllSeriesIds().size, 0);
+			f.store.persistJournal = checkpoint;
+		}
+		const result = await f.apply(stop !== 'none');
+		assert.equal(result.status, 'applied', result.error?.reason);
+		assert.equal(result.groupResults[0].resourceRevisions[1].resourceKey, series);
+		assert.equal(f.seriesStore.getEntry(series).sourceTaskId, effect.operonId);
+		assert.equal(f.get(effect.operonId).repeatSeriesId, series);
+		assert.equal((await f.apply(true)).status, 'already-applied');
+		assert.equal(f.stats.writes, 1);
+		assert.equal(f.seriesStore.getAllSeriesIds().size, 1);
+		assert.equal(f.seriesStore.getRevision(), 1);
+	}
+});
+
+test('legacy journal with a misplaced child or missing parent resource cannot resume or compensate', async () => {
+	for (const misplaced of [true, false]) {
+		const files = misplaced ? {} : { 'Parent.md': a };
+		const note = misplaced ? firstParent : firstParent.replace('estimate:', 'parentTask: root001\nestimate:');
+		const f = await periodicCreation(note, files, (probe) => {
+			// Reproduce the old builder, including its original digests and approval.
+			const build = probe.buildAgentRuntimePeriodicPlanCandidate.bind(probe);
+			probe.buildAgentRuntimePeriodicPlanCandidate = (...args) => {
+				const result = build(...args);
+				const { plan } = result;
+				if (misplaced) {
+					const effect = plan.createEffects[0];
+					effect.locator = args[1].createEffects[0].locator;
+					effect.renderedTaskDigest = sha256HexV1(args.at(-1)[0].after.content.split('\n')[effect.locator.lineNumber]);
+					plan.targets[0].locator = effect.locator;
+					plan.targets[0].targetDigest = sha256HexV1(canonicalJsonV1(toJsonValueV1(effect)));
+					plan.receiptTargetDigest = computeReceiptTargetDigestV1(plan.targets);
+				} else {
+					plan.affectedResources.shift();
+					plan.predictedEffects.shift();
+					plan.atomicGroups[0].resources.shift();
+				}
+				return result;
+			};
+		});
+		// Interrupt immediately after the first physical note write.
+		f.store.persistJournal = async () => { throw Error('Legacy client exited'); };
+		assert.equal((await f.apply()).status, 'outcome-unknown');
+		assert.equal(f.stats.writes, 1);
+		delete f.probe.buildAgentRuntimePeriodicPlanCandidate;
+		delete f.store.persistJournal;
+		const before = new Map(f.contents);
+		let claimed = false;
+		const claim = f.store.claimJournal.bind(f.store);
+		f.store.claimJournal = (...args) => { claimed = true; return claim(...args); };
+		const result = await f.apply(true);
+		assert.equal(result.status, 'outcome-unknown');
+		assert.equal(result.retryAllowed, false);
+		assert.equal(result.receipt, undefined);
+		assert.equal(claimed, false);
+		assert.equal(f.stats.writes, 1);
+		assert.deepEqual(f.contents, before);
+	}
+});
+
+test('journal recovery verifies the written time across timezone changes without rewriting', async () => {
+	const originalZone = process.env.TZ;
+	try {
+		for (const [targets, note, zone] of [
+			[undefined, [a, b, c], 'Europe/Berlin'],
+			[[], [a, b, c], 'America/New_York'],
+			[undefined, [yaml, c, d], 'Europe/Berlin'],
+			[[], [yaml, c, d], 'Europe/Berlin'],
+		]) {
+			process.env.TZ = 'UTC';
+			const f = await hierarchy({ 'Test.md': note.join('\n') }, targets);
+			const { plan } = await f.preview();
+			const settle = f.gateway.ports.settleAfterMutation;
+			f.gateway.ports.settleAfterMutation = async () => { f.get(parent).totalEstimate = '1'; };
+			assert.equal((await f.apply(plan, true)).status, 'outcome-unknown');
+			f.gateway.ports.settleAfterMutation = settle;
+			process.env.TZ = zone;
+			const result = await f.apply(plan, true);
+			assert.equal(result.status, 'applied', result.error?.reason);
+			assert.equal((await f.apply(plan, true)).status, 'already-applied');
+			assert.equal(f.stats.writes, 1);
+		}
+	} finally {
+		if (originalZone === undefined) delete process.env.TZ;
+		else process.env.TZ = originalZone;
+	}
+});
 
 test('detach from a File Task verifies the shifted inline line on first apply', async () => {
 	const header = yaml.replace('datetimeModified:', 'Updated:').replace('totalEstimate:', 'TotalEstimate:');

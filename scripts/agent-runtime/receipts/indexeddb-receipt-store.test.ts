@@ -5,7 +5,7 @@ import { sealCheckboxOwnershipPlanV1, checkboxOwnershipExecutionKeyV1, decodeChe
 import { TaskWorkflowGatewayV1 } from '../../../src/agent-runtime/extensions/task-workflows-v1/gateway';
 import type { AdoptTaskSealedPlanV1 } from '../../../src/agent-runtime/extensions/task-workflows-v1/contracts';
 import { createCheckboxOwnershipRuntimeV1 } from '../../../src/agent-runtime/extensions/checkbox-ownership-v1/gateway';
-import { resolveRuntimeIdentityGraphFreshCommitSettlementV1, settleRuntimeIdentityGraphPostflightV1, buildRuntimeIdentityGraphGroupResultsV1 } from '../../../src/agent-runtime/runtime/identity-graph-settlement';
+import { resolveRuntimeIdentityGraphFreshCommitSettlementV1, settleRuntimeIdentityGraphPostflightV1, buildRuntimeIdentityGraphGroupResultsV1, matchesRuntimeCreationJournalV1 } from '../../../src/agent-runtime/runtime/identity-graph-settlement';
 import { executeRuntimeGraphTransactionCommitV1, executeRuntimeGraphTransactionRecoveryV1 } from '../../../src/agent-runtime/runtime/graph-transaction-executor';
 import legacyTransactionIdentifiers from './legacy-transaction-identifiers.json';
 import { boundRuntimeTransactionIdV1 } from '../../../src/agent-runtime/runtime/transaction-identifiers';
@@ -2839,11 +2839,11 @@ for (const pathLength of [115, 116]) {
 		const build = runtimeMainMethod('buildAgentRuntimePeriodicPlanCandidate', {
 			buildIdentityPlaceholderCreateEffectsV1: () => [], computeReceiptTargetDigestV1: () => sha256(1),
 		});
-		const result = build(
+		const result = build.call({ settings: { keyMappings: [] } },
 			{ requestId: 'periodic-legacy', clientInstanceId: 'client', idempotencyKey: 'key', spec: {} },
-			{ plan: { sourceGroups: [{ filePath: notePath, expectedRevision: sha256(2) }] }, createEffects: [] },
+			{ plan: { sourceGroups: [{ filePath: notePath, expectedRevision: sha256(2) }] }, recurrenceResources: [], createEffects: [] },
 			{ notePath, periodicKind: 'daily', noteExpectedState: 'present', container: { registryState: 'existing' } },
-			transactionIdRevision, '2026-07-24T10:00:00.000Z', 'periodic-plan', [],
+			transactionIdRevision, '2026-07-24T10:00:00.000Z', 'periodic-plan', [{ resourceKind: 'task-source', resourceKey: notePath, before: { state: 'present', digest: sha256(2) } }],
 		) as { plan: { atomicGroups: Array<{ groupId: string }> } };
 		assert.equal(result.plan.atomicGroups[0].groupId, `periodic-note:${notePath}`);
 		assert.ok(result.plan.atomicGroups[0].groupId.length > 128);
@@ -3023,6 +3023,8 @@ test('same-plan lease: concurrent recovery queues behind the active apply', asyn
 	assert.equal(f.stats().writes, 1);
 });
 
+const workflowAfter = '- [ ] Reminder {{operonId:: work001}}';
+
 function periodicWorkflowPlan(filePath: string, idempotencyKey: string, now: number) {
 	const periodicKind = filePath.startsWith('Weekly/') ? 'weekly' : 'daily';
 	const routeDateKey = '2026-12-23';
@@ -3030,23 +3032,23 @@ function periodicWorkflowPlan(filePath: string, idempotencyKey: string, now: num
 		computeReceiptTargetDigestV1,
 		buildIdentityPlaceholderCreateEffectsV1: () => [{
 			itemRef: 'item', operonId: 'work001', locator: { representation: 'inline', filePath, lineNumber: 0 },
-			targetBeforeDigest: sha256HexV1('before'), renderedTaskDigest: sha256HexV1('after'),
-			plannedSourceDigest: sha256HexV1('after'), resolvedRelatedOperonIds: [],
+			targetBeforeDigest: sha256HexV1('before'), renderedTaskDigest: sha256HexV1(workflowAfter),
+			plannedSourceDigest: sha256HexV1(workflowAfter), resolvedRelatedOperonIds: [],
 		}],
 	});
-	const candidate = build(
+	const candidate = build.call({ settings: { keyMappings: [] } },
 		{ requestId: 'periodic-preview', clientInstanceId: 'client-fixture-v1', idempotencyKey,
 			spec: { operation: 'create', items: [{ itemRef: 'item', description: 'Reminder',
 				target: { representation: 'inline', mode: 'periodic-note', periodicKind },
 				fields: [{ kind: 'date', field: 'dateScheduled', value: routeDateKey }],
 			}] } },
-		{ plan: { sourceGroups: [{ filePath, expectedRevision: sha256HexV1('before') }] }, createEffects: [] },
+		{ plan: { sourceGroups: [{ filePath, expectedRevision: sha256HexV1('before') }] }, recurrenceResources: [], createEffects: [] },
 		{ periodicKind, routeDateKey, periodicAnchorDateKey: periodicKind === 'weekly' ? '2026-12-21' : routeDateKey,
 			routeSource: 'date-scheduled', localToday: routeDateKey, notePath: filePath, headingKeyword: '## Tasks',
 			configDigest: sha256(703), templatePath: null, templateDigest: sha256HexV1(''),
 			noteExpectedState: 'present', noteExpectedDigest: sha256HexV1('before'), preparedNoteContent: 'before',
 			container: { mode: 'none', registryState: 'not-required' } },
-		transactionIdRevision, new Date(now).toISOString(), 'periodic-plan', [],
+		transactionIdRevision, new Date(now).toISOString(), 'periodic-plan', [{ resourceKind: 'task-source', resourceKey: filePath, before: { state: 'present', digest: sha256HexV1('before') } }],
 	) as Parameters<typeof sealPeriodicNoteCreatePreviewResultV1>[0];
 	const sealed = sealPeriodicNoteCreatePreviewResultV1(candidate);
 	assert.ok(sealed.ok, JSON.stringify(sealed));
@@ -3069,7 +3071,7 @@ function workflowLeaseFixture(
 	const step: GraphTransactionJournalV1['steps'][number] = {
 		stepId: boundRuntimeTransactionIdV1(`source:${filePath}`),
 		groupId: capability === 'tasks.update.periodic-note.preview' ? 'periodic-update:work001' : boundRuntimeTransactionIdV1(`task-source:${filePath}`),
-		resourceKind: 'task-source', resourceKey: filePath, operation: 'modify', before: transactionState('before'), after: transactionState('after'),
+		resourceKind: 'task-source', resourceKey: filePath, operation: 'modify', before: transactionState('before'), after: transactionState(workflowAfter),
 	};
 	const plan = capability === 'tasks.create.periodic-note.preview' ? periodicWorkflowPlan(filePath, idempotencyKey, now) : {
 		...base, capability, mutationKind: capability === 'tasks.update.periodic-note.preview' ? 'task.update' : 'task.create',
@@ -3086,7 +3088,7 @@ function workflowLeaseFixture(
 		identityPlaceholderJournalsEqualV1, GRAPH_TRANSACTION_JOURNAL_MAX_BYTES_V1, MutationReceiptStoreErrorV1,
 		executeRuntimeGraphTransactionCommitV1, executeRuntimeGraphTransactionRecoveryV1,
 		resolveRuntimeIdentityGraphFreshCommitSettlementV1, settleRuntimeIdentityGraphPostflightV1,
-		buildRuntimeIdentityGraphGroupResultsV1, structuredErrorV1,
+		buildRuntimeIdentityGraphGroupResultsV1, matchesRuntimeCreationJournalV1, structuredErrorV1,
 		getActiveWindow: () => ({ crypto: { randomUUID: () => `workflow-owner-${++sequence}` } }),
 		getExternalModifiedTimeFrontmatterPropertyNames: () => [],
 		// Domain preparation is fixed; journal acquisition, execution and recovery stay real.
@@ -3112,18 +3114,18 @@ function workflowLeaseFixture(
 			const { planHash: _hash, ...unsealed } = plan;
 			return { contractVersion: 1, requestId: 'workflow-apply', kind: 'mutation-preview-result', ok: true, warnings: [], plan: unsealed };
 		},
-		verifyAgentRuntimeIdentityPlanAfterState: async () => content === 'after',
-		verifyAgentRuntimeIdentityGraphSteps: async (_steps: unknown, expected: string) => content === expected,
+		verifyAgentRuntimeIdentityPlanAfterState: async () => content === workflowAfter,
+		verifyAgentRuntimeIdentityGraphSteps: async (_steps: unknown, expected: string) => content === (expected === 'after' ? workflowAfter : 'before'),
 		readAgentRuntimeIdentityGraphState: async () => transactionState(content),
 		agentRuntimeIdentityGraphStatesMatch: (left: { digest: string }, right: { digest: string }) => left.digest === right.digest,
 		applyAgentRuntimeIdentityGraphStep: async (_step: unknown, direction: string) => {
-			content = direction === 'forward' ? 'after' : 'before'; writes++;
+			content = direction === 'forward' ? workflowAfter : 'before'; writes++;
 			if (failWrite) { failWrite = false; throw new Error('Interrupted after workflow source write'); }
 			return true;
 		},
 		reindexAgentRuntimeGraphCommittedPrefix: async () => undefined,
 		awaitAgentRuntimeSettlement: async () => undefined,
-		indexer: { reindexAffectedSources: async () => undefined },
+		indexer: { isAutomationSourceCurrent: () => false, reindexAffectedSources: async () => undefined },
 		storage: { repeatSeries: { getRevision: () => 0 } }, settings: DEFAULT_SETTINGS, app: {},
 		ensureAgentRuntimePeriodicRegistry: async () => ({ status: 'ok' }),
 	});
@@ -3170,7 +3172,7 @@ for (const filePath of ['Weekly/2026-W52.md', `Daily/${'x'.repeat(130)}.md`]) {
 		assert.equal(decodeTaskWorkflowMutationResultExtensionV1(result).ok, true);
 		assert.deepEqual(result.groupResults, [{
 			groupId: decoded.value.plan.atomicGroups[0].groupId, status: 'committed',
-			resourceRevisions: [{ resourceKind: 'task-source', resourceKey: filePath, revision: sha256HexV1('after') }],
+			resourceRevisions: [{ resourceKind: 'task-source', resourceKey: filePath, revision: sha256HexV1(workflowAfter) }],
 		}]);
 		assert.equal(f.stats().writes, 1);
 		assert.equal(f.factory.journals.size, 0);

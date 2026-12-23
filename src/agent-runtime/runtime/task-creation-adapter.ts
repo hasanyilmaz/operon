@@ -46,6 +46,8 @@ import {
 	serializeDependencyIdList,
 } from '../../core/dependency-graph';
 import { parseTaskLine } from '../../core/parser';
+import { buildReverseMapping } from '../../core/yaml-fields';
+import { iterateMarkdownLinesOutsideFences } from '../../core/markdown-fenced-lines';
 import { serializeTask } from '../../core/serializer';
 import { tryPatchAggregateYamlFrontmatter } from '../../core/task-writer-yaml';
 import { composeStatusValue } from '../../core/workflow-status-value';
@@ -194,21 +196,54 @@ export function compareRebuiltIdentityPlaceholderPlanV1(
 export function buildIdentityPlaceholderCreateEffectsV1(
 	effects: readonly RuntimeTaskCreationSealedEffectV1[],
 	finalSources: ReadonlyMap<string, { content: string | null; digest: string }>,
+	keyMappings: OperonSettings['keyMappings'] = [],
 ): IdentityPlaceholderSealedCreateEffectV1[] {
+	// A File Task's managed header may grow after the initial inline placement.
+	// Keep the common case at one split per note. Only resolve identities on drift.
+	const linesByPath = new Map<string, string[]>();
+	const positions = new Map<string, Map<string, number>>();
 	return effects.map(effect => {
-		const source = finalSources.get(effect.locator.filePath);
-		const rendered = source?.content === null || source?.content === undefined
-			? undefined
-			: effect.locator.representation === 'file'
-				? source.content
-				: source.content.split(/\r?\n/u)[effect.locator.lineNumber];
+		let locator = effect.locator;
+		const { filePath } = locator;
+		const source = finalSources.get(filePath);
+		let renderedTaskDigest = effect.renderedTaskDigest;
+		if (source?.content != null && locator.representation === 'inline') {
+			let lines = linesByPath.get(filePath);
+			if (!lines) {
+				lines = source.content.split(/\r?\n/u);
+				linesByPath.set(filePath, lines);
+			}
+			const line = lines[locator.lineNumber];
+			if (line === undefined || sha256HexV1(line) !== renderedTaskDigest) {
+				let index = positions.get(filePath);
+				if (!index) {
+					index = new Map();
+					const reverse = buildReverseMapping(keyMappings);
+					for (const [number, row] of iterateMarkdownLinesOutsideFences(source.content)) {
+						if (!row.includes('{{') || (effects.length === 1 && !row.includes(effect.operonId))) continue;
+						const id = parseTaskLine(row, number, filePath, keyMappings, reverse)?.operonId;
+						if (id) index.set(id, index.has(id) ? -1 : number);
+					}
+					positions.set(filePath, index);
+				}
+				const lineNumber = index.get(effect.operonId);
+				if (lineNumber === undefined || lineNumber < 0) throw new CreationAdapterError(
+					'stale-source', 'The created task is missing or ambiguous in its final note.',
+				);
+				locator = { ...locator, lineNumber };
+				renderedTaskDigest = sha256HexV1(lines[lineNumber]);
+			}
+		} else if (source?.content != null) {
+			renderedTaskDigest = source.digest;
+		}
 		return {
 			...effect,
+			locator,
 			templateIdentityAllocations: effect.templateIdentityAllocations?.map(
 				allocation => ({ ...allocation }),
 			) ?? [],
 			plannedSourceDigest: source?.digest ?? effect.plannedSourceDigest,
-			renderedTaskDigest: rendered === undefined ? effect.renderedTaskDigest : sha256HexV1(rendered),
+			renderedTaskDigest,
 		};
 	});
 }
@@ -1786,7 +1821,7 @@ export function resolvePriorityValue(priorityId: string, settings: Readonly<Oper
 	return matches[0].label;
 }
 
-class CreationAdapterError extends Error {
+export class CreationAdapterError extends Error {
 	constructor(
 		readonly code: 'invalid-request' | 'field-not-writable' | 'stale-source' | 'capability-unavailable',
 		message: string,

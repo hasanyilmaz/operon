@@ -11,14 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Operon can reuse a verified scan during index recovery and avoid repeated index writes when devices report different file times for the same tasks.
 - **Index diagnostics** now explains when a recovery read timed out, part of the index is missing, or local notes differ from the index. **Repair** reminds you to finish syncing first.
-- Before resuming an interrupted subtask move or deletion, Operon checks that the planned parent totals still match the tasks.
+- Operon can resume interrupted subtask moves and deletions after a time zone change while checking that parent totals still match the tasks.
 
 ### Fixed
 
 - Fixed task creation staying unavailable after a restart when only text outside tasks or file times changed and all indexed task data still matched.
 - Operon now notifies you once if the last automatic recovery check times out. If the matching notes arrive during that check, recovery can finish without waiting for you to switch back to Obsidian.
 - Fixed misleading retry advice in the **CLI** and **Developer API**. They now tell you when Operon is recovering the task index automatically and when to check sync and open **Index diagnostics**.
-- Fixed the **CLI** reporting an uncertain result after creating a task in a daily or weekly note. Checking the same plan now confirms a completed task without adding it again.
+- The **CLI** and **Developer API** now preview parent updates in other notes and confirm new subtasks even when the **File Task** header grows. Checking the same plan again keeps a single copy.
+- Fixed recurring tasks failing to save in daily or weekly notes when the repeat series changed between preview and save.
 - Fixed **CLI** task creation rejecting your weekly note or using the wrong daily note. With plain `create`, Operon uses the scheduled date, then the start date, then the day you previewed the task. It links only a parent you specify.
 - Fixed inline subtasks landing in a separate note when you create them together with a **File Task** and choose to save them inside it.
 - The **CLI** and **Developer API** can delete a subtask without unlinking it first. Operon checks for new dependencies and running timers before removal and updates the parent totals.
