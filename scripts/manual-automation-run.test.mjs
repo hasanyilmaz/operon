@@ -21,7 +21,7 @@ await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 	export { withSettingsFixture } from './scripts/test-support/settings-preservation-harness';
 	export { createAutomationRule, readAutomationRules } from './src/core/automation-rules';
 	export { AutomationRuleMembership } from './src/systems/automation-rule-membership';
-	export { deactivateAutomationRules, AutomationRunner, selectMoveInputs } from './src/systems/manual-automation-run';
+	export { deactivateAutomationRules, AutomationRunner, selectAutomationInputs } from './src/systems/manual-automation-run';
 	export { filterUsesLocalDay } from './src/core/filter-evaluator';
 	export { localToday } from './src/core/local-time';
 	export { registerWorkspaceDayRefresh } from './src/core/filter-day-refresh';
@@ -58,7 +58,7 @@ await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 	export { buildProjectedRecurringCalendarItems } from './src/systems/recurrence-projection';
 	export { TaskWriter } from './src/core/task-writer';
 	export { PinnedCache } from './src/storage/pinned-cache';
-	export { fileTaskMoveMatches, planAutomationChanges } from './src/core/automation-change-plan';
+	export { fileTaskMoveMatches, prepareAutomationTriggers, planAutomationChanges } from './src/core/automation-change-plan';
 	export { AggregateCoordinator } from './src/systems/aggregate-coordinator';
 	export { DEFAULT_SETTINGS } from './src/types/settings';
 	export { scanFileWithMappings } from './src/indexer/file-scanner';
@@ -69,9 +69,9 @@ await build({ stdin: { resolveDir: root, loader: 'ts', contents: `
 		builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ resolveDir: root,
 			contents: "export * from './scripts/test-support/obsidian'; export { parse as parseYaml, stringify as stringifyYaml } from 'yaml';" }));
 	} }] });
-const { Modal, TFile, TFolder, Notice, parseYaml, countNoteScans, withSettingsFixture, createAutomationRule, readAutomationRules, deactivateAutomationRules, AutomationRunner, selectMoveInputs, AutomationRuleMembership, classifyPeriodicFileTask, captureAutomationReadState, prepareAutomationWork, automationApprovalModal, showAutomationResult, AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule, mountAutomationRules, openAutomationEditor, OperonCommandLinks, statusDockDocument, t,
+const { Modal, TFile, TFolder, Notice, parseYaml, countNoteScans, withSettingsFixture, createAutomationRule, readAutomationRules, deactivateAutomationRules, AutomationRunner, selectAutomationInputs, AutomationRuleMembership, classifyPeriodicFileTask, captureAutomationReadState, prepareAutomationWork, automationApprovalModal, showAutomationResult, AutomationRuleModal, savedAutomationRunError, shouldRunSavedRule, mountAutomationRules, openAutomationEditor, OperonCommandLinks, statusDockDocument, t,
 	exportOperonSettingsBackupJsonV1, preflightOperonSettingsBackupRestoreV1, createOperonSettingsBackupApplyAcknowledgementV1, requestFloatingPanelCloseForRoot, expandListAction, validAction, collectNativeFieldValueCandidates,
-	WriteQueue, RepeatSeriesStore, RecurrenceService, buildProjectedRecurringCalendarItems, TaskWriter, PinnedCache, fileTaskMoveMatches, planAutomationChanges, AggregateCoordinator, DEFAULT_SETTINGS, scanFileWithMappings,
+	WriteQueue, RepeatSeriesStore, RecurrenceService, buildProjectedRecurringCalendarItems, TaskWriter, PinnedCache, fileTaskMoveMatches, prepareAutomationTriggers, planAutomationChanges, AggregateCoordinator, DEFAULT_SETTINGS, scanFileWithMappings,
 	AutomationFileMoves, FileTaskArchiver, FileTaskPipelineMover, AutoAutomationEvents, automationTaskImage, createAutomationSourceObserver, NativePropertyIndex, getNativePropertyIndex, projectIndexedNativeProperties, OperonIndexer, filterUsesLocalDay, registerWorkspaceDayRefresh, localToday, AutomationEditorHost } = await import(pathToFileURL(out).href);
 const asOf = '2026-11-20T12:45:00';
 const ruleId = 'rule-a';
@@ -181,7 +181,7 @@ async function fixture(files, opts = {}) {
 		}, app),
 		available: () => true, now: () => f.now ?? asOf, settings: opts.readRules ?? (() => structuredClone(config)),
 		plan: (saved, policy, clock, triggers, getFrontmatter = t => frontmatter.get(t.operonId), actionReferenceDay, moveOptions, includePreviewTaskIds = false) => planAutomationChanges({ moveVault: vault, actionReferenceDay, includePreviewTaskIds, tasks: [...tasks.values()], settings, asOf: clock, ready: f.planReady?.() ?? f.known,
-			conditionFields: new Map([['__taskDataType', 'text'], ['taskIcon', 'text'], ['description', 'text'], ['pinned', 'pinned'], ['dateDue', 'date'], ['tags', 'tags'], ['projectSerialScope', 'projectSerialScope'], ['blockedBy','list'], ['status','text']]), pins: new Set(pins.getPinnedIds()), activeTimerId: null,
+			conditionFields: new Map([['checkbox', 'checkbox'], ['__taskDataType', 'text'], ['taskIcon', 'text'], ['taskType', 'text'], ['description', 'text'], ['pinned', 'pinned'], ['dateDue', 'date'], ['tags', 'tags'], ['projectSerialScope', 'projectSerialScope'], ['blockedBy','list'], ['status','text']]), pins: new Set(pins.getPinnedIds()), activeTimerId: null,
 			unavailableIds: new Set(duplicates.keys()), getDuplicateInstances: idx.getAllDuplicateInstanceSnapshots,
 			getInlineList: (task, name) => propertyIndex.readMappedInlineList(task, name), getFrontmatter, getRepeatSkipDates: () => [], native: f.native,
 			fileRenameState: (_, dest) => records.has(dest) ? 'occupied' : 'available',
@@ -193,7 +193,7 @@ async function fixture(files, opts = {}) {
 			const inputs = (!plan.changes.length || f.localMoveInputs) && plan.fileMoves
 				? plan.fileMoves.map(move=>tasks.get(move.taskId)).filter(Boolean) : [...tasks.values()];
 			const work = await prepareAutomationWork(plan, { app, writer, settings, pins, yamlSources, repeatStore, recurrence, seriesIds, asOf, native: f.native, getTask: idx.getTask, allTasks: inputs,
-				readState: captureAutomationReadState(vault, idx, pins, inputs, plan.changes, () => JSON.stringify(settings.projectSerialScopes), f.events?.watching), indexed: () => !f.staleIndex,
+				readState: captureAutomationReadState(vault, idx, pins, inputs, plan.changes, () => JSON.stringify(settings.projectSerialScopes), f.events?.watching), indexed: file => !f.staleIndex || !!f.stalePath && f.stalePath !== file.path,
 				validPath: async () => true, buffersMatch: name => name !== f.dirty, sync: () => { if (f.syncThrows) throw Error('lost editor acknowledgement'); return true; }, permit: () => permit,
 				withSources: (_, allowed, operation) => operation(allowed),
 				moving: f.moving, observeSource: f.observeSource, observePin: f.observePin,
@@ -208,7 +208,7 @@ async function fixture(files, opts = {}) {
 		confirm: async (plan, rules) => { f.prompts.push([plan, rules]); return f.confirm ? await f.confirm() : 'apply'; },
 		refreshBatch: batch => f.events?.refreshBatch(batch),
 		indexSettling: () => !f.known,
-		deferIndexRetry: (batch, shown) => f.events?.deferIndexRetry(batch, shown) ?? false,
+		deferIndexRetry: (batch, shown) => f.events?.deferIndexRetry(batch, shown, () => new Set(f.staleIndex ? [f.stalePath ?? 'Task.md'] : [])) ?? false,
 		deferConfirmation: (batch, shown) => f.events?.deferConfirmation(batch, shown) ?? false,
 		deactivate: saved => deactivateAutomationRules({
 			getSettings: () => ({ automationRules: config }), saveAutomationRules: async (prior, next) => {
@@ -247,13 +247,13 @@ async function fixture(files, opts = {}) {
 test('Auto proves empty work after refreshing the queue, bypassing full planning, sources and the writer', async t => {
 	const f = await fixture({ 'tasks.md': inline(id(0), ' #follow') }, {rule: {mode:'auto'}});
 	const tracker = new AutomationRuleMembership({
-		all: () => f.tasks.values(), verified: () => true, generation: () => 1, unavailableIds: () => [],
+		all: () => f.tasks.values(), verified: () => true, generation: () => 1, unavailable: () => false, unavailableIds: () => [],
 	});
 	tracker.configure(f.config.rules);
 	const triggers = new Map([[ruleId, new Set(['outside'])]]);
 	f.ports.refreshBatch = batch => { batch.rules.set(ruleId, new Set([id(0)])); };
 	f.ports.planAutoIfNoChanges = (rules, current) => tracker.planIfNoChanges(rules, current, DEFAULT_SETTINGS.keyMappings);
-	const expected = f.ports.plan([f.rule], 'always', asOf, new Map([[ruleId,'all']]));
+	const expected = f.ports.plan([f.rule], 'always', asOf, new Map([[ruleId,new Set([id(0)])]]));
 	const full = t.mock.method(f.ports, 'plan'), reads = t.mock.method(f.app.vault, 'read');
 	const prepare = t.mock.method(f.ports, 'prepare'), exclusive = t.mock.method(f.ports, 'exclusive');
 	const proof = t.mock.method(f.ports, 'planAutoIfNoChanges');
@@ -275,12 +275,12 @@ test('one pending Auto target restores full planning for all rules, including ap
 	const f = await fixture({ 'tasks.md': inline(id(0), ' #follow') + inline(id(1)) }, {rule: {mode:'auto'}});
 	const noop = {...f.rule, id: 'noop', actions: [action('tags', 'old', 'remove')]};
 	f.config.rules.push(noop);
-	const tracker = new AutomationRuleMembership({all: () => f.tasks.values(), verified: () => true, generation: () => 1, unavailableIds: () => []});
+	const tracker = new AutomationRuleMembership({all: () => f.tasks.values(), verified: () => true, generation: () => 1, unavailable: () => false, unavailableIds: () => []});
 	tracker.configure(f.config.rules);
 	f.ports.planAutoIfNoChanges = (rules, triggers) => tracker.planIfNoChanges(rules, triggers, DEFAULT_SETTINGS.keyMappings);
 	const proof = t.mock.method(f.ports, 'planAutoIfNoChanges'), full = t.mock.method(f.ports, 'plan');
 	const exclusive = t.mock.method(f.ports, 'exclusive');
-	const triggers = new Map(f.config.rules.map(rule => [rule.id, new Set([id(0)])]));
+	const triggers = new Map(f.config.rules.map(rule => [rule.id, new Set([id(0),id(1)])]));
 	const out = await f.auto(triggers);
 	assert.equal(out.status,'finished');
 	assert.deepEqual(out.plan.rules.map(row=>row.directTaskIds), [[id(1)], []]);
@@ -719,6 +719,60 @@ test('one refresh covers all changed Markdown files and a no-op run skips refres
 	assert.equal(f.refreshes, 1);
 	assert.equal(f.writes.length, 2);
 });
+test('Automation keeps verified counts during V8 recovery and invalidates a failed source until its next scan', async t => {
+	const rows = Array.from({ length: 618 }, (_, i) => inline(id(i), i ? '' : ' {{taskType:: Football}} #follow'));
+	const f = await fixture({ 'Today.md': rows.slice(0, 617).join(''), 'Other.md': rows[617] },
+		{ rule: { target: rootGroup('taskType', 'text', 'is', 'Football') } });
+	const indexer = new OperonIndexer(f.app, { getSettings: () => DEFAULT_SETTINGS });
+	t.after(() => indexer.destroy());
+	f.planReady = () => indexer.isAutomationIndexReady();
+	const counts = () => {
+		const { scope, target, changed } = f.preview(f.rule).rules[0];
+		return [scope, target, changed];
+	};
+	assert.equal(f.planReady(), false);
+	await indexer.fullReindex();
+	assert.equal(indexer.getAllTasks().length, 618);
+	assert.deepEqual(counts(), [618, 1, 0]);
+	indexer.startupMarkerRequired = true;
+	const reader = t.mock.method(f.app.vault, 'read');
+	assert.equal(indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
+	assert.deepEqual(counts(), [618, 1, 0]);
+	assert.equal(reader.mock.callCount(), 0);
+	reader.mock.mockImplementationOnce(async () => { throw Error('unreadable'); });
+	await indexer.reindexFilePath('Other.md');
+	assert.deepEqual(counts(), [null, null, null]);
+	assert.deepEqual([...indexer.pendingAutomationSources()], ['Other.md']);
+	assert.equal(indexer.isAutomationIndexReady([indexer.getTask(id(0))]), true);
+	assert.equal(indexer.isAutomationIndexPending([indexer.getTask(id(0))]), false);
+	assert.equal(indexer.isAutomationIndexPending([indexer.getTask(id(617))]), true);
+	assert.equal(indexer.isAutomationIndexReady([indexer.getTask(id(617))]), false);
+	await indexer.reindexFilesBatch(['Other.md']);
+	assert.deepEqual(counts(), [618, 1, 0]);
+	indexer.invalidateV8Coherence();
+	assert.deepEqual(counts(), [null, null, null]);
+});
+
+for (const mode of ['manual', 'auto']) test(mode + ' verifies all targets before writing during disk recovery', async t => {
+	const f = await fixture(filesFor(3), { rule: { mode } });
+	const indexer = new OperonIndexer(f.app, { getSettings: () => DEFAULT_SETTINGS });
+	t.after(() => indexer.destroy());
+	await indexer.fullReindex();
+	indexer.startupMarkerRequired = true;
+	f.planReady = () => indexer.isAutomationIndexReady();
+	const run = () => mode === 'manual' ? f.run() : f.auto(new Map([[ruleId, new Set([id(0), id(1), id(2)])]]));
+	f.stalePath = id(2) + '.md';
+	f.staleIndex = true;
+	assert.equal((await run()).reason, 'index-pending');
+	assert.deepEqual(f.writes, []);
+	assert.equal(f.prompts.length, 0);
+	f.staleIndex = false;
+	assert.equal((await run()).applied, 3);
+	assert.equal(f.prompts.length, 1);
+	assert.deepEqual(f.writes.toSorted(), Object.keys(filesFor(3)));
+	assert.equal(indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
+});
+
 test('Auto checks unresolved duplicate IDs and active source transitions without scanning healthy tasks', async () => {
 	const f = await fixture({ 'Mixed.md': inline(id(0)) + inline(id(1)), 'Copy.md': inline(id(0)) });
 	const index = new OperonIndexer(f.app, { getSettings: () => DEFAULT_SETTINGS });
@@ -926,7 +980,7 @@ test('pending Auto closure accepts its own confirmed write in a file shared with
 		rule: { mode: 'auto', target: rootGroup('description', 'text', 'startsWith', 'task'), actions: [action('checkbox', 'done')] },
 	});
 	f.app.vault.on('modify', file => { file.stat.mtime++; });
-	const result = await f.auto(new Map([[ruleId, new Set([id(0)])]]));
+	const result = await f.auto(new Map([[ruleId, new Set([id(0), id(1)])]]));
 	assert.equal(result.applied, 2);
 	assert.match(await f.read('First.md'), /^- \[x\].*\n- \[ \] shared/u);
 	assert.match(await f.read('Second.md'), /^- \[x\]/u);
@@ -1670,7 +1724,42 @@ test('Project Serial reference deletion identifies the editor section and allows
 	assert.equal(counters.changed.text.includes(serialGroup.id), false);
 });
 
-test('a change inside scope runs all targets in one batch, counting shared effects only once', async () => {
+test('background Auto calculation notices stay silent without hiding actionable results', () => {
+	const notices = [];
+	const names = new Map([[ruleId, 'Test rule']]);
+	const plan = { rules: [{ ruleId }], affectedTaskCount: null, issues: [{ reason: 'index-unavailable' }] };
+	const unavailable = { status: 'unavailable', plan };
+	const withIssues = (...issues) => ({ ...unavailable, plan: { ...plan, issues } });
+	Notice.onNotice = text => notices.push(text);
+	try {
+		for (const result of [
+			unavailable, { ...unavailable, reason: 'index-pending' },
+			{ status: 'index-unavailable' }, { status: 'rule-changed' },
+			withIssues({ reason: 'condition-unavailable' }), withIssues({ reason: 'dependent-effect-unavailable' }),
+		]) {
+			showAutomationResult(result, true, names);
+			assert.deepEqual(notices, []);
+			showAutomationResult(result, false, names);
+			assert.equal(notices.length, 1);
+			notices.length = 0;
+			showAutomationResult(result, true, names, true);
+			assert.equal(notices.length, 1);
+			notices.length = 0;
+		}
+		for (const result of [
+			{ ...unavailable, reason: 'source-conflict' }, { status: 'save-failed' },
+			withIssues({ reason: 'condition-unavailable', projectSerialGroupId: 'missing', ruleId, field: 'scope' }),
+			withIssues(...plan.issues, { reason: 'conflict' }),
+			{ status: 'finished', plan: { ...plan, affectedTaskCount: 1, issues: [] }, applied: 0, uncertain: 1 },
+		]) {
+			showAutomationResult(result, true, names);
+			assert.equal(notices.length, 1);
+			notices.length = 0;
+		}
+	} finally { Notice.onNotice = null; }
+});
+
+test('Auto limits each rule to its admitted tasks, counting shared effects only once', async () => {
 	const f = await fixture(filesFor(3), { policy: 5 });
 	const a = asAuto(f.rule);
 	const b = asAuto(a, 'other', { target: rootGroup('description', 'text', 'is', id(0)), actions: [action('priority','High')] });
@@ -1678,8 +1767,9 @@ test('a change inside scope runs all targets in one batch, counting shared effec
 	f.config.rules = [a, b, outside];
 	const triggers = new Map(f.config.rules.map(rule => [rule.id, new Set([id(0)])]));
 	const result = await f.auto(triggers);
-	assert.equal(result.applied, 3); assert.equal(f.prompts.length, 0);
-	assert.deepEqual(result.plan.rules.map(r => [r.ruleId, r.changed]), [[a.id,3],[b.id,1]]);
+	assert.equal(result.applied, 1); assert.equal(f.prompts.length, 0);
+	assert.deepEqual(result.plan.rules.map(r => [r.ruleId, r.changed]), [[a.id,1],[b.id,1]]);
+	assert.deepEqual(f.writes, [id(0) + '.md']);
 	for (const file of f.writes) assert.doesNotMatch(await f.read(file), /wrong/u);
 });
 
@@ -1687,7 +1777,7 @@ test('only rules listed in the multi-rule confirmation can be deactivated', asyn
 	const f = await fixture(filesFor(2));
 	const a = asAuto(f.rule), b = asAuto(a, 'second'), noEffect = asAuto(a, 'no-effect', { actions: [] });
 	f.config.rules = [a, b, noEffect]; f.confirm = () => 'deactivate';
-	const result = await f.auto(new Map(f.config.rules.map(rule => [rule.id, new Set([id(0)])])));
+	const result = await f.auto(new Map(f.config.rules.map(rule => [rule.id, new Set([id(0), id(1)])])));
 	assert.equal(f.prompts.length, 1); assert.equal(f.prompts[0][0].changedTaskCount, 2);
 	assert.deepEqual(f.prompts[0][1].map(rule => rule.id), [a.id,b.id]);
 	assert.deepEqual(result.names, [a.id,b.id]); assert.deepEqual(f.config.rules.map(rule => rule.active), [false,false,true]);
@@ -1698,7 +1788,7 @@ test('two Auto rules that oppose each other leave the conflicting task untouched
 	const f = await fixture(filesFor(2)); const a = asAuto(f.rule);
 	const b = asAuto(a, 'opposed', {target: rootGroup('description','text','is', id(1)), actions: [action('tags','follow','remove')]});
 	f.config.rules = [a,b];
-	const result = await f.auto(new Map([[a.id,new Set([id(0)])],[b.id,new Set([id(0)])]]));
+	const result = await f.auto(new Map([[a.id,new Set([id(0), id(1)])],[b.id,new Set([id(1)])]]));
 	assert.equal(result.applied,1); assert.ok(result.plan.issues.some(issue => issue.reason === 'conflict'));
 	assert.deepEqual(f.writes, [id(0)+'.md']);
 });
@@ -1729,15 +1819,27 @@ test('writer registers an owned source after a lost acknowledgement is recovered
 function eventFixture(overrides = {}) {
 	const tasks = new Map([['a', {core:'a'}], ['b', {core:'b'}]]);
 	const pins = new Map(), batches = [], runs = [];
+	const image = key => {
+		const row = tasks.get(key);
+		if (!row) return;
+		return {core:row.core, native:row.native && JSON.stringify([['Flag', row.native, null]]),
+			task:{operonId:key, description:row.core, tags:[], checkbox:row.core,
+				primary:{filePath:key,format:'yaml'},fieldValues:{parentTask:row.core}}};
+	};
 	const events = new AutoAutomationEvents({
-		taskIds: () => tasks.keys(), image: key => tasks.get(key),
+		taskIds: () => tasks.keys(), image,
+		triggers: (_, ids, day) => rule => ({
+			matches: overrides.moveMatches?.(rule, ids, day) ?? new Map([...(ids ?? events.ports.taskIds())]
+				.map(key => [key, !['a','b'].includes(events.ports.image(key)?.core)])),
+			previous: task => !['a','b'].includes(task.description),
+		}),
 		pins: () => [...pins].filter(([,p]) => p.pinned).map(([key]) => key), pin: key => pins.get(key) ?? null,
 		today: () => asOf.slice(0,10), foreground: () => true,
 		settled: () => true, currentPath: key => key, settle: async () => {}, run: take => { runs.push(take); return new Promise(resolve => queueMicrotask(resolve)).then(async () => {
 			const { rules } = await take(); if (rules.size) batches.push([...rules].map(([key,ids]) => [key,ids === 'all' ? ids : [...ids]]));
 		}); }, error: error => { throw error; }, ...overrides,
 	});
-	const rule = { id:'r', mode:'auto', active:true, scope:all, target:all, actions:[] }, settle = () => new Promise(resolve => setImmediate(resolve));
+	const rule = { id:'r', mode:'auto', active:true, scope:all, target:rootGroup('description','text','hasAnyValue'), actions:[] }, settle = () => new Promise(resolve => setImmediate(resolve));
 	return { tasks, pins, batches, runs, events, rule, settle };
 }
 
@@ -1861,12 +1963,16 @@ test('startup, activation and a full rebuild are silent; real indexed changes co
 	events.reconcile(['a','b','c','admitted']); await settle(); assert.deepEqual(batches, []);
 	tasks.set('a',{core:'typed in Markdown'}); events.reconcile(['a','b']); events.reconcile(['a']);
 	tasks.set('d',{core:'new'}); events.reconcile(['d']); tasks.delete('d'); events.reconcile(['d']);
-	tasks.set('e',{core:'new'}); events.reconcile(['e']); await settle();
+	tasks.set('e',{core:'new'}); events.reconcile(['e'], false, 'e', [{before:null, after:events.ports.image('e').task}]); await settle();
 	assert.deepEqual(batches, [[['r',['a','e']]]]);
 });
 
 test('own delayed index/pin/parent writes coalesce, while a newer edit to the same task runs', async () => {
-	const { tasks, pins, batches, events, rule, settle } = eventFixture(); events.configure([rule]);
+	const { tasks, pins, batches, events, rule, settle } = eventFixture({
+		moveMatches: (current, ids) => new Map([...(ids ?? ['a','b'])].map(key => [key, current.id === 'unpin'
+			? !pins.get(key)?.pinned : tasks.get(key)?.core !== key])),
+	});
+	events.configure([rule, {...rule, id:'unpin', target:{...rootGroup('pinned','pinned','isPinned'), logic:'none'}}]);
 	const since = events.beginSource();
 	for (const key of ['a','b']) {
 		const after = {core:'automatic '+key}; events.ownSource(key, after, since);
@@ -1877,7 +1983,7 @@ test('own delayed index/pin/parent writes coalesce, while a newer edit to the sa
 	await settle(); assert.deepEqual(batches, [[['r',['b']]]]);
 	events.reconcile(['a','b']); events.pinsChanged(); await settle(); assert.equal(batches.length,1);
 	pins.set('a',{pinned:false,updatedAt:'user'}); events.pinsChanged(); await settle();
-	assert.deepEqual(batches[1], [['r',['a']]]);
+	assert.deepEqual(batches[1], [['unpin',['a']]]);
 });
 
 test('rule edits, disabling and unloading discard stale queued observations', async () => {
@@ -1904,7 +2010,7 @@ test('closing an invalidated multi-rule modal rechecks the surviving Auto rule',
 		if (f.prompts.length === 1) { b.active = false; return 'replan'; }
 		return 'apply';
 	};
-	const result = await f.auto(new Map([[a.id,new Set([id(0)])],[b.id,new Set([id(0)])]]));
+	const result = await f.auto(new Map([[a.id,new Set([id(0), id(1)])],[b.id,new Set([id(0), id(1)])]]));
 	assert.equal(result.applied,2);
 	assert.deepEqual(f.prompts.map(([,rules]) => rules.map(rule => rule.id)), [[a.id,b.id],[a.id]]);
 });
@@ -1921,7 +2027,9 @@ test('real rescans distinguish a sibling Sync edit from the automation write to 
 			taskIds:()=>index.getAllTasks().map(task=>task.operonId),
 			image:key=>{const task=index.getTask(key); return task && automationTaskImage(task,native);},
 			settle:()=>index.awaitRamSettlement(),
+			moveMatches:()=>new Map(index.getAllTasks().map(task => [task.operonId, automationTaskImage(task,native).native?.includes('Gamma')])),
 		});
+		rule.target = rootGroup('file.property:team','text','is','Gamma');
 		events.configure([rule]);
 		const off = index.subscribeIndexReconciliation(event => events.reconcile(event.affectedOperonIds));
 		const since = events.beginSource(); const after = content.replace('Alpha','Beta');
@@ -1964,6 +2072,14 @@ function watchCalendar(f) {
 	const results = [];
 	const { events } = eventFixture({
 		configDir: f.app.vault.configDir,
+		triggers: (rules, ids, day, restore=[]) => prepareAutomationTriggers({
+			tasks: ids ? [...ids].map(key => f.tasks.get(key)).filter(Boolean) : [...f.tasks.values(), ...restore],
+			asOf: day, settings: DEFAULT_SETTINGS, unavailableIds: new Set(), native: f.native,
+			conditionFields: new Map([['tags','tags'], ['status','text'], ['dateDue','date'], ['blockedBy','list'],
+				['taskType','text'], ['taskIcon','text'], ['checkbox','checkbox'], ['description','text'], ['pinned','pinned']]),
+			pins: new Set(f.pins.getPinnedIds()), getRepeatSkipDates: () => [],
+		}),
+		sourceCurrent: path => !f.staleIndex || path !== (f.stalePath ?? 'Task.md'),
 		today: () => f.now.slice(0,10), foreground: () => visible, currentPath: key => f.tasks.get(key)?.primary.filePath,
 		moveMatches: (rule, ids, day, restore=[]) => fileTaskMoveMatches({
 			tasks: [...f.tasks.values(),...restore], asOf: day, settings: DEFAULT_SETTINGS, unavailableIds: new Set(),
@@ -1972,7 +2088,7 @@ function watchCalendar(f) {
 		}, rule, ids),
 		pins: () => f.pins.getPinnedIds(), pin: key => f.pins.getCanonicalEntry(key),
 		taskIds: () => f.tasks.keys(), image: key => {
-			const task = f.tasks.get(key); return task && {core:JSON.stringify(task)};
+			const task = f.tasks.get(key); return task && {core:JSON.stringify(task), task:structuredClone(task)};
 		},
 		run: take => { current = f.runBatch(take).then(result => { results.push(result); }); return current; },
 	});
@@ -2137,8 +2253,7 @@ for (const outcome of ['ready', 'settled during planning', 'icon removed', 'inac
 			assert.deepEqual(f.writes, []);
 			assert.equal(f.prompts.length, outcome === 'dismissed' ? 1 : 0);
 			if (outcome === 'expired') {
-				assert.equal(run.status, 'unavailable');
-				assert.equal(run.reason, 'index-pending');
+				assert.equal(run.status, 'deferred');
 			}
 		}
 		const count = watcher.results.length;
@@ -2147,6 +2262,145 @@ for (const outcome of ['ready', 'settled during planning', 'icon removed', 'inac
 		assert.equal(watcher.results.length, count);
 	});
 }
+
+for (const scenario of ['unchanged', 'empty source', 'full', 'early', 'during registration', 'same trigger', 'edited', 'inactive', 'deleted', 'disposed', 'still stale', 'conflict']) {
+	test('Auto after the retry window: ' + scenario, async t => {
+		t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(asOf) });
+		t.mock.method(globalThis.activeWindow, 'setTimeout', globalThis.setTimeout);
+		t.mock.method(globalThis.activeWindow, 'clearTimeout', globalThis.clearTimeout);
+		const { f, watcher } = await pendingCarRule(false);
+		const { events, results, idle } = watcher;
+		t.after(() => events.dispose());
+		if (scenario === 'during registration') f.onPrepare = () => {
+			f.staleIndex = false;
+			events.reconcile([id(0)]);
+		};
+		t.mock.timers.tick(5001);
+		await idle();
+		if (scenario !== 'during registration') {
+			assert.deepEqual(f.writes, []);
+			assert.equal(results.length, 2);
+			events.reconcile([id(1)]);
+			await idle();
+			assert.equal(results.length, 2);
+		}
+		t.mock.timers.tick(2999);
+		if (scenario === 'inactive') f.rule.active = false;
+		if (scenario === 'deleted') f.config.rules = [];
+		if (scenario === 'edited') f.rule.name = 'Edited';
+		if (scenario === 'disposed') events.dispose();
+		if (scenario === 'conflict') f.dirty = 'Task.md';
+		events.configure(f.config.rules);
+		if (scenario === 'same trigger') f.tasks.get(id(0)).description += '!';
+		let release;
+		if (scenario === 'early') {
+			const barrier = new Promise(resolve => { release = resolve; });
+			events.ports.settled = () => !release;
+			events.ports.settle = () => barrier;
+		}
+		f.staleIndex = scenario === 'still stale';
+		if (scenario === 'unchanged') {
+			events.reconcile([id(1)]);
+			await idle();
+			assert.equal(results.length, 2, 'an unrelated source must not consume the wait');
+		}
+		if (scenario === 'full') events.rebase();
+		else if (scenario === 'empty source') events.reconcile([], false, ['Task.md']);
+		else {
+			events.reconcile([id(0)]);
+			events.reconcile([id(0)]);
+		}
+		if (release) {
+			await idle();
+			assert.equal(results.length, 2);
+			release();
+			release = undefined;
+		}
+		await idle();
+		const expected = ['unchanged', 'empty source', 'full', 'early', 'during registration', 'same trigger'].includes(scenario);
+		assert.deepEqual(f.writes, expected ? ['Task.md'] : []);
+		assert.equal(f.prompts.length, expected ? 1 : 0);
+		assert.equal(results.length, expected || scenario === 'conflict' ? 3 : 2);
+		f.staleIndex = false;
+		f.dirty = undefined;
+		if (scenario !== 'still stale') events.reconcile([id(0)]);
+		t.mock.timers.tick(120000);
+		await idle();
+		assert.equal(results.length, expected || scenario === 'conflict' ? 3 : 2);
+	});
+}
+
+test('A late Auto wait neither requeues itself nor consumes a different rule’s pending retry', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(asOf) });
+	t.mock.method(globalThis.activeWindow, 'setTimeout', globalThis.setTimeout);
+	t.mock.method(globalThis.activeWindow, 'clearTimeout', globalThis.clearTimeout);
+	const calls = [], current = new Set();
+	const { events, rule, settle } = eventFixture({
+		sourceCurrent: path => current.has(path),
+		run: async take => {
+			const batch = await take();
+			const names = [...batch.rules.keys()];
+			calls.push(names);
+			if (batch.recheck) {
+				assert.equal(events.deferIndexRetry(batch, false, () => new Set(['a'])), false);
+			} else if (!current.has(names[0])) {
+				assert.equal(events.deferIndexRetry(batch, false, () => new Set(names)), true);
+			}
+		},
+	});
+	const a = { ...rule, id: 'a' }, b = { ...rule, id: 'b' };
+	t.after(() => events.dispose());
+	events.configure([a, b]);
+	events.requestSavedRule(a);
+	await settle();
+	t.mock.timers.tick(5000);
+	await settle();
+	events.requestSavedRule(b);
+	await settle();
+	current.add('a');
+	events.reconcile(['a']);
+	await settle();
+	assert.deepEqual(calls, [['a'], ['a'], ['b'], ['a']]);
+	current.add('b');
+	t.mock.timers.tick(350);
+	await settle();
+	events.reconcile(['a', 'b']);
+	t.mock.timers.tick(60000);
+	await settle();
+	assert.deepEqual(calls, [['a'], ['a'], ['b'], ['a'], ['b']]);
+});
+
+for (const invalidated of [true, false]) test('Auto retries only its original entrant, never a previously matching peer: ' + invalidated, async t => {
+	t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(asOf) });
+	t.mock.method(globalThis.activeWindow, 'setTimeout', globalThis.setTimeout);
+	t.mock.method(globalThis.activeWindow, 'clearTimeout', globalThis.clearTimeout);
+	const car = ' {{taskIcon:: car}}';
+	const f = await fixture({ 'Task.md': inline(id(0)), 'Two.md': inline(id(1), car), 'Three.md': inline(id(2), car) }, { rule: carRule });
+	f.now = asOf;
+	const watcher = watchCalendar(f);
+	t.after(() => watcher.events.dispose());
+	await f.editFile('Task.md', inline(id(0), car));
+	await f.reindexInline(id(0));
+	f.staleIndex = true;
+	f.stalePath = 'Task.md';
+	watcher.events.reconcile([id(0)]);
+	await watcher.idle();
+	t.mock.timers.tick(5000);
+	await watcher.idle();
+	assert.equal(watcher.results.length, 2);
+	assert.deepEqual(f.writes, []);
+	t.mock.timers.tick(3000);
+	if (invalidated) {
+		await f.editFile('Task.md', inline(id(0)));
+		await f.reindexInline(id(0));
+	}
+	f.staleIndex = false;
+	watcher.events.reconcile([id(0)]);
+	await watcher.idle();
+	assert.equal(watcher.results.length, 3);
+	assert.equal(f.prompts.length, invalidated ? 0 : 1);
+	assert.deepEqual(f.writes.toSorted(), invalidated ? [] : ['Task.md']);
+});
 
 test('local-day eligibility comes from filter operators on nested scope or target fields', () => {
 	for (const [field,type,operator,wanted] of [
@@ -2161,26 +2415,26 @@ test('local-day eligibility comes from filter operators on nested scope or targe
 
 test('startup and wake use only the current day; settings observation alone does not trigger newly activated rules', async () => {
 	let day = '2026-12-31';
-	const f = eventFixture({today:()=>day});
-	const initial = calendarRule(f.rule, {scope:dueToday,target:all});
-	f.events.configure([initial, {...initial,id:'manual',mode:'manual'}, {...initial,id:'constant',scope:all,target:all},
+	const f = eventFixture({today:()=>day, moveMatches:()=>new Map([['a', day === '2027-01-04']])});
+	const initial = calendarRule(f.rule);
+	f.events.configure([initial, {...initial,id:'manual',mode:'manual'}, {...initial,id:'scope-only',scope:dueToday,target:all},
 		{...initial,id:'inactive',active:false}]);
 	f.events.wake(); f.events.wake(); await f.settle(); assert.deepEqual(f.batches,[[['daily','all']]]);
 	const later = {...initial,id:'added'}; f.events.configure([initial,later]); f.events.wake();
 	await f.settle(); assert.equal(f.batches.length,1);
 	day='2027-01-04'; f.events.wake(); f.events.wake(); await f.settle();
-	assert.deepEqual(f.batches[1],[['daily','all'],['added','all']]); assert.equal(f.batches.length,2);
+	assert.deepEqual(f.batches[1],[['daily',['a']],['added',['a']]]); assert.equal(f.batches.length,2);
 	f.events.dispose(); day='2027-01-05'; f.events.wake(); await f.settle(); assert.equal(f.batches.length,2);
 });
 
 test('date and task events share one graph, one confirmation and one write per affected task', async () => {
 	const f=await fixture(dueFiles('2026-12-31','2026-12-31','2027-01-01')); f.now='2026-12-31T10:00:00';
-	const everyday=calendarRule(f.rule), edited=asAuto(f.rule,'on-edit',{actions:[action('priority','High')]});
+	const everyday=calendarRule(f.rule), edited=asAuto(f.rule,'on-edit',{target:rootGroup('pinned','pinned','isPinned'),actions:[action('priority','High')]});
 	f.config.rules=[everyday,edited]; const watched=watchCalendar(f);
-	await f.pins.pin(id(0)); watched.events.wake(); watched.events.pinsChanged();
+	await f.pins.pin(id(2)); watched.events.wake(); watched.events.pinsChanged();
 	await watched.idle();
 	assert.equal(f.prompts.length,1); assert.equal(f.prompts[0][0].changedTaskCount,3);
-	assert.deepEqual(f.prompts[0][0].rules.map(r=>[r.ruleId,r.changed]),[['daily',2],['on-edit',3]]);
+	assert.deepEqual(f.prompts[0][0].rules.map(r=>[r.ruleId,r.changed]),[['daily',2],['on-edit',1]]);
 	assert.equal(f.writes.length,3); assert.match(await f.read(id(0)+'.md'),/#follow/u);
 	assert.doesNotMatch(await f.read(id(2)+'.md'),/#follow/u);
 });
@@ -2205,7 +2459,7 @@ test('background work below the threshold applies and a later day preserves the 
 	assert.equal(f.prompts.length,0); assert.equal(f.writes.length,1);
 	await f.reindexInline(id(0)); f.now='2027-02-01T00:00:00'; watched.events.wake(); await watched.idle();
 	assert.match(await f.read(id(0)+'.md'),/#follow/u); assert.equal(f.writes.length,1);
-	const remove=calendarRule(f.rule,{id:'remove-old',target:rootGroup('dateDue','date','beforeToday'),actions:[action('tags','follow','remove')]});
+	const remove=calendarRule(f.rule,{id:'remove-old',target:rootGroup('dateDue','date','exactlyDaysAgo','2'),actions:[action('tags','follow','remove')]});
 	f.config.rules.push(remove); watched.events.configure(f.config.rules); await watched.idle(); assert.equal(f.writes.length,1);
 	f.now='2027-02-02T00:00:00'; watched.events.wake(); await watched.idle();
 	assert.doesNotMatch(await f.read(id(0)+'.md'),/#follow/u); assert.equal(f.writes.length,2);
@@ -2233,7 +2487,7 @@ test('a task edit and a date change during approval resolve opposing actions tog
 	const f = await fixture(dueFiles('2026-12-31','2027-01-01'));
 	f.now = '2026-12-31T23:59:58';
 	const daily = calendarRule(f.rule);
-	const opposite = asAuto(f.rule,'remove-on-edit',{target:rootGroup('description','text','is',id(1)), actions:[action('tags','follow','remove')]});
+	const opposite = asAuto(f.rule,'remove-on-edit',{target:rootGroup('pinned','pinned','isPinned'), actions:[action('tags','follow','remove')]});
 	f.config.rules = [daily, opposite];
 	const watched = watchCalendar(f);
 	f.confirm = async () => {
@@ -2291,19 +2545,19 @@ test('one workspace clock follows local midnight, both DST transitions and popou
 	f.events.configure([calendarRule(f.rule)]);
 	registerWorkspaceDayRefresh(owner, app, () => { wakeCount++; f.events.wake(); });
 	await f.settle();
-	assert.equal(timers,1); assert.equal(f.batches.length,1);
+	assert.equal(timers,1); assert.equal(f.runs.length,1);
 	setTime('2027-03-14T05:00:01Z'); tick(); await f.settle();
-	assert.equal(f.batches.length,2);
+	assert.equal(f.runs.length,2);
 	setTime('2027-03-14T06:59:59Z'); tick();
 	setTime('2027-03-14T07:00:01Z'); tick();
 	listeners.get('window-open')(null,popout); await f.settle();
-	assert.equal(f.batches.length,2);
+	assert.equal(f.runs.length,2);
 	setTime('2027-11-07T05:59:59Z'); popout.dispatchEvent(new Event('pageshow'));
-	tick(); await f.settle(); assert.equal(f.batches.length,3);
+	tick(); await f.settle(); assert.equal(f.runs.length,3);
 	setTime('2027-11-07T06:00:01Z'); popout.document.dispatchEvent(new Event('visibilitychange'));
-	await f.settle(); assert.equal(f.batches.length,3);
+	await f.settle(); assert.equal(f.runs.length,3);
 	setTime('2028-01-01T10:00:00Z'); primary.dispatchEvent(new Event('focus'));
-	popout.dispatchEvent(new Event('focus')); tick(); await f.settle(); assert.equal(f.batches.length,4);
+	popout.dispatchEvent(new Event('focus')); tick(); await f.settle(); assert.equal(f.runs.length,4);
 	listeners.get('window-close')(null,popout); const afterClose = wakeCount;
 	popout.dispatchEvent(new Event('focus')); assert.equal(wakeCount,afterClose);
 	cleanup.reverse().forEach(fn=>fn()); f.events.dispose();
@@ -3087,7 +3341,7 @@ test('move events absorb hydration, echoes and temporary disappearance, then adm
 		return [key, value === undefined ? undefined : value === 'yes'];
 	})) });
 	const {events,tasks,batches,settle} = f;
-	events.configure([{...f.rule, actions:[moveAction()]}]);
+	events.configure([{...f.rule, target:rootGroup('file.property:Flag','text','is','yes'), actions:[moveAction()]}]);
 	tasks.set('a',{core:'a',native:'no'}); events.reconcile(['a']); await settle();
 	assert.deepEqual(batches,[]);
 	tasks.set('a',{core:'a',native:'yes'}); events.reconcile(['a']); await settle();
@@ -3097,12 +3351,15 @@ test('move events absorb hydration, echoes and temporary disappearance, then adm
 	assert.equal(batches.length,1);
 	tasks.set('a',{core:'other',native:'no'}); events.reconcile(['a']); await settle();
 	const image = {core:'own',native:'yes'};
-	events.ownSource('a',image,events.beginSource());
+	events.ownSource('a',{...image,native:JSON.stringify([['Flag','yes',null]])},events.beginSource());
 	tasks.set('a',image); events.reconcile(['a']); await settle();
 	tasks.set('a',{...image,core:'another edit'}); events.reconcile(['a']); await settle();
 	assert.equal(batches.length,1);
 	tasks.delete('a'); events.reconcile(['a']); await settle();
 	tasks.set('a',image); events.reconcile(['a']); await settle();
+	assert.equal(batches.length,1, 'an identity-only restoration is not a new task');
+	tasks.delete('a'); events.reconcile(['a']); await settle();
+	tasks.set('a',image); events.reconcile(['a'], false, 'a', [{before:null, after:events.ports.image('a').task}]); await settle();
 	assert.equal(batches.length,2);
 	events.dispose();
 });
@@ -3245,7 +3502,7 @@ test('the same Router pass refreshes date-sensitive graph rules across midnight'
 test('native filter catalogs keep context outside a local move and companion action', () => {
 	const rule = { id: ruleId, scope: all, target: rootGroup('file.property:Review', 'text', 'propMissing'),
 		actions: [moveAction(), action('tags', 'ready')] };
-	const inputs = selectMoveInputs([rule], new Map([[ruleId, new Set([id(0)])]]),
+	const inputs = selectAutomationInputs([rule], new Map([[ruleId, new Set([id(0)])]]),
 		{ getTask: () => ({ fieldValues: {} }), secondary: { byParent: new Map() } });
 	assert.equal(inputs, undefined);
 });
@@ -3255,12 +3512,12 @@ test('isolated move inputs stay local for simple fields and preserve full projec
 	const index = { getTask: () => task, secondary: { byParent: new Map() } };
 	const triggers = new Map([[ruleId, new Set([id(0)])]]);
 	const rule = { id: ruleId, scope: all, target: all, actions: [moveAction(), action('tags', 'ready')] };
-	const select = (actions = rule.actions) => selectMoveInputs([{ ...rule, actions }], triggers, index);
+	const select = (actions = rule.actions) => selectAutomationInputs([{ ...rule, actions }], triggers, index);
 	assert.deepEqual([...select()], [id(0)]);
 	for (const field of ['status', 'dateScheduled', 'blockedBy', 'blocking', 'parentTask', 'repeat', 'file.property:Count']) {
 		assert.equal(select([moveAction(), action(field, 'value')]), undefined, field);
 	}
-	assert.equal(select([action('tags', 'ready')]), undefined);
+	assert.deepEqual([...select([action('tags', 'ready')])], [id(0)]);
 	task.fieldValues.parentTask = id(2);
 	assert.equal(select(), undefined);
 	delete task.fieldValues.parentTask;
@@ -3270,7 +3527,7 @@ test('isolated move inputs stay local for simple fields and preserve full projec
 	assert.deepEqual([...select([moveAction()])], [id(0)]);
 	triggers.set(ruleId, 'all');
 	assert.equal(select(), undefined);
-	assert.equal(selectMoveInputs([rule], undefined, index), undefined);
+	assert.equal(selectAutomationInputs([rule], undefined, index), undefined);
 });
 
 test('an unrelated edit with 1000 baseline matches reads only the changed membership and plans no work', async () => {
@@ -3410,7 +3667,7 @@ test('mixed write failure lists an inline description but not the successful Fil
 	const other = asAuto(f.rule, 'other', { scope: rootGroup('__taskDataType', 'text', 'is', 'inline'), actions: [action('description', 'new inline text')] });
 	f.config.rules.push(other);
 	f.reject = 'Archive/Renamed.md';
-	const result = await f.auto(new Map([[ruleId, new Set([id(1)])], [other.id, new Set([id(2)])]]));
+	const result = await f.auto(new Map([[ruleId, new Set([id(1)])], [other.id, new Set([id(2), id(3)])]]));
 	assert.deepEqual(f.renames, [['File.md', f.reject]]);
 	assert.equal(result.moves.moved, 1);
 	assert.equal(result.moves.failures.length, 1);
@@ -3859,7 +4116,8 @@ for (const moveOnly of [true,false]) test('native backlinks update observed task
 	await index.reindexCommittedMutationSources([note]);
 	const queue = [];
 	const {events,rule} = eventFixture({taskIds:()=>[id(2)],run:take=>new Promise(resolve=>queue.push(async()=>{ const batch=await take();resolve();return batch; })),
-		image: key=>automationTaskImage(index.getTask(key),native)});
+		image: key=>automationTaskImage(index.getTask(key),native),
+		triggers:()=>()=>({matches:new Map([[id(2),true]]), previous:()=>false})});
 	t.after(()=>events.dispose());
 	events.configure([rule]);
 	f.events=events;
@@ -4517,4 +4775,257 @@ test('a moving relationship group retains the moves and rolls back dependent fie
 	assert.equal(result.uncertain,0);
 	for (const [file,original] of Object.entries(files)) assert.equal(await f.read('Archive/'+file),original);
 	assert.deepEqual(result.moves.failures.map(failure=>failure.path).sort(),['Archive/A.md','Archive/B.md']);
+});
+
+for (const format of ['inline', 'yaml']) test('trigger pool: only a new Football task enters the action plan for ' + format, async t => {
+	const note = (i, type, scheduled) => format === 'inline'
+		? inline(id(i), ' {{taskType:: ' + type + '}} {{dateScheduled:: ' + scheduled + '}}')
+		: fileNote(i, 'taskType: ' + type + '\ndateScheduled: ' + scheduled + '\n');
+	const files = Object.fromEntries(Array.from({ length: 101 }, (_, i) =>
+		[id(i) + '.md', note(i, i ? 'Football' : 'Music', '2026-11-20')]));
+	const f = await fixture(files, { policy: 'none', rule: {
+		mode: 'auto', scope: rootGroup('checkbox', 'checkbox', 'isOpen'),
+		target: rootGroup('taskType', 'text', 'is', 'Football'),
+		actions: [action('taskIcon', 'lucide-star'), action('taskColor', '#445566'),
+			action('status', 'Project.Planned'), action('priority', 'High')],
+	} });
+	f.now = asOf;
+	const { events, results, idle } = watchCalendar(f);
+	t.after(() => events.dispose());
+	const change = async (i, type) => {
+		const before = structuredClone(f.tasks.get(id(i)));
+		await f.editFile(id(i) + '.md', note(i, type, '2026-11-21'));
+		await (format === 'inline' ? f.reindexInline : f.reindexYaml)(id(i));
+		events.reconcile([id(i)], false, id(i) + '.md', [{ before, after: f.tasks.get(id(i)) }]);
+		await idle();
+	};
+	await change(1, 'Football');
+	assert.equal(results.length, 0, 'a date-only edit must not queue Auto');
+	assert.deepEqual(f.writes, []);
+	await change(0, 'Football');
+	assert.equal(results.length, 1);
+	assert.deepEqual(results[0].plan.rules[0].directTaskIds, [id(0)]);
+	assert.deepEqual(f.writes, [id(0) + '.md']);
+	const saved = await f.read(id(0) + '.md');
+	for (const expected of [/taskIcon::? star/u, /taskColor::? ["#]*445566/u, /status::? Project\.Planned/u, /priority::? High/u]) assert.match(saved, expected);
+	assert.equal(await f.read(id(2) + '.md'), files[id(2) + '.md']);
+});
+
+function triggerFixture(today = () => asOf.slice(0, 10)) {
+	const data = new Map(), reads = [];
+	const task = (key, type = 'Music', tags = []) => ({ operonId: key, description: key, checkbox:'open', tags,
+		primary: { filePath: key + '.md', format: 'inline' }, fieldValues: { taskType: type } });
+	data.set('a', task('a'));
+	const f = eventFixture({
+		taskIds: () => data.keys(), today,
+		image: id => data.has(id) ? {core: JSON.stringify(data.get(id)), task: structuredClone(data.get(id))} : undefined,
+		triggers: (rules, ids, day) => {
+			reads.push([rules.map(r => r.id), ids && [...ids]]);
+			return prepareAutomationTriggers({
+				tasks: ids ? [...ids].map(key => data.get(key)).filter(Boolean) : [...data.values()],
+				asOf: day, settings: DEFAULT_SETTINGS, unavailableIds: new Set(), pins: new Set(),
+				conditionFields: new Map([['taskType','text'],['description','text'],['tags','tags'],['dateDue','date'],['blockedBy','list'],['checkbox','checkbox']]),
+			});
+		},
+	});
+	const edit = (key, draft) => {
+		const before = data.get(key);
+		if (draft) data.set(key, draft);
+		else data.delete(key);
+		f.events.reconcile([key], false, key + '.md', [{ before: before ?? null, after: draft ?? null }]);
+	};
+	const football = { ...f.rule, scope:rootGroup('checkbox','checkbox','isOpen'), target:rootGroup('taskType','text','is','Football') };
+	return {...f, football, data, reads, task, edit};
+}
+
+test('the trigger pool ignores Scope, manual, inactive and empty rules and drops the last subscriber', async t => {
+	const {events, runs, batches, football, reads, data, task, edit, settle} = triggerFixture();
+	t.after(() => events.dispose());
+	const users = Array.from({length:100}, (_,i) => ({...football,id:String(i)}));
+	const ignored = [{...football, mode:'manual',id:'manual'}, {...football, active:false,id:'inactive'}, {...football, target:all,id:'empty'}];
+	events.configure([...users, ...ignored]);
+	edit('a', {...task('a'), checkbox:'done', fieldValues:{taskType:'Music',dateScheduled:'2026-11-20'}});
+	edit('a', task('a'));
+	await settle();
+	assert.deepEqual([reads.length, runs.length, batches.length], [0,0,0]);
+	const last = users.at(-1);
+	events.configure([users[0],last,...ignored]);
+	edit('a', task('a','Football'));
+	events.configure([last,...ignored]);
+	await settle();
+	assert.deepEqual(batches,[[[last.id,['a']]]]);
+	edit('a', {...data.get('a'), checkbox:'done'});
+	edit('a', task('a','Football'));
+	events.configure(ignored);
+	edit('a', task('a'));
+	edit('b', task('b','Football'));
+	await settle();
+	assert.deepEqual([reads.length,runs.length,batches.length], [1,1,1]);
+	assert.equal(events.byField.size, 0);
+	events.requestSavedRule(ignored[2]); await settle();
+	assert.deepEqual(batches[1], [['empty','all']]);
+});
+
+test('twenty independent rule IDs share a condition inside different groups for both task states', () => {
+	const counts = {Music:0,Football:0};
+	const row = type => ({operonId:'a',tags:[],description:'a',checkbox:'open',primary:{filePath:'a.md'},
+		fieldValues:{ get taskType() { counts[type]++; return type; } }});
+	const before = row('Music'), after = row('Football');
+	const read = prepareAutomationTriggers({tasks:[after], asOf, settings:DEFAULT_SETTINGS, unavailableIds:new Set(),
+		conditionFields:new Map([['taskType','text'], ['description','text']]), pins:new Set()});
+	for (let i=0;i<20;i++) {
+		const type = rootGroup('taskType','text','is','Football');
+		type.children[0].id = 'leaf' + i;
+		const target = i%2 ? {...all,logic:'any',children:[type,rootGroup('description','text','is','other'+i)]} : type;
+		const result = read({id:String(i),target});
+		assert.equal(result.matches.get('a'), true);
+		assert.equal(result.previous(before), false);
+	}
+	assert.deepEqual(counts, {Music:1,Football:1});
+	assert.equal(read({target:rootGroup('taskType','text','is','Music')}).matches.get('a'), false);
+	assert.equal(counts.Football, 2);
+});
+
+test('nested All, Any and None enter only on a full edge, including new tasks and reversed edits', async t => {
+	const {events, football, batches, task, edit, settle} = triggerFixture();
+	t.after(() => events.dispose());
+	const has = tag => rootGroup('tags','tags','anyContains',tag);
+	const target = {...all,children:[{...all,logic:'any',children:[football.target,has('match')]},{...has('skip'),logic:'none'}]};
+	events.configure([{...football,target}]);
+	edit('a', task('a','Football'));
+	edit('a', task('a'));
+	await settle();
+	assert.deepEqual(batches,[]);
+	edit('a', task('a','Football'));
+	edit('b', task('b','Music',['match']));
+	edit('c', task('c','Football',['skip']));
+	await settle();
+	assert.deepEqual(batches,[[['r',['a','b']]]]);
+	edit('a', task('a','Football',['match']));
+	edit('b', undefined); edit('b',task('b','Music',['match']));
+	events.reconcile(['a','b']);
+	await settle();
+	assert.equal(batches.length,1);
+	edit('a',task('a','Music',['match','skip']));
+	await settle();
+	edit('a',task('a','Music',['match']));
+	await settle();
+	assert.deepEqual(batches[1],[['r',['a']]]);
+});
+
+test('ordinary Auto checks only new indirect dependency matches and ignores unrelated fields', async t => {
+	const {events, football, data, reads, batches, task, edit, settle} = triggerFixture();
+	t.after(() => events.dispose());
+	data.set('b',task('b')); data.set('c',task('c'));
+	data.get('a').fieldValues.blockedBy = 'b; c';
+	const target = rootGroup('blockedBy','list','hasNoActiveBlockers');
+	events.configure([{...football,target}]);
+	reads.length=0;
+	edit('c',task('c','Football')); await settle();
+	assert.equal(reads.length,0);
+	edit('b',{...task('b'),checkbox:'done'}); await settle();
+	assert.deepEqual(batches,[]);
+	edit('c',{...task('c'),checkbox:'done'}); await settle();
+	assert.deepEqual(batches,[[['r',['a']]]]);
+	edit('b',task('b')); await settle();
+	edit('a',task('a')); await settle();
+	assert.deepEqual(batches[1],[['r',['a']]]);
+});
+
+test('midnight and wake select only entrants and coalesce an overlapping field edit', async t => {
+	let day = '2026-11-20';
+	const {events, football, data, batches, task, edit, settle} = triggerFixture(()=>day);
+	t.after(() => events.dispose());
+	data.get('a').fieldValues.dateDue='2026-11-18';
+	data.set('b',task('b')); data.get('b').fieldValues.dateDue='2026-11-20';
+	const target = {...all, logic:'any', children:[football.target,rootGroup('dateDue','date','beforeToday')]};
+	events.configure([{...football,target}]);
+	events.wake(); events.wake(); await settle();
+	day='2026-11-21';
+	edit('b',task('b','Football')); events.wake(); await settle();
+	day='2026-12-03'; events.wake(); await settle();
+	assert.deepEqual(batches,[[['r','all']],[['r',['b']]]]);
+});
+
+test('an in-place aggregate patch with only an ID compares the previous observed fields', async t => {
+	const task = {operonId:'a',description:'Aggregate',checkbox:'open',primary:{format:'inline',filePath:'A.md'},
+		fieldValues:{totalDuration:'10'},tags:[]};
+	const native = {getTask:()=>({properties:new Map(),available:true})};
+	const {events, batches, settle, rule} = eventFixture({
+		taskIds:()=>['a'], image:()=>automationTaskImage(task,native),
+		triggers:()=>prepareAutomationTriggers({tasks:[task], asOf, settings:DEFAULT_SETTINGS, unavailableIds:new Set(),
+			conditionFields:new Map([['totalDuration','number']]), pins:new Set()}),
+	});
+	t.after(()=>events.dispose());
+	events.configure([{...rule,target:rootGroup('totalDuration','number','eq','20')}]);
+	task.fieldValues.totalDuration='20'; events.reconcile(['a']); await settle();
+	assert.deepEqual(batches,[[['r',['a']]]]);
+	events.reconcile(['a']); await settle();
+	assert.equal(batches.length,1);
+});
+
+test('local candidates stay separate when the same event also requires the dependency graph', async t => {
+	const {events, data, batches, football, edit, task, settle} = triggerFixture();
+	t.after(()=>events.dispose());
+	data.set('b',task('b')); data.set('c',task('c'));
+	data.get('a').fieldValues.blockedBy = 'b';
+	const graph = {...football, id:'graph', target:rootGroup('blockedBy','list','hasNoActiveBlockers')};
+	events.configure([football,graph]);
+	edit('b',{...task('b'),checkbox:'done'});
+	edit('c',task('c','Football'));
+	await settle();
+	assert.deepEqual(new Map(batches[0]), new Map([['graph',['a']],['r',['c']]]));
+	const fresh = task('new','Football');
+	data.set('new', fresh); events.reconcile(['new'], false, 'new.md', []); await settle();
+	assert.equal(batches.length,1);
+});
+
+test('a late source rechecks the full initial group before the first write and omits unrelated matches', async t => {
+	t.mock.timers.enable({ apis:['setTimeout','Date'], now:new Date(asOf) });
+	t.mock.method(globalThis.activeWindow,'setTimeout',globalThis.setTimeout);
+	t.mock.method(globalThis.activeWindow,'clearTimeout',globalThis.clearTimeout);
+	const car = ' {{taskIcon:: car}}';
+	const f = await fixture({...filesFor(3),'Other.md':inline(id(3),car)}, {rule:carRule});
+	f.now=asOf;
+	const {events, idle} = watchCalendar(f);
+	t.after(()=>events.dispose());
+	const keys=[id(0),id(1),id(2)];
+	for (const key of keys) {
+		await f.editFile(key+'.md',inline(key,car));
+		await f.reindexInline(key);
+	}
+	f.stalePath=id(2)+'.md'; f.staleIndex=true;
+	events.reconcile(keys); events.reconcile(keys); await idle();
+	t.mock.timers.tick(5000); await idle();
+	assert.deepEqual(f.writes,[]);
+	assert.equal(f.prompts.length,0);
+	f.staleIndex=false;
+	events.reconcile([],false,f.stalePath); await idle();
+	assert.deepEqual(f.writes.toSorted(),keys.map(key=>key+'.md'));
+	assert.equal(f.prompts.length,1);
+	events.reconcile([],false,f.stalePath); await idle();
+	assert.equal(f.writes.length,3);
+});
+
+test('unavailable native data becoming empty establishes a baseline for a later property addition', async t => {
+	const key = 'file.property:Team';
+	const task = {operonId:'a',description:'a',primary:{filePath:'a.md',format:'inline'},tags:[],checkbox:'open',fieldValues:{}};
+	let value;
+	const {events,batches,rule,settle} = eventFixture({
+		taskIds: () => ['a'],
+		image: () => ({task, core:'a', native:value === undefined ? undefined : JSON.stringify(value ? [['team',value,null]] : [])}),
+		triggers: () => prepareAutomationTriggers({
+			settings:DEFAULT_SETTINGS,conditionFields:new Map(),tasks:[task],pins:new Set(),unavailableIds:new Set(),asOf,
+			native:{ fields:[{key,propertyName:'Team',type:'text'}], getCell:() => ({
+				present:!!value, sourceName:'Team', nativeState:'ready', normalizedValue:value ?? '',
+				readOnlyReason:value === undefined ? 'unavailable' : undefined,
+			}) },
+		}),
+	});
+	t.after(() => events.dispose());
+	events.configure([{...rule, target:rootGroup(key,'text','propPresent')}]);
+	value = ''; events.reconcile(['a']); await settle();
+	assert.deepEqual(batches,[]);
+	value = 'Football'; events.reconcile(['a']); await settle();
+	assert.deepEqual(batches,[[['r',['a']]]]);
 });

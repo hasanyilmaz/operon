@@ -68,7 +68,7 @@ export class SecondaryIndexes {
 			}
 
 			// By parent task
-			const parentId = task.fieldValues['parentTask'];
+			const parentId = task.fieldValues['parentTask']?.trim();
 			if (parentId) {
 				this.addToSetMap(this.byParent, parentId, id);
 			}
@@ -326,7 +326,7 @@ export class SecondaryIndexes {
 		this.addToSetMap(this.byStatus, task.checkbox, id);
 		const due = task.fieldValues['dateDue'];
 		if (due) this.byDue.push({ operonId: id, dateDue: due });
-		const parentId = task.fieldValues['parentTask'];
+		const parentId = task.fieldValues['parentTask']?.trim();
 		if (parentId) this.addToSetMap(this.byParent, parentId, id);
 		this.addToSetMap(this.byFile, task.primary.filePath, id);
 		const status = task.fieldValues['status'];
@@ -339,7 +339,7 @@ export class SecondaryIndexes {
 		const id = task.operonId;
 		this.removeFromSetMap(this.byStatus, task.checkbox, id);
 		if (removeDue) this.byDue = this.byDue.filter(entry => entry.operonId !== id);
-		const parentId = task.fieldValues['parentTask'];
+		const parentId = task.fieldValues['parentTask']?.trim();
 		if (parentId) this.removeFromSetMap(this.byParent, parentId, id);
 		this.removeFromSetMap(this.byFile, task.primary.filePath, id);
 		const status = task.fieldValues['status'];

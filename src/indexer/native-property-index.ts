@@ -251,6 +251,18 @@ export class NativePropertyIndex {
    this.duplicateIds = new Set(duplicates); this.changed();
   }
  }
+ /** An ordinary edit can replace one source without rebuilding unrelated membership. */
+ reconcileEdit(path: string, tasks: IndexedTask[], stamp: string): boolean {
+  const known = this.known, previous = this.tasksByPath.get(path);
+  if (!known || this.duplicateIds.size || !tasks.length || previous?.length !== tasks.length
+   || tasks.some((task, i) => known.get(task.operonId) !== previous[i])) return false;
+  this.indexedStamps.set(path, stamp);
+  this.tasksByPath.set(path, tasks);
+  for (const task of tasks) known.set(task.operonId, task);
+  this.finishPending(path);
+  this.prepare(tasks);
+  return true;
+ }
  /** The old source has been retired. Keep the new path pending until its normal scan publishes. */
  reconcileRename(from: string, to: string, tasks: IndexedTask[], stamp: string): boolean {
   // An observer can request the old path again between removal and publication.

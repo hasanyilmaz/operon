@@ -1,5 +1,10 @@
 import { clearWindowTimeout, setWindowTimeout, type WindowTimeoutHandle } from '../core/dom-compat';
-import { automationFilterNeedsGraph, filterUsesLocalDay } from '../core/filter-evaluator';
+import type { TriggerRead } from '../core/automation-change-plan';
+import type { IndexedTaskDelta } from '../indexer/indexer';
+import { TASK_DATA_TYPE_FIELD_KEY } from '../core/task-data-type';
+import { PLAIN_CHECKBOXES_FILTER_FIELD_KEY } from '../core/plain-checkbox-filter';
+import { decodeFilePropertyColumnKey, encodeFilePropertyColumnKey } from '../core/raw-yaml-property';
+import { automationFilterNeedsGraph, automationTriggerFields, filterUsesLocalDay } from '../core/filter-evaluator';
 import { sameWaitingRule, type AutoRunBatch } from './manual-automation-run';
 import type { TFile } from 'obsidian';
 import type { OperonIndexer } from '../indexer/indexer';
@@ -8,7 +13,7 @@ import { automationRuleVersion, hasFileTaskMove, isFileTaskMove, type Automation
 import type { NativePropertyIndex } from '../indexer/native-property-index';
 import type { IndexedTask } from '../types/fields';
 
-interface TaskImage { core: string; native?: string; dates?: string }
+interface TaskImage { core: string; native?: string; dates?: string; task: IndexedTask }
 
 export function automationTaskImage(task: IndexedTask, properties: NativePropertyIndex, path = task.primary.filePath): TaskImage {
 	const yaml = task.primary.format === 'yaml';
@@ -22,11 +27,30 @@ export function automationTaskImage(task: IndexedTask, properties: NativePropert
 		return [key, readable ? value : null, prop.reason ?? null] as const;
 	}).sort(([a], [b]) => a.localeCompare(b));
 	return {
+		task,
 		core: JSON.stringify([path, task.primary.format, yaml ? path.split('/').pop()?.replace(/\.md$/iu, '') : task.description,
 			task.checkbox, fields.sort(([a], [b]) => a.localeCompare(b)), [...task.tags].sort(), task.plainCheckboxProgress]),
 		native: row.available ? JSON.stringify(values) : undefined,
 		dates: yaml ? properties.storedTaskDates(task) : undefined,
 	};
+}
+
+// Aggregate patches mutate fieldValues in place and publish only IDs. Reuse the
+// serialized fields in the existing image instead of cloning every indexed task.
+function observedTask(before: TaskImage, after: TaskImage): IndexedTask {
+	if (before.task !== after.task || before.core === after.core) return before.task;
+	const [, , , , fields] = JSON.parse(before.core) as [string, string, string, string, [string, string][]];
+	return { ...before.task, fieldValues: Object.fromEntries(fields) };
+}
+
+function nativeValues(image: TaskImage): Map<string, string> {
+	const fields = new Map<string, string>();
+	const entries = image.native ? JSON.parse(image.native) as [string, unknown, unknown][] : [];
+	for (const [name, value, reason] of entries) {
+		const key = encodeFilePropertyColumnKey(name.toLowerCase());
+		if (key) fields.set(key, JSON.stringify([value, reason]));
+	}
+	return fields;
 }
 
 function sameImage(a: TaskImage, b: TaskImage): boolean {
@@ -68,15 +92,18 @@ export function createAutomationSourceObserver(index: OperonIndexer, events: Aut
 
 interface Change { resume?: WaitingMove; silent?: boolean; removed?: number; source?: { before?: TaskImage; sequence: number }; pin?: boolean }
 interface Pin { pinned: boolean; updatedAt: string }
-interface MoveMembership {
+interface IndexWait extends AutoRunBatch { paths: Set<string>; notified: boolean }
+interface TriggerWatch {
 	rule: AutomationRule;
 	graph: boolean;
 	day: string;
-	matched: Set<string>;
+	empty: boolean;
+	matched?: Set<string>;
 }
 
 interface EventPorts {
 	configDir: string;
+	triggers(rules: AutomationRule[], ids: ReadonlySet<string> | undefined, day: string, restore?: IndexedTask[]): TriggerRead;
 	moveMatches(rule: AutomationRule, ids: ReadonlySet<string> | undefined, day: string, restore?: IndexedTask[]): ReadonlyMap<string, boolean | undefined>;
 	taskIds(): Iterable<string>;
 	image(id: string): TaskImage | undefined;
@@ -85,6 +112,7 @@ interface EventPorts {
 	settled(): boolean;
 	settle(): Promise<void>;
 	currentPath(id: string): string | undefined;
+	sourceCurrent(path: string): boolean;
 	today(): string;
 	foreground(): boolean;
 	run(take: () => Promise<AutoRunBatch>): Promise<unknown>;
@@ -94,14 +122,19 @@ interface EventPorts {
 /** Per-plugin, in-memory observation. Settings and initial hydration only establish a baseline. */
 export class AutoAutomationEvents {
 	private readonly rules = new Map<string, string>();
-	private readonly moves = new Map<string, MoveMembership>();
+	private watchesNative = false;
+	private readonly byField = new Map<string, Set<string>>();
+	private readonly watches = new Map<string, TriggerWatch>();
+	private readonly moves = new Map<string, TriggerWatch>();
 	// A synchronous Router pass asks once per task, but all graph filters read the same inputs.
-	private readonly routerMatches = new Map<MoveMembership, { day: string; results: ReadonlyMap<string, boolean | undefined> }>();
+	private readonly routerMatches = new Map<TriggerWatch, { day: string; results: ReadonlyMap<string, boolean | undefined> }>();
 	private readonly known = new Map<string, TaskImage>();
 	private pins = new Set<string>();
 	private pending = new Map<string, Map<string, Change>>();
 	private inFlight?: AutoRunBatch;
 	private retry?: AutoRunBatch & { retryUntil: number };
+	private readonly waiting = new Set<IndexWait>();
+	private awaitingSettlement = false;
 	private retryTimer?: WindowTimeoutHandle;
 	private retryReady = false;
 	private dayRules = new Set<string>();
@@ -123,7 +156,7 @@ export class AutoAutomationEvents {
 		this.routerMatches.clear();
 		// A save after midnight must not retroactively enroll a newly enabled rule.
 		if (this.observedDay !== undefined) this.observeDay();
-		const previouslyEnabled = this.rules.size > 0;
+		const previouslyEnabled = this.watching;
 		const next = new Map<string, string>();
 		for (const rule of rules) {
 			if (!rule.active || rule.mode !== 'auto') continue;
@@ -134,8 +167,13 @@ export class AutoAutomationEvents {
 		}
 		for (const [id, version] of this.rules) if (next.get(id) !== version) {
 			this.moves.delete(id);
+			this.watches.delete(id);
 			this.pending.delete(id);
 			this.retry?.rules.delete(id);
+			for (const wait of this.waiting) {
+				wait.rules.delete(id);
+				if (!wait.rules.size) this.waiting.delete(wait);
+			}
 			this.inFlight?.rules.delete(id);
 			this.pendingFullScope.delete(id);
 			this.deferred.rules.delete(id);
@@ -151,44 +189,84 @@ export class AutoAutomationEvents {
 		}
 		if (!this.retry?.rules.size) this.clearRetry();
 		if (!this.deferred.rules.size) this.deferred.confirmAgain = false;
-		this.dayRules = new Set(rules.filter(rule => next.has(rule.id)
-			&& (filterUsesLocalDay(rule.scope) || filterUsesLocalDay(rule.target))).map(rule => rule.id));
+		const watchedPins = this.byField.has('pinned');
+		this.byField.clear();
+		this.watchesNative = false;
+		this.dayRules.clear();
+		const added: TriggerWatch[] = [];
 		for (const rule of rules) {
-			const state = this.moves.get(rule.id);
-			if (state) state.rule = rule;
-			else if (next.has(rule.id) && hasFileTaskMove(rule)) this.seedMove(rule);
+			if (!next.has(rule.id)) continue;
+			const fields = automationTriggerFields(rule.target);
+			const move = hasFileTaskMove(rule);
+			const day = filterUsesLocalDay(rule.target);
+			if (day) this.dayRules.add(rule.id);
+			// A move is eligible only for a File Task. Empty triggers still allow explicit saves.
+			if (move && fields.size) fields.add(TASK_DATA_TYPE_FIELD_KEY);
+			for (const field of fields) {
+				const native = decodeFilePropertyColumnKey(field);
+				if (native) this.watchesNative = true;
+				const key = native ? encodeFilePropertyColumnKey(native.toLowerCase()) ?? field : field;
+				let users = this.byField.get(key);
+				if (!users) this.byField.set(key, users = new Set());
+				users.add(rule.id);
+			}
+			if (!fields.size && !move) continue;
+			const existing = this.watches.get(rule.id);
+			if (existing) { existing.rule = rule; continue; }
+			const graph = automationFilterNeedsGraph(rule.target);
+			const watch: TriggerWatch = { rule, graph, empty: !fields.size, day: this.ports.today() };
+			// Ordinary fields use the index delta, without scanning existing tasks for every new rule.
+			if (fields.size && (move || graph || day || fields.has('pinned') || fields.has('folders')
+				|| [...fields].some(field => field.startsWith('file.property:')))) {
+				watch.matched = new Set();
+				added.push(watch);
+			}
+			this.watches.set(rule.id, watch);
+			if (move) this.moves.set(rule.id, watch);
 		}
 		this.rules.clear();
 		for (const [id, version] of next) this.rules.set(id, version);
 		if (!next.size) this.clear();
-		else if (!previouslyEnabled) {
+		else if (!this.watching) {
+			this.known.clear();
+			this.ownSources.clear();
+			this.pins.clear();
+			this.ownPins.clear();
+		} else if (!previouslyEnabled) {
 			for (const id of this.ports.taskIds()) {
 				const image = this.ports.image(id);
 				if (image) this.known.set(id, image);
 			}
-			this.pins = new Set(this.ports.pins());
 		}
+		if (this.watching && (!previouslyEnabled || !watchedPins && this.byField.has('pinned'))) this.pins = new Set(this.ports.pins());
+		this.seed(added);
 		this.schedule();
 	}
 
-	private seedMove(rule: AutomationRule): void {
-		const day = this.ports.today();
-		const matched = new Set<string>();
-		// Hydration of an unreadable baseline is not evidence of a new match.
-		for (const [id, match] of this.ports.moveMatches(rule, undefined, day)) if (match !== false) matched.add(id);
-		const graph = automationFilterNeedsGraph(rule.scope) || automationFilterNeedsGraph(rule.target);
-		this.moves.set(rule.id, { rule, graph, day, matched });
+	private seed(states: TriggerWatch[]): void {
+		if (!states.length) return;
+		const today = this.ports.today();
+		const read = this.ports.triggers(states.map(state => state.rule), undefined, today);
+		for (const { rule, matched } of states) {
+			if (!matched) continue;
+			matched.clear();
+			const move = this.moves.has(rule.id);
+			for (const [id, value] of read(rule).matches) {
+				// Unknown initial values cannot prove a new match on hydration.
+				if (value !== false && (!move || this.known.get(id)?.task.primary.format === 'yaml')) matched.add(id);
+			}
+		}
 	}
 
 	private observeDay(): void {
 		const today = this.ports.today();
 		if (this.observedDay === today) return;
+		const initial = this.observedDay === undefined;
 		this.observedDay = today;
 		this.routerMatches.clear();
 		for (const id of this.dayRules) {
-			const move = this.moves.get(id);
-			if (!move) this.pendingFullScope.add(id);
-			else if (move.day !== today && !this.pending.has(id)) this.pending.set(id, new Map());
+			if (initial && !this.moves.has(id)) this.pendingFullScope.add(id);
+			else if (this.watches.get(id)?.day !== today && !this.pending.has(id)) this.pending.set(id, new Map());
 		}
 	}
 
@@ -203,14 +281,14 @@ export class AutoAutomationEvents {
 		for (const [ruleId, state] of this.moves) {
 			const changes = this.pending.get(ruleId);
 			const change = changes?.get(id);
-			const fresh = !state.matched.has(id) && (change?.source || change?.pin !== undefined || state.graph && changes?.size);
+			const fresh = !state.matched?.has(id) && (change?.source || change?.pin !== undefined || state.graph && changes?.size);
 			if (!fresh && !change?.resume && !this.pendingFullScope.has(ruleId)
-				&& ![this.inFlight, this.retry, this.deferred].some(batch => {
+				&& ![this.inFlight, this.retry, this.deferred, ...this.waiting].some(batch => {
 					const ids = batch?.rules.get(ruleId);
 					return ids === 'all' || ids?.has(id);
 				})) continue;
 			const day = this.ports.today();
-			if (!state.graph) {
+			if (!state.graph && !automationFilterNeedsGraph(state.rule.scope)) {
 				if (this.ports.moveMatches(state.rule, new Set([id]), day).get(id)) return true;
 				continue;
 			}
@@ -260,13 +338,53 @@ export class AutoAutomationEvents {
 	}
 
 	/** Retain trigger identities only. All scope, target and source reads are repeated before approval. */
-	deferIndexRetry(batch: AutoRunBatch, confirmAgain: boolean): boolean {
+	deferIndexRetry(batch: AutoRunBatch, confirmAgain: boolean, pending: () => Set<string>): boolean {
 		if (this.disposed || this.inFlight !== batch || !batch.rules.size) return false;
+		const rules = new Map(batch.rules);
+		for (const id of batch.recheck ?? []) rules.delete(id);
+		if (!rules.size) return false;
 		const now = Date.now();
 		const retryUntil = batch.retryUntil ?? now + 5000;
-		if (now >= retryUntil) return false;
-		this.retry = { rules: new Map(batch.rules), held: batch.held, confirmAgain, retryUntil };
+		if (now >= retryUntil) {
+			const wait = { rules, held: batch.held, confirmAgain, paths: pending(), notified: true };
+			for (const previous of this.waiting) {
+				if (previous.paths.size !== wait.paths.size || [...previous.paths].some(path => !wait.paths.has(path))) continue;
+				this.mergeTriggers(wait, previous);
+				this.waiting.delete(previous);
+			}
+			this.waiting.add(wait);
+			// A scan may already have finished between the failed preparation and registration.
+			this.wakeWaiting();
+			return true;
+		}
+		this.retry = { rules, held: batch.held, confirmAgain, retryUntil };
 		this.armRetry(batch.retryUntil === undefined ? 350 : retryUntil - now);
+		return true;
+	}
+
+	private wakeWaiting(sources?: ReadonlySet<string>): void {
+		let relevant = false;
+		for (const wait of this.waiting) {
+			if (!sources) wait.notified = true;
+			else for (const path of sources) if (wait.paths.has(path)) { wait.notified = true; break; }
+			relevant ||= wait.notified;
+		}
+		if (!relevant || this.awaitingSettlement) return;
+		if (!this.ports.settled()) {
+			this.awaitingSettlement = true;
+			void this.ports.settle().then(() => {
+				this.awaitingSettlement = false;
+				if (this.waiting.size && this.ports.settled()) this.schedule();
+			}).catch(error => this.ports.error(error));
+		} else this.schedule();
+	}
+
+	private ready(wait: IndexWait): boolean {
+		if (!wait.notified) return false;
+		for (const path of wait.paths) if (!this.ports.sourceCurrent(path)) {
+			wait.notified = false;
+			return false;
+		}
 		return true;
 	}
 
@@ -287,13 +405,13 @@ export class AutoAutomationEvents {
 
 	deferConfirmation(batch: AutoRunBatch, alreadyShown: boolean): boolean {
 		if (this.disposed || this.inFlight !== batch || this.ports.foreground()
-			|| (!batch.hasMoves && !Array.from(batch.rules.values()).includes('all'))) return false;
+			|| (!batch.hasMoves && ![...batch.rules].some(([id, ids]) => ids === 'all' || this.dayRules.has(id)))) return false;
 		// Retain trigger identities only. The runner rebuilds both the plan and physical work on return.
-		this.deferred = { rules: new Map(batch.rules), held: batch.held, confirmAgain: alreadyShown || batch.confirmAgain };
+		this.deferred = { rules: new Map(batch.rules), held: batch.held, recheck: batch.recheck, confirmAgain: alreadyShown || batch.confirmAgain };
 		return true;
 	}
 
-	get watching(): boolean { return this.rules.size > 0; }
+	get watching(): boolean { return this.byField.size > 0; }
 
 	fileChanged(path: string): void {
 		for (const paths of this.activating.values()) paths.add(path);
@@ -305,79 +423,145 @@ export class AutoAutomationEvents {
 		if (this.watching) this.ownSources.set(id, { image, since });
 	}
 	ownExit(exit: IndexedTask, since: number): void {
-		if (this.moves.size) this.ownSources.set(exit.operonId, { exit, since });
+		if (this.watching) this.ownSources.set(exit.operonId, { exit, since });
 	}
 	ownPin(id: string, pinned: boolean, updatedAt: string): void {
-		if (this.watching) this.ownPins.set(id, { pinned, updatedAt });
+		if (this.byField.has('pinned') || this.pending.size) this.ownPins.set(id, { pinned, updatedAt });
 	}
 
 	/** A full rebuild can change field mappings or admit existing folders. It establishes current membership. */
 	rebase(): void {
-		if (!this.watching) return;
+		if (!this.watching) { if (this.waiting.size) this.wakeWaiting(); return; }
 		this.reconcile(new Set([...this.known.keys(), ...this.ports.taskIds()]), true);
-		for (const { rule } of this.moves.values()) {
-			this.pending.delete(rule.id);
-			this.seedMove(rule);
-		}
+		this.pending.clear();
+		this.seed([...this.watches.values()].filter(state => state.matched));
 	}
 
-	reconcile(ids: Iterable<string>, baseline = false): void {
-		if (!this.watching) return;
+	reconcile(ids: Iterable<string>, baseline = false, source?: string | readonly string[], deltas?: readonly IndexedTaskDelta[]): void {
+		if (!this.watching && !this.waiting.size && !this.inFlight?.hasMoves) return;
 		this.routerMatches.clear();
 		const sequence = ++this.sequence;
+		// A successful scan can have no task IDs, including a formerly unreadable empty file.
+		const sources = this.waiting.size && !baseline ? new Set(typeof source === 'string' ? [source] : source) : undefined;
+		const changes = new Map(deltas?.map(delta => [delta.after?.operonId ?? delta.before?.operonId, delta]));
 		for (const id of ids) {
+			if (sources && !source) {
+				const path = this.ports.currentPath(id);
+				if (path) sources.add(path);
+			}
+			if (!this.watching) continue;
 			const before = this.known.get(id), next = this.ports.image(id);
 			if (!next) {
 				this.known.delete(id);
 				this.ownPins.delete(id);
-				for (const changes of this.pending.values()) changes.delete(id);
-				// A batch can remove and re-add the same ID before it settles.
-				if (!baseline && before && this.moves.size) this.record(id, change => { change.removed = sequence; }, false, true);
-				else this.ownSources.delete(id);
+				if (!baseline && before) {
+					this.record(this.watches.keys(), id, change => {
+						change.removed = sequence;
+						change.source ??= { before, sequence };
+					}, true);
+				} else this.ownSources.delete(id);
 				continue;
 			}
 			const after = { ...next, native: next.native ?? before?.native, dates: next.dates ?? before?.dates };
 			this.known.set(id, after);
 			if (baseline) continue;
-			if (!before || !sameImage(before, after)) this.record(id, change => { change.source ??= { before, sequence }; }, true);
-			else if (this.moves.size && (before.native !== after.native || before.dates !== after.dates)) {
-				// First readable metadata establishes membership but isn't a user edit.
-				this.record(id, change => { change.silent = true; }, false, true);
+			const delta = changes.get(id);
+			if (!before) {
+				// Identity-only notifications can restore an existing task after a duplicate or hydration.
+				this.record(this.watches.keys(), id, change => {
+					if (!change.source && !delta?.after) change.silent = true;
+					change.source ??= { sequence };
+				}, true);
+				continue;
 			}
+			const current = delta?.after ?? after.task;
+			const previous = delta?.before ?? observedTask(before, after);
+			const affected = new Set<string>();
+			const changed = (field: string) => {
+				for (const rule of this.byField.get(field) ?? []) affected.add(rule);
+			};
+			if (before.core !== after.core) {
+				if (previous.primary.filePath !== current.primary.filePath) changed('folders');
+				if (previous.primary.format !== current.primary.format) changed(TASK_DATA_TYPE_FIELD_KEY);
+				if (previous.description !== current.description) changed('description');
+				if (previous.checkbox !== current.checkbox) changed('checkbox');
+				if (previous.tags.length !== current.tags.length || previous.tags.some((tag, i) => tag !== current.tags[i])) changed('tags');
+				if (this.byField.has(PLAIN_CHECKBOXES_FILTER_FIELD_KEY)
+					&& JSON.stringify(previous.plainCheckboxProgress) !== JSON.stringify(current.plainCheckboxProgress)) changed(PLAIN_CHECKBOXES_FILTER_FIELD_KEY);
+				for (const key in previous.fieldValues) if (previous.fieldValues[key] !== current.fieldValues[key]) changed(key);
+				for (const key in current.fieldValues) if (!(key in previous.fieldValues)) changed(key);
+			}
+			if (before.dates && after.dates && before.dates !== after.dates) {
+				const old = JSON.parse(before.dates) as unknown[], fresh = JSON.parse(after.dates) as unknown[];
+				if (old[0] !== fresh[0]) changed('datetimeCreated');
+				if (old[1] !== fresh[1]) changed('datetimeModified');
+			}
+			if (this.watchesNative && before.native !== after.native) {
+				if (before.native === undefined) {
+					// Hydration can establish a known absence without publishing any property keys.
+					for (const key of this.byField.keys()) if (key.startsWith('file.property:')) changed(key);
+				} else {
+					const old = nativeValues(before), fresh = nativeValues(after);
+					for (const [key, value] of old) if (fresh.get(key) !== value) changed(key);
+					for (const key of fresh.keys()) if (!old.has(key)) changed(key);
+				}
+			}
+			if (affected.size) this.record(affected, id, change => {
+				if (sameImage(before, after)) change.silent = true;
+				else change.source ??= { before: { ...before, task: previous }, sequence };
+			}, true);
+			else if (!this.pending.size) this.ownSources.delete(id);
 		}
+		// Source identity or destination occupancy can invalidate an open move preview.
+		if (!baseline && this.inFlight?.hasMoves) this.schedule(true);
+		if (this.waiting.size) this.wakeWaiting(sources);
 		if (this.retry && this.ports.settled()) this.armRetry(Math.min(100, Math.max(0, this.retry.retryUntil - Date.now())));
 	}
 
 	pinsChanged(): void {
 		if (!this.watching) return;
 		this.routerMatches.clear();
+		const rules = this.byField.get('pinned');
+		if (!rules && !this.ownPins.size) return;
 		const after = new Set(this.ports.pins());
 		for (const id of new Set([...this.pins, ...after])) {
 			const before = this.pins.has(id);
-			if (before !== after.has(id) && this.known.has(id)) this.record(id, change => { change.pin ??= before; });
+			if (before === after.has(id) || !this.known.has(id)) continue;
+			if (rules) this.record(rules, id, change => { change.pin ??= before; });
+			// A pending dependency move must also recognize a simultaneous pin written by Auto.
+			if (this.ownPins.has(id)) {
+				for (const [key, changes] of this.pending) {
+					if (!this.watches.get(key)?.graph) continue;
+					const change = changes.get(id) ?? {};
+					change.pin ??= before;
+					changes.set(id, change);
+				}
+				if (!this.pending.size) this.ownPins.delete(id);
+			}
 		}
 		this.pins = after;
 	}
 
-	private record(id: string, update: (change: Change) => void, source = false, movesOnly = false): void {
-		for (const rule of this.rules.keys()) {
+	private record(rules: Iterable<string>, id: string, update: (change: Change) => void, source = false): void {
+		for (const rule of rules) {
+			if (this.watches.get(rule)?.empty) continue;
 			const paths = this.activating.get(rule);
 			const activating = source && paths && !paths.has(this.ports.currentPath(id) ?? '');
-			if ((activating || movesOnly) && !this.moves.has(rule)) continue;
+			if (activating && !this.watches.get(rule)?.matched) continue;
 			const changes = this.pending.get(rule) ?? new Map<string, Change>();
 			const change = changes.get(id) ?? {};
+			update(change);
 			if (activating) change.silent = true;
-			else update(change);
 			changes.set(id, change);
 			this.pending.set(rule, changes);
 		}
 		this.schedule();
 	}
 
-	private schedule(): void {
+	private schedule(refreshMove = false): void {
 		if (this.disposed) return;
 		const batch = this.inFlight;
-		if (batch?.refreshApproval && !this.refreshingApproval && (this.pending.size || this.pendingFullScope.size)
+		if (batch?.refreshApproval && !this.refreshingApproval && (refreshMove || this.pending.size || this.pendingFullScope.size)
 			&& (batch.hasMoves || [...this.pending.keys(), ...this.pendingFullScope].some(id => this.moves.has(id)))) {
 			this.refreshingApproval = true;
 			void this.ports.settle().finally(() => { this.refreshingApproval = false; }).then(() => {
@@ -385,7 +569,8 @@ export class AutoAutomationEvents {
 			}).catch(error => this.ports.error(error));
 		}
 		if (this.scheduled) return;
-		if (!this.retryReady && !this.pending.size && !this.pendingFullScope.size && !(this.deferred.rules.size && this.ports.foreground())) return;
+		if (!this.retryReady && !this.pending.size && !this.pendingFullScope.size && !(this.deferred.rules.size && this.ports.foreground())
+			&& !(this.waiting.size && this.ports.settled() && [...this.waiting].some(wait => this.ready(wait)))) return;
 		this.scheduled = true;
 		void this.ports.run(async () => {
 			if (!this.retry) await this.ports.settle();
@@ -400,16 +585,26 @@ export class AutoAutomationEvents {
 		});
 	}
 
+	private mergeTriggers(batch: AutoRunBatch, other: AutoRunBatch): void {
+		for (const [id, triggers] of other.rules) {
+			const existing = batch.rules.get(id);
+			batch.rules.set(id, existing === 'all' || triggers === 'all' ? 'all' : new Set([...existing ?? [], ...triggers]));
+		}
+		for (const [id, move] of other.held ?? []) (batch.held ??= new Map()).set(id, move);
+		batch.confirmAgain ||= other.confirmAgain;
+	}
+
 	private take(): AutoRunBatch {
 		const batch = this.deferred;
 		this.deferred = { rules: new Map(), confirmAgain: false };
-		if (this.retry) {
-			for (const [id, triggers] of this.retry.rules) {
-				const existing = batch.rules.get(id);
-				batch.rules.set(id, existing === 'all' || triggers === 'all' ? 'all' : new Set([...existing ?? [], ...triggers]));
-			}
-			for (const [id, move] of this.retry.held ?? []) (batch.held ??= new Map()).set(id, move);
-			batch.confirmAgain ||= this.retry.confirmAgain;
+		if (!this.retryReady && this.waiting.size && this.ports.settled()) for (const wait of this.waiting) {
+			if (!this.ready(wait)) continue;
+			this.waiting.delete(wait);
+			for (const id of wait.rules.keys()) (batch.recheck ??= new Set()).add(id);
+			this.mergeTriggers(batch, wait);
+		}
+		if (this.retry && (this.retryReady || !batch.recheck)) {
+			this.mergeTriggers(batch, this.retry);
 			batch.retryUntil = this.retry.retryUntil;
 			this.clearRetry();
 		}
@@ -417,14 +612,13 @@ export class AutoAutomationEvents {
 		return batch;
 	}
 
-	private moveEntries(state: MoveMembership, changes: Map<string, Change>, triggers: Set<string>): Set<string> {
-		const day = this.ports.today();
+	private triggerEntries(state: TriggerWatch, changes: Map<string, Change>, triggers: Set<string>, read: TriggerRead, day: string): Set<string> {
 		const dayChanged = this.dayRules.has(state.rule.id) && state.day !== day;
-		const ids = new Set(changes.keys());
+		const move = this.moves.has(state.rule.id);
 		let removed = false;
 		let exits: IndexedTask[] | undefined;
 		for (const [id, change] of changes) if (change.removed && !this.known.has(id)) {
-			state.matched.delete(id);
+			state.matched?.delete(id);
 			const own = this.ownSources.get(id);
 			if (own && 'exit' in own && change.removed > own.since) (exits ??= []).push(own.exit);
 			else removed = true;
@@ -434,26 +628,27 @@ export class AutoAutomationEvents {
 		const related = state.graph && (triggers.size > 0 || removed);
 		const entries = new Set<string>();
 		let independent: ReadonlyMap<string, boolean | undefined> | undefined;
-		const full = dayChanged || state.graph;
-		const matches = this.ports.moveMatches(state.rule, full ? undefined : ids, day);
-		// Full scans omit inline tasks. Unknown File Tasks are present with an undefined value.
-		if (full) for (const id of ids) if (!matches.has(id)) state.matched.delete(id);
-		for (const [id, match] of matches) {
-			if (match === undefined) continue; // An unsettled property cannot prove an exit.
-			if (!match) state.matched.delete(id);
-			else {
-				// Own writes refresh membership without triggering the rule again.
-				const resume = changes.get(id)?.resume;
-				if (resume && this.ports.currentPath(id) === resume.source) entries.add(id);
-				else if (!state.matched.has(id)) {
-					if (triggers.has(id) || (dayChanged && !changes.get(id)?.silent)) entries.add(id);
-					else if (related && !changes.get(id)?.silent) {
-						// An unrelated edit in this batch must not turn our excluded move into a graph trigger.
-						if (exits) independent ??= this.ports.moveMatches(state.rule, undefined, day, exits);
-						if (!independent || independent.get(id)) entries.add(id);
-					}
+		const { matches, previous } = read(state.rule, dayChanged || state.graph ? undefined : changes.keys());
+		for (const [id, value] of matches) {
+			const change = changes.get(id);
+			if (!change && !dayChanged && !state.graph) continue;
+			if (value === undefined) continue;
+			const match = value && (!move || change?.resume || this.known.get(id)?.task.primary.format === 'yaml');
+			const before = change?.source?.before;
+			const was = state.matched ? state.matched.has(id) : before ? previous(before.task) : false;
+			if (!match) {
+				state.matched?.delete(id);
+				continue;
+			}
+			state.matched?.add(id);
+			if (change?.resume && this.ports.currentPath(id) === change.resume.source) entries.add(id);
+			else if (was === false && !change?.silent) {
+				if (triggers.has(id) || dayChanged) entries.add(id);
+				else if (related) {
+					// Excluded destinations disappear from the graph. Suppress edges caused by our own move.
+					if (exits) independent ??= this.ports.triggers([state.rule], undefined, day, exits)(state.rule).matches;
+					if (!independent || independent.get(id)) entries.add(id);
 				}
-				state.matched.add(id);
 			}
 		}
 		state.day = day;
@@ -461,11 +656,23 @@ export class AutoAutomationEvents {
 	}
 
 	private mergeTaskChanges(batch: AutoRunBatch): void {
+		if (!this.pending.size) return;
+		const day = this.ports.today();
+		const rules: AutomationRule[] = [], ids = new Set<string>();
+		let full = false;
+		for (const [key, changes] of this.pending) {
+			const state = this.watches.get(key);
+			if (!state) continue;
+			rules.push(state.rule);
+			full ||= state.graph || (this.dayRules.has(key) && state.day !== day);
+			for (const id of changes.keys()) ids.add(id);
+		}
+		const read = this.ports.triggers(rules, full ? undefined : ids, day);
 		const observedSources = new Set<string>(), observedPins = new Set<string>();
 		for (const [rule, changes] of this.pending) {
 			let triggers = new Set<string>();
 			for (const [id, change] of changes) {
-				const image = this.known.get(id);
+				const image = this.known.get(id) ?? (change.resume ? this.ports.image(id) : undefined);
 				if (!image) {
 					if (change.removed) observedSources.add(id);
 					continue;
@@ -487,8 +694,9 @@ export class AutoAutomationEvents {
 					}
 				}
 			}
-			const move = this.moves.get(rule);
-			if (move) triggers = this.moveEntries(move, changes, triggers);
+			const state = this.watches.get(rule);
+			if (!state) continue;
+			triggers = this.triggerEntries(state, changes, triggers, read, day);
 			const previous = batch.rules.get(rule);
 			if (triggers.size && previous !== 'all') batch.rules.set(rule, new Set([...previous ?? [], ...triggers]));
 		}
@@ -499,7 +707,8 @@ export class AutoAutomationEvents {
 
 	private clear(): void {
 		this.clearRetry();
-		this.pending.clear(); this.known.clear(); this.pins.clear(); this.moves.clear();
+		this.waiting.clear();
+		this.pending.clear(); this.known.clear(); this.pins.clear(); this.moves.clear(); this.byField.clear(); this.watches.clear();
 		this.ownSources.clear(); this.ownPins.clear(); this.activating.clear();
 		this.pendingFullScope.clear(); this.deferred = { rules: new Map(), confirmAgain: false };
 	}

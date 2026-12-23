@@ -100,9 +100,10 @@ export interface IndexV8IncrementalParityProjection {
 export function projectIndexV8IncrementalParity(
 	tasks: ReadonlyMap<string, IndexedTask>,
 	secondary: SecondaryIndexes,
+	scoped = false,
 ): IndexV8IncrementalParityProjection {
 	const normalized = normalizeIndexState(tasks, []);
-	const secondaryProjection = projectSecondaryIndexes(secondary);
+	const secondaryProjection = projectSecondaryIndexes(secondary, scoped ? tasks : undefined);
 	return {
 		canonicalTasks: normalized.taskProjection,
 		secondaryByStatus: secondaryProjection.byStatus,
@@ -351,28 +352,36 @@ function buildSecondaryProjection(tasks: Map<string, IndexedTask>) {
 	return projectSecondaryIndexes(indexes);
 }
 
-function projectSecondaryIndexes(indexes: SecondaryIndexes) {
+function projectSecondaryIndexes(indexes: SecondaryIndexes, scope?: ReadonlyMap<string, IndexedTask>) {
 	return {
-		byStatus: projectSetMap(indexes.byStatus),
-		byDue: indexes.byDue
+		byStatus: projectSetMap(scope, indexes.byStatus),
+		byDue: (scope ? indexes.byDue.filter(entry => scope.has(entry.operonId)) : indexes.byDue)
 			.map(entry => [entry.dateDue, entry.operonId])
 			.sort(compareDueTuple),
-		byParent: projectSetMap(indexes.byParent),
-		byFile: projectSetMap(indexes.byFile, normalizeIndexV8SourcePath),
-		byWorkflowStatus: projectSetMap(indexes.byWorkflowStatus),
-		byPriority: projectSetMap(indexes.byPriority),
+		byParent: projectSetMap(scope, indexes.byParent),
+		byFile: projectSetMap(scope, indexes.byFile, normalizeIndexV8SourcePath),
+		byWorkflowStatus: projectSetMap(scope, indexes.byWorkflowStatus),
+		byPriority: projectSetMap(scope, indexes.byPriority),
 	};
 }
 
 function projectSetMap(
+	scope: ReadonlyMap<string, IndexedTask> | undefined,
 	map: ReadonlyMap<string, ReadonlySet<string>>,
 	normalizeKey: (key: string) => string = key => key,
 ): unknown[] {
 	const merged = new Map<string, Set<string>>();
 	for (const [rawKey, values] of map) {
+		let included: string[] | undefined;
+		if (scope) {
+			for (const value of values) {
+				if (scope.has(value)) (included ??= []).push(value);
+			}
+			if (!included) continue;
+		}
 		const key = normalizeKey(rawKey);
 		const bucket = merged.get(key) ?? new Set<string>();
-		for (const value of values) bucket.add(value);
+		for (const value of included ?? values) bucket.add(value);
 		merged.set(key, bucket);
 	}
 	return Array.from(merged, ([key, values]) => [key, [...values].sort(compareText)])

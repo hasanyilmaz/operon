@@ -1,7 +1,7 @@
 import { reanchorFloatingPanel } from './field-pickers/common';
 import { App, type Menu, Notice, Platform, setIcon, TFile } from 'obsidian';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
-import { StateField } from '@codemirror/state';
+import { StateField, type Text } from '@codemirror/state';
 import { asyncHandler, runAsyncAction } from '../core/async-action';
 import { asHTMLElement, getActiveDocument, getOwnerWindow } from '../core/dom-compat';
 import { t } from '../core/i18n';
@@ -21,6 +21,8 @@ import { ConfirmActionModal } from './confirm-action-modal';
 import { EmbeddedMarkdownSourceEditor } from './embedded-markdown-source-editor';
 import {
 	PLAIN_CHECKBOX_EDITOR_ROOT_LINE,
+	getPlainCheckboxBaseIndent,
+	getPlainCheckboxEditorIndent,
 	projectPlainCheckboxEditorValue,
 	unprojectPlainCheckboxEditorValue,
 } from './plain-checkbox-editor-buffer';
@@ -58,10 +60,12 @@ interface PlainCheckboxDragState {
 
 interface PlainCheckboxDraftItem extends PlainCheckboxDraftLine {
 	id: string;
+	editorIndent: string;
 }
 
 interface PlainCheckboxDraftState {
 	items: PlainCheckboxDraftItem[];
+	baseIndent: string;
 	dirty: boolean;
 	nextId: number;
 	baselineSignature: string;
@@ -90,14 +94,18 @@ const PLAIN_CHECKBOX_INDENT_STEP = '\t';
 const PLAIN_CHECKBOX_PHONE_MAX_WIDTH = 700;
 const PLAIN_CHECKBOX_PHONE_INITIAL_TOP_RATIO = 0.10;
 const PLAIN_CHECKBOX_PHONE_VIEWPORT_RATIO = 0.90;
-const plainCheckboxEditorRootField = StateField.define<DecorationSet>({
+// Keep the newline as a layout boundary for Obsidian's indent guides, but skip it with the root during navigation.
+const rootBlock = Decoration.replace({ block: true });
+const hiddenRoot = Decoration.set(rootBlock.range(0, PLAIN_CHECKBOX_EDITOR_ROOT_LINE.length));
+const atomicRoot = Decoration.set(rootBlock.range(0, PLAIN_CHECKBOX_EDITOR_ROOT_LINE.length + 1));
+export const plainCheckboxEditorRootField = StateField.define<DecorationSet>({
 	create: state => buildPlainCheckboxEditorRootDecorations(state.doc),
 	update: (decorations, transaction) => transaction.docChanged
 		? buildPlainCheckboxEditorRootDecorations(transaction.newDoc)
 		: decorations,
 	provide: field => [
 		EditorView.decorations.from(field),
-		EditorView.atomicRanges.of(view => view.state.field(field)),
+		EditorView.atomicRanges.of(view => view.state.field(field).size ? atomicRoot : Decoration.none),
 	],
 });
 const activePlainCheckboxPopovers = new Map<string, PlainCheckboxPopoverSession>();
@@ -465,13 +473,8 @@ function createEmbeddedPlainCheckboxEditorSurface(
 	};
 }
 
-function buildPlainCheckboxEditorRootDecorations(document: { lines: number; line: (number: number) => { from: number; to: number; text: string } }): DecorationSet {
-	if (document.lines < 2) return Decoration.none;
-	const firstLine = document.line(1);
-	if (firstLine.text !== PLAIN_CHECKBOX_EDITOR_ROOT_LINE) return Decoration.none;
-	return Decoration.set([
-		Decoration.replace({ block: true }).range(firstLine.from, firstLine.to + 1),
-	]);
+function buildPlainCheckboxEditorRootDecorations(document: Text): DecorationSet {
+	return document.lines > 1 && document.line(1).text === PLAIN_CHECKBOX_EDITOR_ROOT_LINE ? hiddenRoot : Decoration.none;
 }
 
 function createTextareaPlainCheckboxEditorSurface(
@@ -514,14 +517,16 @@ async function createPlainCheckboxDraftState(
 ): Promise<PlainCheckboxDraftState> {
 	const content = await options.app.vault.read(file);
 	const lines = collectPlainCheckboxLines(content, file.path, options.keyMappings, scope, 'contiguous');
+	const baseIndent = getPlainCheckboxBaseIndent(lines);
 	let nextId = 0;
-	const items = lines.map(line => createPlainCheckboxDraftItemFromLine(line, ++nextId));
+	const items = lines.map(line => createPlainCheckboxDraftItemFromLine(line, ++nextId, baseIndent));
 	if (items.length === 0 && options.seedEmptyDraft === true) {
 		nextId += 1;
 		items.push(createPlainCheckboxDraftItem(nextId, null));
 	}
 	return {
 		items,
+		baseIndent,
 		dirty: false,
 		nextId,
 		baselineSignature: getPlainCheckboxScopeSignature(lines),
@@ -561,12 +566,13 @@ async function savePlainCheckboxDraft(
 	return true;
 }
 
-function createPlainCheckboxDraftItemFromLine(line: PlainCheckboxLine, idNumber: number): PlainCheckboxDraftItem {
+function createPlainCheckboxDraftItemFromLine(line: PlainCheckboxLine, idNumber: number, baseIndent: string): PlainCheckboxDraftItem {
 	return {
 		id: `plain-checkbox-${idNumber}`,
 		sourceLineNumber: line.lineNumber,
 		insertAfterLineNumber: null,
 		indent: line.indent,
+		editorIndent: getPlainCheckboxEditorIndent(line.indent, baseIndent),
 		listMarker: line.listMarker,
 		markerSpacing: line.markerSpacing,
 		postMarkerSpacing: line.postMarkerSpacing,
@@ -593,6 +599,7 @@ function createPlainCheckboxDraftItem(
 		sourceLineNumber: null,
 		insertAfterLineNumber: reference?.sourceLineNumber ?? reference?.insertAfterLineNumber ?? null,
 		indent: reference?.indent ?? '',
+		editorIndent: reference?.editorIndent ?? '',
 		listMarker: reference ? getNextPlainCheckboxDraftListMarker(reference.listMarker) : '-',
 		markerSpacing: reference?.markerSpacing ?? ' ',
 		postMarkerSpacing: reference?.postMarkerSpacing ?? ' ',
@@ -609,7 +616,7 @@ function formatPlainCheckboxEditorLine(item: PlainCheckboxDraftItem): string {
 	const marker = item.completed ? 'x' : ' ';
 	const text = normalizePlainCheckboxEditorText(item.text);
 	const spacing = item.postMarkerSpacing || ' ';
-	return `${item.indent}${item.listMarker}${item.markerSpacing}[${marker}]${spacing}${text}`;
+	return `${item.editorIndent}${item.listMarker}${item.markerSpacing}[${marker}]${spacing}${text}`;
 }
 
 function parsePlainCheckboxEditorText(
@@ -637,16 +644,12 @@ function parsePlainCheckboxEditorText(
 			existingItem,
 			previousItem,
 			++nextId,
+			previousState.baseIndent,
 		);
 		items.push(item);
 		previousItem = item;
 	}
-	return {
-		items,
-		dirty: previousState.dirty,
-		nextId,
-		baselineSignature: previousState.baselineSignature,
-	};
+	return { ...previousState, items, nextId };
 }
 
 function matchPlainCheckboxEditorLines(
@@ -733,7 +736,7 @@ function assignPlainCheckboxEditorChunk(
 
 function getPlainCheckboxDraftLineSignature(item: PlainCheckboxDraftItem): string {
 	return [
-		item.indent,
+		item.editorIndent,
 		item.listMarker,
 		item.markerSpacing,
 		item.completed ? '1' : '0',
@@ -756,6 +759,7 @@ function createPlainCheckboxDraftItemFromEditorLine(
 	existingItem: PlainCheckboxDraftItem | null,
 	previousItem: PlainCheckboxDraftItem | null,
 	idNumber: number,
+	baseIndent: string,
 ): PlainCheckboxDraftItem {
 	const sourceLineNumber = existingItem?.sourceLineNumber ?? null;
 	return {
@@ -764,7 +768,11 @@ function createPlainCheckboxDraftItemFromEditorLine(
 		insertAfterLineNumber: sourceLineNumber === null
 			? existingItem?.insertAfterLineNumber ?? previousItem?.sourceLineNumber ?? previousItem?.insertAfterLineNumber ?? null
 			: null,
-		indent: line.indent,
+		// Editing text or toggling a checkbox must not rewrite its original tabs or spaces.
+		indent: existingItem && sourceLineNumber !== null && existingItem.editorIndent === line.indent
+			? existingItem.indent
+			: baseIndent + line.indent,
+		editorIndent: line.indent,
 		listMarker: line.listMarker,
 		markerSpacing: line.markerSpacing,
 		postMarkerSpacing: line.postMarkerSpacing,

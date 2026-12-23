@@ -692,7 +692,11 @@ async function run(): Promise<void> {
 		manifestPayload: fingerprintCandidate.manifestPayload,
 		changedShardPayloads: changedShardPayloads(fingerprintBase, fingerprintCandidate),
 	});
-	check(!fingerprintAdapter.operations.slice(fingerprintOperationsStart).some(operation => operation.startsWith('readBinary:')));
+	const reads = fingerprintAdapter.operations.slice(fingerprintOperationsStart).filter(op => op.startsWith('readBinary:'));
+	const changedIds = changedShardPayloads(fingerprintBase, fingerprintCandidate);
+	const changed = fingerprintCandidate.manifest.shards.filter(shard => changedIds.has(shard.shardId));
+	equal(reads.length, 1, 'only the changed shard is read during postflight');
+	equal(reads[0], 'readBinary:' + paths.rootPath + '/' + changed[0].path);
 	const fingerprintNext = await changedSnapshot(fingerprintCandidate);
 	const nextChangedIds = new Set(changedShardPayloads(fingerprintCandidate, fingerprintNext).keys());
 	const mutatedDescriptor = fingerprintCandidate.manifest.shards.find(descriptor => !nextChangedIds.has(descriptor.shardId));

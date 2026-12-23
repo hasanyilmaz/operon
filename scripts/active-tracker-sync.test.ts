@@ -128,6 +128,18 @@ test('write failure keeps memory and generation unchanged without retry',async()
  const h=await store(new Adapter(),[record()]);h.adapter.writeFails=true;await assert.rejects(h.value.clearActiveForUser());assert.equal(h.value.getActiveForUser()?.taskId,'task-a');assert.equal(h.value.getGeneration(),0);
 });
 
+test('idle index refresh suppression preserves active and stopped timer events',async()=>{
+ const h=await store(new Adapter(),[]);const f=trackerFixture(h.value);try{
+  const refresh=()=>f.tracker.resumeFromIndex({skipIdleRefresh:true});
+  await refresh();assert.equal(f.events.length,0);
+  h.adapter.files.set(file,text([record()]));await h.value.refreshFromDisk();await refresh();
+  assert.equal(f.intervals.size,1);
+  h.adapter.files.set(file,text([]));await h.value.refreshFromDisk();await refresh();await refresh();
+  assert.equal(f.intervals.size,0);assert.deepEqual(f.events.map(e=>e.event),['state','state']);
+  assert.equal(h.adapter.writes,0);
+ }finally{f.tracker.destroy();}
+});
+
 test('external start and stop notify all subscribers, manage ticking and create no sessions',async()=>{
  const h=await store();const f=trackerFixture(h.value);try{
   h.adapter.files.set(file,text([record()]));await f.tracker.refreshExternalState();assert.equal(f.tracker.getActiveState()?.operonId,'task-a');assert.equal(f.intervals.size,1);

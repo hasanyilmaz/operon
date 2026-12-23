@@ -7,7 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Improved
+
+- Add a task without expanding a **Kanban** column or swimlane. Hover over the cell on desktop or tap it on mobile, then select **+**. ([#376](https://github.com/hasanyilmaz/operon/issues/376))
+- When Operon opens with a verified index, you can keep editing tasks while the optional full startup scan checks your notes.
+- After you edit a task, Operon can check for synced changes without rereading the entire task index, reducing pauses between edits.
+- Editing a task note now skips unnecessary timer and sidebar refreshes, so you can make consecutive edits with less delay.
+- Operon prepares less index data when you edit a task, reducing pauses between changes in large vaults.
+- **Agent task edits** finish faster. Operon reuses the latest scan of each updated note and checks again if its contents change during the save.
+- **Auto** rules share checks for identical triggers and skip unrelated edits. For example, changing **Scheduled** no longer makes a rule that watches **Type** scan your tasks.
+
+### Changed
+
+- **Auto** acts only on tasks that start matching the trigger group and meet the rule’s **Scope**. This includes indirect changes, such as a task becoming unblocked when you finish its last blocker. Entering Scope alone no longer triggers a run.
+- **Auto** checks existing matches once when you create an active rule, enable a rule, or save changes to its scope, triggers, or actions. Renaming a rule alone skips this check.
+- When you open the vault, **Auto** checks current matches for relative date triggers, except in rules that move files. When the day changes, only newly matching tasks qualify, even if your device was asleep.
+
+### Fixed
+
+- Fixed an issue that could leave the task index stuck in recovery if a sync read stalled or a scheduled retry never ran.
+- Saving a note in an excluded folder no longer interrupts agent searches or invalidates the next page of task results. ([#382](https://github.com/hasanyilmaz/operon/issues/382))
+- Fixed a mobile **Kanban** issue where lifting your finger from **+** could hide the button before the task menu opened.
+- Fixed a delay that could block further edits when an agent saved a time entry during an index refresh. Operon now checks only the related task hierarchy when calculating totals.
+- Subtasks now count toward their parent's totals even if the parent ID has extra spaces around it in the note's properties.
+- Fixed parent tasks keeping outdated time estimates and date ranges after an agent edited one or more subtasks. Date ranges expand only when automatic expansion is enabled.
+- Fixed task counts showing **Could not calculate** in the automation editor while the task index was recovering, even when up-to-date task data was available.
+- If the index is still updating a note needed for an **Auto** run, Operon waits and rechecks the affected tasks before making any changes.
+- The **Checkboxes** popover hides shared indentation while keeping nested items aligned. Checking or renaming an item preserves the original tabs and spaces in your note. The first item also follows your theme’s strikethrough setting. ([#383](https://github.com/hasanyilmaz/operon/issues/383))
+- Fixed **Kanban** note previews showing raw Markdown for bullet lists and checkboxes. Nested items keep their indentation, and checked items appear crossed out. ([#385](https://github.com/hasanyilmaz/operon/issues/385))
+
+### Removed
+
+- Removed unnecessary background **Auto** notices during task edits. Operon still alerts you to conflicting edits and failed saves.
+
 ### Validation
+
+- Passed **5,378/5,378** local regression tests, **444/444** automation tests, and **242/242** Runtime mutation tests.
+- Passed **712** index sync checks, including edits during startup scans and updates from another device.
+- Passed **40/40** CLI transport tests and verified that task edit prechecks use the same read channel in development and production builds.
 
 ## [4.11.1] - 2026-12-21
 

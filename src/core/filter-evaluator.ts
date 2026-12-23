@@ -79,6 +79,7 @@ export interface GroupedFilterResults {
 }
 
 interface EvalContext {
+	conditionCache?: (condition: FilterSetCondition) => WeakMap<IndexedTask, FilterTruth>;
 	canReadCondition?: (condition: FilterSetCondition, task: IndexedTask) => boolean;
 	getRepeatSkipDates?: RepeatSkipDateResolver;
 	occurrenceDates: WeakMap<IndexedTask, string>;
@@ -292,6 +293,17 @@ export const NUMERIC_INPUT_DATE_OPERATORS = new Set([
 ]);
 
 interface FilterOperator { id: string; label: string; relativeToToday?: boolean }
+
+export function conditionSignature(node: FilterNode): string {
+	if ('children' in node) {
+		const children = node.children.map(conditionSignature).sort();
+		return '[' + [JSON.stringify(node.logic), ...children].join(',') + ']';
+	}
+	const { field, fieldType, operator, value, values } = node;
+	const operand = operator === 'isAnyOf' || operator === 'isNoneOf' ? values?.slice().sort()
+		: field === 'trackedOn' && operator === 'between' ? values : NO_VALUE_OPERATORS.has(operator) ? undefined : value;
+	return JSON.stringify([field, fieldType, operator, operand]);
+}
 
 export function filterUsesLocalDay(node: FilterNode): boolean {
 	if ('children' in node) return node.children.some(filterUsesLocalDay);
@@ -645,19 +657,37 @@ function matchesFilterSet(filterSet: FilterSet, task: IndexedTask, context: Eval
 	return matchRootGroup(getRootGroup(filterSet), task, context) === 'true';
 }
 
-/** Evaluate a condition tree against candidates while retaining the entire task hierarchy. */
-export function prepareFilterGroupMatcher(
-	root: FilterGroup,
+/** Match several groups against one snapshot. Tracking and invalid-week state are per group. */
+export function prepareFilterGroupMatchers(
 	tasks: IndexedTask[],
 	pinned: Pick<PinnedCache, 'isPinned'> | null,
 	options: FilterEvaluationOptions,
 	canReadCondition: NonNullable<EvalContext['canReadCondition']>,
-): (task: IndexedTask) => FilterTruth {
-	const context = createEvalContext(tasks, undefined, pinned, undefined, {
-		dependencyState: root.children.some(nodeUsesDependencyState),
-	}, options);
-	context.canReadCondition = canReadCondition;
-	return task => matchRootGroup(root, task, context);
+	shareConditions = false,
+): (root: FilterGroup) => (task: IndexedTask) => FilterTruth {
+	const contexts = new Map<boolean, EvalContext>();
+	const byNode = new WeakMap<FilterSetCondition, WeakMap<IndexedTask, FilterTruth>>();
+	const byValue = new Map<string, WeakMap<IndexedTask, FilterTruth>>();
+	const conditionCache = (node: FilterSetCondition) => {
+		let hits = byNode.get(node);
+		if (!hits) {
+			const key = conditionSignature(node);
+			hits = byValue.get(key);
+			if (!hits) byValue.set(key, hits = new WeakMap());
+			byNode.set(node, hits);
+		}
+		return hits;
+	};
+	return root => {
+		const dependencyState = root.children.some(nodeUsesDependencyState);
+		let base = contexts.get(dependencyState);
+		if (!base) {
+			base = createEvalContext(tasks, undefined, pinned, undefined, { dependencyState }, options);
+			contexts.set(dependencyState, base);
+		}
+		const context = { ...base, canReadCondition, conditionCache: shareConditions ? conditionCache : undefined };
+		return task => matchRootGroup(root, task, context);
+	};
 }
 
 function matchRootGroup(rootGroup: FilterGroup, task: IndexedTask, context: EvalContext): FilterTruth {
@@ -688,6 +718,21 @@ function filterSetUsesDependencyState(filterSet: FilterSet): boolean {
 	return getRootGroup(filterSet).children.some(nodeUsesDependencyState);
 }
 
+/** Stored fields whose changes can alter a trigger, including computed filter columns. */
+export function automationTriggerFields(node: FilterNode, fields = new Set<string>()): Set<string> {
+	if ('children' in node) {
+		for (const child of node.children) automationTriggerFields(child, fields);
+	} else if (nodeUsesDependencyState(node)) {
+		for (const field of ['blockedBy', 'blocking', 'status', 'checkbox', 'dateCompleted', 'dateCancelled']) fields.add(field);
+	} else if (node.fieldType === 'projectTree') fields.add('parentTask').add('description');
+	else if (node.fieldType === 'projectSerialScope') fields.add('parentTask');
+	else if (node.field === 'trackedOn') fields.add('trackers').add('parentTask');
+	else if (node.field === 'happensOn') fields.add('dateDue').add('dateStarted').add('dateScheduled');
+	else if (node.field === 'taskOccurrenceDate') fields.add('repeatOccurrenceDate');
+	else fields.add(node.field);
+	return fields;
+}
+
 export function automationFilterNeedsGraph(node: FilterNode): boolean {
 	if (isFilterGroup(node)) return node.children.some(automationFilterNeedsGraph);
 	return node.fieldType === 'projectTree' || node.fieldType === 'projectSerialScope'
@@ -704,9 +749,14 @@ function nodeUsesDependencyState(node: FilterNode): boolean {
 
 function matchesFilterNode(node: FilterNode, task: IndexedTask, context: EvalContext): FilterTruth {
 	if (isFilterGroup(node)) return matchesFilterGroup(node, task, context);
-	if (context.canReadCondition && !context.canReadCondition(node, task)) return 'unknown';
-	if (node.field.startsWith('file.property:')) return evaluateFilePropertyCondition(node, task, context);
-	return evaluateCondition(node, task, context);
+	const hits = context.conditionCache?.(node);
+	const cached = hits?.get(task);
+	if (cached) return cached;
+	const result = context.canReadCondition && !context.canReadCondition(node, task) ? 'unknown'
+		: node.field.startsWith('file.property:') ? evaluateFilePropertyCondition(node, task, context)
+		: evaluateCondition(node, task, context);
+	hits?.set(task, result);
+	return result;
 }
 
 function matchesFilterGroup(group: FilterGroup, task: IndexedTask, context: EvalContext): FilterTruth {

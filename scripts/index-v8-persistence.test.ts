@@ -3,6 +3,7 @@ import type { App } from 'obsidian';
 import type { IndexData } from '../src/types/fields';
 import { DEFAULT_SETTINGS } from '../src/types/settings';
 import { setOperonEnginePerfDebug } from '../src/core/engine-perf';
+import type { SecondaryIndexes } from '../src/indexer/secondary-indexes';
 import { OperonIndexer } from '../src/indexer/indexer';
 import {
 	buildIndexV8Snapshot,
@@ -11,11 +12,13 @@ import {
 	projectIndexDataToV8Sources,
 	type IndexV8SourceStat,
 } from '../src/indexer/persistence/index-v8-codec';
+import { getIndexV8ShardId } from '../src/indexer/persistence/index-v8-partition';
 import { compareIndexV8Parity } from '../src/indexer/persistence/index-v8-parity';
 import {
 	IndexV8PersistenceCoordinator,
 	sealIndexData,
 	type IndexV8PersistenceInput,
+	type IndexV8PrimaryInput,
 	type IndexV8PersistenceScheduler,
 	type IndexV8PersistenceStore,
 } from '../src/indexer/persistence/index-v8-persistence-coordinator';
@@ -282,9 +285,9 @@ async function testParityAndPrivacy(): Promise<void> {
 	}
 }
 
-async function testAutoPersistWindow(
+async function testWritePersistWindow(
 	indexer: OperonIndexer,
-	queue: (path: string) => Promise<void>,
+	queue: (path: string, deferPersistWhile?: () => boolean) => Promise<void>,
 	batches: ReadonlyArray<{ dirtySourcePaths: ReadonlySet<string> }>,
 ): Promise<void> {
 	const scheduler = new ManualPersistenceScheduler();
@@ -338,6 +341,27 @@ async function testAutoPersistWindow(
 		explicit();
 		await scheduler.advanceBy(1_350);
 		equal(batches.length, initial + 5);
+
+		let writing = true;
+		await queue('Runtime.md', () => writing);
+		writing = false;
+		await scheduler.advanceBy(350);
+		equal(batches.length, initial + 6, 'a completed write keeps the original debounce');
+
+		writing = true;
+		await queue('Sibling.md');
+		await queue('Runtime.md', () => writing);
+		await scheduler.advanceBy(350);
+		equal(batches.length, initial + 6, 'a pending receipt gets one bounded turn before disk preparation');
+		await queue('Runtime.md');
+		await scheduler.advanceBy(1_000);
+		equal(batches.length, initial + 7, 'a slow receipt cannot postpone persistence again');
+		deepEqual([...batches.at(-1)!.dirtySourcePaths], ['Sibling.md', 'Runtime.md']);
+
+		await queue('Runtime.md', () => writing);
+		await scheduler.advanceBy(350);
+		await indexer.flushPendingPersist();
+		equal(batches.length, initial + 8, 'an explicit flush bypasses the Runtime grace period');
 		equal(scheduler.pendingTimerCount, 0);
 	} finally {
 		Object.assign(activeWindow, original);
@@ -409,6 +433,7 @@ async function testIndexerV8PrimaryOrderingAndSealedSnapshot(): Promise<void> {
 		coherenceBasis: 'verified-full-scan';
 		lastFullScanAt: string;
 		persistIndex(options: {
+			deferPersistWhile?: () => boolean;
 			immediate?: boolean;
 			dirtySourcePaths?: Iterable<string>;
 			affectedOperonIds?: Iterable<string>;
@@ -453,7 +478,7 @@ async function testIndexerV8PrimaryOrderingAndSealedSnapshot(): Promise<void> {
 	order.length = 0;
 	const primaryBeforeBurst = persistenceInputs.length;
 	const capture = indexer as unknown as {
-		buildPersistenceInput(sequence: number, signature: string, indexedAtMs: number): IndexV8PersistenceInput;
+		buildPersistenceInput(sequence: number, signature: string, changes: unknown): IndexV8PersistenceInput;
 	};
 	const buildInput = capture.buildPersistenceInput.bind(indexer);
 	let copies = 0;
@@ -514,7 +539,8 @@ async function testIndexerV8PrimaryOrderingAndSealedSnapshot(): Promise<void> {
 	deepEqual([...dirtyBatches.at(-1)!.dirtySourcePaths].sort(), ['Fresh.md', 'Retry.md']);
 	deepEqual([...dirtyBatches.at(-1)!.affectedOperonIds].sort(), ['new', 'old']);
 
-	await testAutoPersistWindow(indexer, path => mutable.persistIndex({ dirtySourcePaths: [path] }), dirtyBatches);
+	await testWritePersistWindow(indexer, (path, deferPersistWhile) =>
+		mutable.persistIndex({ dirtySourcePaths: [path], deferPersistWhile }), dirtyBatches);
 
 	const copiesBeforeInvalidation = copies;
 	await mutable.persistIndex({ dirtySourcePaths: ['Before-settings.md'] });
@@ -886,7 +912,135 @@ async function testRealStoreAndTelemetryPrivacy(): Promise<void> {
 	check(!adapter.operations.some(operation => operation.includes('/runtime/index.json')));
 }
 
+async function testScopedPrimaryWrites(): Promise<void> {
+	const data = createSyntheticIndexData(800);
+	const original = Object.values(data.taskInstances!)[0].primary.filePath;
+	for (const task of Object.values(data.taskInstances!)) {
+		if (task.primary.filePath !== original) continue;
+		delete data.taskInstances![task.instanceKey];
+		task.primary.filePath = 'Café.md';
+		task.instanceKey = 'inline:Café.md:' + task.primary.lineNumber;
+		data.taskInstances![task.instanceKey] = task;
+	}
+	const input = makeInput(1, data);
+	const stats = input.sourceStats;
+	const adapter = new IndexV8MemoryAdapter();
+	const paths = buildOperonStoragePaths('.obsidian', 'operon-persistence-test').runtime.indexV8;
+	const store = new IndexV8Store(adapter.asDataAdapter(), paths);
+	const writer = new IndexV8PersistenceCoordinator(store);
+	const saved: IndexV8PrimaryInput[] = [];
+	const persist = writer.persistPrimary.bind(writer);
+	writer.persistPrimary = (...args) => {
+		saved.push(args[0]);
+		return persist(...args);
+	};
+	const indexer = new OperonIndexer(
+		{ vault: { getAbstractFileByPath: () => assert.fail('unexpected vault lookup') } } as unknown as App,
+		{ getSettings: () => DEFAULT_SETTINGS } as never,
+		writer,
+	);
+	const instances = new Map(Object.entries(data.taskInstances!));
+	const tasks = new Map(Object.entries(data.tasks));
+	Object.assign(indexer, {
+		tasks, taskInstances: instances,
+		operonIdInstances: new Map([...instances].map(([key, task]) => [task.operonId, new Set([key])])),
+		fileMtimes: new Map([...stats].map(([path, stat]) => [path, stat.mtimeMs])),
+		fileSizes: new Map([...stats].map(([path, stat]) => [path, stat.sizeBytes])),
+		coherentWorkflowStatusSemanticsSignature: data.workflowStatusSemanticsSignature,
+		coherentIndexV8SemanticsSignature: input.indexSemanticsSignature,
+		coherenceBasis: input.coherenceBasis,
+		lastFullScanAt: input.lastFullScanAt,
+	});
+	const ram = indexer as unknown as {
+		rebuildSourcePersistenceIndexes(): void;
+		fileMtimes: Map<string, number>;
+		fileSizes: Map<string, number>;
+		buildPersistenceInput(sequence: number, signature: string, changes: object): IndexV8PrimaryInput;
+		secondary: SecondaryIndexes;
+		persistIndex(options: { immediate: true; forceFull?: boolean; dirtySourcePaths?: string[]; affectedOperonIds?: string[] }): Promise<void>;
+	};
+	ram.rebuildSourcePersistenceIndexes();
+	ram.secondary.rebuild(tasks);
+	await ram.persistIndex({ immediate: true, forceFull: true });
+	const all = [...instances.values()];
+	const first = all.find(task => task.primary.filePath === 'Café.md')!;
+	const path = first.primary.filePath;
+	const shard = getIndexV8ShardId(path);
+	const other = all.find(task => getIndexV8ShardId(task.primary.filePath) !== shard)!;
+	const edits = { immediate: true as const, dirtySourcePaths: [path], affectedOperonIds: [first.operonId] };
+	async function matchesFull(): Promise<void> {
+		const loaded = await store.load();
+		check(loaded.status === 'loaded');
+		const expected = await buildIndexV8Snapshot({
+			...input, committedAt: loaded.manifest.committedAt,
+			sources: projectIndexDataToV8Sources(data, stats),
+			canonicalInstanceKeys: getIndexV8CanonicalInstanceKeys(data),
+		});
+		equal(loaded.manifestPayload, expected.manifestPayload, 'all descriptors and totals match the full snapshot');
+	}
+	first.description = tasks.get(first.operonId)!.description = 'first edit';
+	first.fieldValues.dateDue = '2026-03-01';
+	ram.secondary.rebuild(tasks);
+	const pending = ram.persistIndex(edits);
+	first.description = tasks.get(first.operonId)!.description = 'next edit';
+	await pending;
+	equal(saved[1].indexData.tasks[first.operonId].description, 'first edit', 'in-flight data stays sealed');
+	equal(Object.keys(saved[1].indexData.tasks).length, all.filter(task => getIndexV8ShardId(task.primary.filePath) === shard).length,
+		'only the edited shard is sealed');
+	check(!saved[1].sourceStats.has(other.primary.filePath));
+	equal(saved[1].nativeSources?.size, saved[1].sourceStats.size);
+	other.description = tasks.get(other.operonId)!.description = 'second shard';
+	await ram.persistIndex({ ...edits, affectedOperonIds: [other.operonId] });
+	check(saved[2].sourceStats.has(other.primary.filePath), 'affected ID closes the second shard');
+	await matchesFull();
+	const before = adapter.operations.length;
+	await ram.persistIndex(edits);
+	equal(adapter.operations.length, before, 'a repeated projection needs no I/O');
+
+	// Swapping two IDs preserves the counts but changes membership.
+	const a = first.operonId;
+	const b = other.operonId;
+	first.operonId = b;
+	other.operonId = a;
+	tasks.set(a, data.tasks[a] = { ...other });
+	tasks.set(b, data.tasks[b] = { ...first });
+	ram.secondary.rebuild(tasks);
+	await ram.persistIndex({ ...edits, affectedOperonIds: [a, b] });
+	equal(saved[4].sourceStats.size, stats.size, 'membership changes use the complete authority');
+	await matchesFull();
+	await ram.persistIndex(edits);
+	check(saved[5].sourceStats.size < stats.size, 'the next edit uses the refreshed baseline');
+	const batch = { sequence: 7, dirtySourcePaths: new Set([path]), affectedOperonIds: new Set([b]), forceFull: false };
+	const project = () => ram.buildPersistenceInput(batch.sequence, data.workflowStatusSemanticsSignature, { ...batch, indexedAtMs: Date.now() });
+	const indexes = ram as unknown as Parameters<typeof persist>[2];
+	await assert.rejects(persist(saved[1], batch, indexes), /different baseline/);
+	const stale = saved[5];
+	stale.indexData.taskInstances![first.instanceKey].description = 'corrupt snapshot';
+	stale.indexData.tasks[b].description = 'corrupt snapshot';
+	await assert.rejects(persist(stale, batch, indexes), /parity mismatch/);
+	ram.secondary.byStatus.set('wrong-bucket', new Set([b]));
+	first.description = tasks.get(b)!.description = 'reject wrong status';
+	await assert.rejects(persist(project(), batch, indexes), /parity mismatch/);
+	ram.secondary.rebuild(tasks);
+
+	// Two distinct live keys must never collapse to the same persisted location.
+	const alias = all.find(task => task !== first && task.primary.filePath === path)!;
+	instances.delete(alias.instanceKey);
+	alias.primary = { ...first.primary, filePath: path.normalize('NFD') };
+	alias.instanceKey = first.instanceKey.normalize('NFD');
+	tasks.get(alias.operonId)!.primary = alias.primary;
+	instances.set(alias.instanceKey, alias);
+	ram.fileMtimes.set(alias.primary.filePath, BASE_TIME_MS);
+	ram.fileSizes.set(alias.primary.filePath, 100);
+	ram.rebuildSourcePersistenceIndexes();
+	const collision = project();
+	check(!collision.contentEdit, 'normalization collisions use the full authority checks');
+	await assert.rejects(persist(collision, batch, indexes), /Canonical task is not a member/);
+	indexer.destroy();
+}
+
 async function run(): Promise<void> {
+	await testScopedPrimaryWrites();
 	await testParityAndPrivacy();
 	await testIndexerV8PrimaryOrderingAndSealedSnapshot();
 	await testIndexerRamSettlementSeam();

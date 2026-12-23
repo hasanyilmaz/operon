@@ -42,7 +42,7 @@ const agentRuntimePersistentReadDisabledBuild =
 	buildMode === "production-agent-runtime-persistent-read-disabled";
 const agentRuntimePersistentRead = agentRuntimePersistentReadSpecialBuild
 	|| (
-		buildMode === "production"
+		["development", "production"].includes(buildMode)
 		&& OPERON_PRODUCTION_PERSISTENT_READ
 	);
 const agentRuntimePersistentReadCandidate =

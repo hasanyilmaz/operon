@@ -416,10 +416,15 @@ test('native-only same-stat edits change the durable snapshot and survive reopen
 	const f = await fixture(); try {
 		const first = await f.start(); await first.indexer.fullReindex();
 		const before = await first.store.load(); assert.equal(before.status, 'loaded');
+		let fullReconciliations = 0;
+		const reconcile = first.native.reconcile.bind(first.native);
+		first.native.reconcile = (...args) => { fullReconciliations++; reconcile(...args); };
 		await first.edit('I.md', (await first.adapter.read('I.md')).replace('Count:: 0', 'Count:: 9'), true);
 		await first.indexer.reindexFilePath('I.md'); await first.indexer.flushPendingPersist();
 		const after = await first.store.load(); assert.equal(after.status, 'loaded');
 		if (before.status !== 'loaded' || after.status !== 'loaded') throw new Error('missing snapshot');
+		assert.equal(fullReconciliations, 0);
+		assert.equal(first.native.getTask(first.indexer.getTask('line001')!).properties.get('count')?.value, 9);
 		assert.notEqual(before.manifest.snapshotId, after.manifest.snapshotId);
 		assert.equal(after.manifest.shards.filter((shard, i) => shard.sha256 !== before.manifest.shards[i].sha256).length, 1);
 		const stamp = first.files.get('I.md')!.stat; first.indexer.destroy();

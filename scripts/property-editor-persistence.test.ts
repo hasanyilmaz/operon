@@ -964,7 +964,7 @@ function attachRawReconciliation(w:ReturnType<typeof world>) {
  Object.assign(w.app.vault,{cachedRead:async()=>w.state.disk,modify:async(_file:TFile,text:string)=>{w.state.disk=text;followups++;}});
  Object.assign(h,{tasksConversionOwnedSources:new Map(),tasksConversionSettledSources:new Map(),workflowNormalizationRenameTargets:new Map(),workflowNormalizationInProgress:new Set(),workflowNormalizationPending:new Set(),workflowNormalizationWaiters:new Map(),
   isTemplatedFileTaskCreationCandidate:()=>false,buildRawTaskLinePlaceholderContext:()=>({})});
- Object.assign(h.indexer,{getAllTasks:()=>[],forceReindexFilePathAfterMutation:async()=>{},handleFileDelete:async()=>{}});
+ Object.assign(h.indexer,{secondary:{getTasksInFile:()=>new Set()},forceReindexFilePathAfterMutation:async()=>{},handleFileDelete:async()=>{}});
  const reconciler=new TaskSourceModifyReconciler({suppressionMs:750,settleDelayMs:25,now:()=>w.clock.now,setTimer:w.clock.setTimeout,clearTimer:w.clock.clearTimeout,reconcile:(path,mode)=>h.reconcileTaskSourceModify(path,mode),onError:(_path,error)=>{throw error;}});
  h.taskSourceModifyReconciler=reconciler;
  Object.assign((w.writer as unknown as {hooks:object}).hooks,{onBeforeWriteFile:(path:string)=>h.markInternalTaskWrite(path)});
