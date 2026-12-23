@@ -212,16 +212,23 @@ function runtime(api, d) {
 	});
 	return api.createOperonAgentRuntimeFacadeV1(lifecycle, {
 		revision, persistencePhase: () => indexer.getIndexV8RuntimePhase(),
+		indexRecoveryStatus: phase => indexer.getIndexRecoveryStatus(phase),
 		capabilityAvailability: id => id === 'context.build' ? { availability: 'available' } : undefined,
 		buildContext: async request => {
 			const result = await reads.execute({
 				requestId: request.requestId, minimumConsistency: request.consistency,
-				isReadSettling: () => bridge.isReadSettling(),
+				...(worktree ? { readInterruption: () => bridge.readInterruption() }
+					: { isReadSettling: () => bridge.isReadSettling() }),
 				read: current => bridge.buildContext(request, {
 					revision: current.contextRevision,
 					freshness: { source: 'live-runtime', observedAt: new Date().toISOString(), coherence: 'verified', settled: true },
 				}),
 			});
+			if (worktree && !result.ok) {
+				assert.equal(result.attempts, 0, 'No projection or retry on known index recovery');
+				return { contractVersion: 1, requestId: request.requestId, kind: 'context-pack', ok: false,
+					purpose: request.purpose, projection: request.projection, error: result.error, warnings: result.warnings };
+			}
 			assert.ok(result.ok, 'The outer coherence barrier must not produce the context error');
 			assert.equal(result.attempts, 1, 'No transient RAM settlement expected here');
 			return { ...result.value, warnings: [...result.warnings, ...result.value.warnings] };
@@ -254,10 +261,15 @@ async function observe(api, d, core) {
 	assert.equal(health.contextRevision.index.durable.status, authority.durable.status);
 	assert.ok(health.ok && health.admission.reads && health.admission.writes);
 	assert.equal(health.lifecyclePhase, 'ready');
-	assert.equal(health.freshness.coherence, 'verified');
-	assert.equal(health.freshness.settled, true);
-	assert.deepEqual(health.warnings, []);
-	assert.deepEqual(diagnostics.warnings, []);
+	const recovery = worktree && authority.state === 'recovery-required';
+	assert.equal(health.freshness.coherence, recovery ? 'unverified' : 'verified');
+	assert.equal(health.freshness.settled, !recovery);
+	assert.deepEqual(diagnostics.warnings, health.warnings);
+	assert.equal(health.warnings.length, recovery ? 1 : 0);
+	if (recovery) {
+		assert.equal(health.warnings[0].code, context.error.code);
+		assert.equal(health.warnings[0].message, context.error.reason);
+	}
 	assert.equal(authority.settled, true);
 	assert.ok(!('plan' in context));
 	return {
@@ -266,6 +278,23 @@ async function observe(api, d, core) {
 		warnings: health.warnings.length, context: context.ok ? 'ok' : context.error.code,
 		...(!context.ok ? { action: context.error.action, retryable: context.error.retryable, reason: context.error.reason } : {}),
 	};
+}
+
+async function manualRepair(api, seed) {
+	const d = await start(api, seed, {});
+	const clear = d.storage.clearIndexV8RecoveryRequired.bind(d.storage);
+	d.storage.clearIndexV8RecoveryRequired = async () => { throw new Error('test marker failure'); };
+	assert.equal((await d.indexer.repairIndexV8FromMarkdown()).status, 'failed');
+	const failed = await observe(api, d, d.core);
+	assert.equal(failed.context, 'index-review-required');
+	assert.equal(d.writer.getStatus().enabled, false);
+	assert.ok(d.adapter.files.has(d.marker));
+	assert.equal(d.time.queue.size, 0);
+	d.storage.clearIndexV8RecoveryRequired = clear;
+	assert.equal((await d.indexer.repairIndexV8FromMarkdown()).status, 'applied');
+	assertAvailable(await observe(api, d, d.core), d);
+	d.indexer.stopIndexRecoveryOnUnload();
+	return { failed: failed.context, afterRepair: 'verified' };
 }
 
 async function seedFrom(api, sources, tasks) {
@@ -307,6 +336,7 @@ async function boot(api, d) {
 	const cached = await d.indexer.loadCachedIndex();
 	assert.equal(cached.status, marked ? 'missing' : 'loaded');
 	if (marked) assert.equal(cached.fallbackReason, 'recovery-required');
+	if (marked && worktree) assert.equal(d.indexer.getLiveReadAuthoritySnapshot().recoveryStatus, 'recovering');
 	if (cached.status === 'loaded' && !cached.requiresFullReindex) await d.indexer.reconcileV8StartupSources();
 	else await d.indexer.fullReindex();
 	d.indexer.recoverStartupV8IfNeeded(cached.fallbackReason);
@@ -323,10 +353,14 @@ function assertRecovery(observation, d) {
 	assert.equal(observation.authority, 'recovery-required');
 	assert.equal(observation.phase, 'recovery-required');
 	assert.equal(observation.durable, 'recovery-required');
-	assert.equal(observation.context, 'live-settling');
-	assert.equal(observation.reason, 'The live RAM index is not a verified read authority yet.');
-	assert.equal(observation.retryable, true);
-	assert.equal(observation.action, 'wait-and-retry');
+	if (worktree) {
+		assert.equal(observation.context, d.notices.includes('manual') ? 'index-review-required' : 'index-recovering');
+	} else {
+		assert.equal(observation.context, 'live-settling');
+		assert.equal(observation.reason, 'The live RAM index is not a verified read authority yet.');
+	}
+	assert.equal(observation.retryable, !worktree);
+	assert.equal(observation.action, worktree ? 'do-not-retry' : 'wait-and-retry');
 	assert.equal(d.writer.getStatus().enabled, false);
 	assert.ok(d.adapter.files.has(d.marker));
 }
@@ -418,7 +452,10 @@ async function restartCase(api, seed, options) {
 		}
 	}
 	const final = await observe(api, d, d.core);
-	assert.deepEqual(final, initial);
+	if (worktree && blocked) {
+		assert.equal(initial.context, 'index-recovering');
+		assert.equal(final.context, 'index-review-required');
+	} else assert.deepEqual(final, initial);
 	if (blocked) assertBlocked(final, d, seed);
 	const total = costs(d);
 	assert.equal(total.enumerations, startup.enumerations);
@@ -717,6 +754,7 @@ async function compare(releases) {
 	if (current) assert.deepEqual(late[current.version], late[previous.version]);
 	// The original release scenarios remain unchanged. Current timing tests use a real task edit.
 	const extra = worktree ? {
+		manualRepair: await manualRepair(previous.api, small),
 		markdownDuringFinalRead: await delayedLastRead(previous, small, true),
 		peerDuringClear: await peerDuringClear(previous.api, small),
 		alternatingClocks: await alternatingClocks(previous.api, small),

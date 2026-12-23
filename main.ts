@@ -572,6 +572,7 @@ import type {
 import type {
 	TaskCreationSourceGroupOutcome,
 } from './src/core/task-creation-domain';
+import { indexFailureFreshnessV1 } from './src/agent-runtime/runtime/index-recovery';
 import { ContextBridgeV1 } from './src/agent-runtime/runtime/context-bridge';
 import type { TaskSourceLocatorV1 } from './src/agent-runtime/contracts/v1/identity';
 import { RuntimeContextCursorCodecV1 } from './src/agent-runtime/runtime/context-cursor';
@@ -4562,6 +4563,7 @@ export default class OperonPlugin extends Plugin {
 				beforeHealth: async () => {
 					await this.refreshAgentRuntimeSettingsBoundary();
 				},
+				indexRecoveryStatus: phase => this.indexer.getIndexRecoveryStatus(phase),
 				persistencePhase: () => (
 					this.agentRuntimeServicesBound
 						? this.indexer.getIndexV8RuntimePhase()
@@ -15391,7 +15393,7 @@ export default class OperonPlugin extends Plugin {
 		return await this.agentRuntimeCoherentRead.execute({
 			requestId,
 			minimumConsistency: consistency,
-			isReadSettling: () => this.agentRuntimeContextBridge?.isReadSettling() === true,
+			readInterruption: () => this.agentRuntimeContextBridge?.readInterruption(),
 			deadlineAtMs: context?.deadlineAtMs,
 			read: async revision => await project(
 				revision,
@@ -15622,7 +15624,7 @@ export default class OperonPlugin extends Plugin {
 			requestId: request.requestId,
 			kind: 'entity-resolution-result',
 			ok: false,
-			freshness: this.buildAgentRuntimeReadFreshness(request.consistency),
+			freshness: indexFailureFreshnessV1(this.buildAgentRuntimeReadFreshness(request.consistency), detail),
 			warnings,
 			error: detail ?? runtimeUnavailableError('The live entity resolver is not available.'),
 		};
@@ -15639,7 +15641,7 @@ export default class OperonPlugin extends Plugin {
 			requestId: request.requestId,
 			kind: 'task-get-result',
 			ok: false,
-			freshness: this.buildAgentRuntimeReadFreshness(request.consistency),
+			freshness: indexFailureFreshnessV1(this.buildAgentRuntimeReadFreshness(request.consistency), detail),
 			warnings,
 			error: detail ?? runtimeUnavailableError('The live task reader is not available.'),
 		};
@@ -15656,7 +15658,7 @@ export default class OperonPlugin extends Plugin {
 			requestId: request.requestId,
 			kind: 'task-query-result',
 			ok: false,
-			freshness: this.buildAgentRuntimeReadFreshness(request.consistency),
+			freshness: indexFailureFreshnessV1(this.buildAgentRuntimeReadFreshness(request.consistency), detail),
 			warnings,
 			error: detail ?? runtimeUnavailableError('The live task query engine is not available.'),
 		};
@@ -15673,7 +15675,7 @@ export default class OperonPlugin extends Plugin {
 			requestId: request.requestId,
 			kind: 'task-filter-query-result',
 			ok: false,
-			freshness: this.buildAgentRuntimeReadFreshness(request.consistency),
+			freshness: indexFailureFreshnessV1(this.buildAgentRuntimeReadFreshness(request.consistency), detail),
 			warnings,
 			error: detail ?? runtimeUnavailableError('The live saved-filter query engine is not available.'),
 		};
@@ -15690,7 +15692,7 @@ export default class OperonPlugin extends Plugin {
 			requestId: request.requestId,
 			kind: 'task-finder-result',
 			ok: false,
-			freshness: this.buildAgentRuntimeReadFreshness(request.consistency),
+			freshness: indexFailureFreshnessV1(this.buildAgentRuntimeReadFreshness(request.consistency), detail),
 			warnings,
 			error: detail ?? runtimeUnavailableError('The live Task Finder is not available.'),
 		};
@@ -15707,7 +15709,7 @@ export default class OperonPlugin extends Plugin {
 			requestId: request.requestId,
 			kind: 'relationship-result',
 			ok: false,
-			freshness: this.buildAgentRuntimeReadFreshness(request.consistency),
+			freshness: indexFailureFreshnessV1(this.buildAgentRuntimeReadFreshness(request.consistency), detail),
 			warnings,
 			error: detail ?? runtimeUnavailableError('The live relationship reader is not available.'),
 		};

@@ -37,6 +37,7 @@ import {
 	type StructuredErrorV1,
 	utf8ByteLengthV1,
 } from '../contracts/v1/primitives';
+import { indexFailureFreshnessV1, indexRecoveryErrorV1 } from './index-recovery';
 import type { CatalogProjectionV1 } from './catalog-builder';
 import { RuntimeContextCursorCodecV1 } from './context-cursor';
 import {
@@ -691,14 +692,17 @@ export class ContextBridgeV1 {
 		};
 	}
 
-	isReadSettling(): boolean {
-		return this.provider.getReadAuthority().reason === 'settling';
+	readInterruption(authority = this.provider.getReadAuthority()): 'settling' | StructuredErrorV1 | undefined {
+		if (authority.state === 'settling') return 'settling';
+		if (authority.state === 'recovery-required') return indexRecoveryErrorV1(authority.recoveryStatus ?? 'review-required');
 	}
 
 	private authorityError(): StructuredErrorV1 | null {
 		const authority = this.provider.getReadAuthority();
-		return authority.verified
-			? null
+		if (authority.state === 'verified') return null;
+		const interruption = this.readInterruption(authority);
+		return interruption && interruption !== 'settling'
+			? interruption
 			: error('live-settling', 'The live RAM index is not a verified read authority yet.', true);
 	}
 
@@ -780,7 +784,7 @@ function entityFailure(
 		requestId: request.requestId,
 		kind: 'entity-resolution-result',
 		ok: false,
-		freshness: execution.freshness,
+		freshness: indexFailureFreshnessV1(execution.freshness, failure),
 		contextRevision: execution.revision,
 		error: failure,
 		warnings,
@@ -798,7 +802,7 @@ function taskGetFailure(
 		requestId: request.requestId,
 		kind: 'task-get-result',
 		ok: false,
-		freshness: execution.freshness,
+		freshness: indexFailureFreshnessV1(execution.freshness, failure),
 		contextRevision: execution.revision,
 		error: failure,
 		warnings,
@@ -816,7 +820,7 @@ function taskQueryFailure(
 		requestId: request.requestId,
 		kind: 'task-query-result',
 		ok: false,
-		freshness: execution.freshness,
+		freshness: indexFailureFreshnessV1(execution.freshness, failure),
 		contextRevision: execution.revision,
 		error: failure,
 		warnings,
@@ -834,7 +838,7 @@ function taskFilterQueryFailure(
 		requestId: request.requestId,
 		kind: 'task-filter-query-result',
 		ok: false,
-		freshness: execution.freshness,
+		freshness: indexFailureFreshnessV1(execution.freshness, failure),
 		contextRevision: execution.revision,
 		error: failure,
 		warnings,
@@ -852,7 +856,7 @@ function taskFinderFailure(
 		requestId: request.requestId,
 		kind: 'task-finder-result',
 		ok: false,
-		freshness: execution.freshness,
+		freshness: indexFailureFreshnessV1(execution.freshness, failure),
 		contextRevision: execution.revision,
 		error: failure,
 		warnings,
@@ -870,7 +874,7 @@ function relationshipFailure(
 		requestId: request.requestId,
 		kind: 'relationship-result',
 		ok: false,
-		freshness: execution.freshness,
+		freshness: indexFailureFreshnessV1(execution.freshness, failure),
 		contextRevision: execution.revision,
 		error: failure,
 		warnings,

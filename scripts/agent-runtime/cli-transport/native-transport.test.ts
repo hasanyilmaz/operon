@@ -6,6 +6,7 @@ import { fileTaskTitlesAdvertisementsV1, type FileTaskTitlesPreviewRequestV1 } f
 import { fileTaskTitlesExecutionRequestV1, sealFileTaskTitlesPlanV1 } from '../../../src/agent-runtime/extensions/file-task-titles-v1/decode';
 import { computeSealedMutationPlanHashV1 } from '../../../src/agent-runtime/contracts/v1/canonical';
 import assert from 'node:assert/strict';
+import { creationRequest, recoveryFixture } from '../runtime/index-recovery-fixture';
 import { createHash, createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createConnection, type Socket } from 'node:net';
@@ -763,6 +764,60 @@ test('persistent read server dispatches allowlisted tokens and rejects mutation 
 	}
 });
 }
+
+test('request files and persistent reads carry the same recovery guidance', async context => {
+	const { core, state } = recoveryFixture();
+	const harness = await createAuthenticatedPersistentReadHarness(context, 'recovery', core);
+	if (!harness) return;
+	const publications: PersistentRequestPublication[] = [];
+	let sequence = 0;
+	try {
+		for (state.status of ['recovering', 'review-required'] as const) {
+			for (const command of ['diagnostics', 'context.build'] as const) {
+				for (const connection of ['file', 'persistent'] as const) {
+					if (connection === 'file' && process.platform === 'win32') continue;
+					const request = creationRequest();
+					const { requestId } = request;
+					const invocation = persistentReadInvocation(harness.expectedVaultSha256, requestId, command);
+					if (command === 'context.build') invocation.request = request;
+					const token = requestId.replace(/-/gu, '');
+					const samples = state.samples;
+					let raw: string;
+					if (connection === 'file') {
+						raw = await dispatchNativeRoutingFixture(core, harness.vault, invocation, token);
+					} else {
+						const publication = await publishPersistentRequest(harness.descriptor, token, JSON.stringify(invocation));
+						publications.push(publication);
+						writeTestFrame(harness.socket, authenticateTestFrame({
+							type: 'request', sequence: ++sequence, connectionNonce: harness.connectionNonce,
+							requestId, command, requestToken: publication.token,
+						}, harness.descriptor.authSecret));
+						raw = (await harness.readFrame() as { result: string }).result;
+						await assertPersistentRequestDispatched(publication);
+					}
+					const decoded = decodeCliResultEnvelopeV1(JSON.parse(raw));
+					assert.ok(decoded.ok, raw);
+					const envelope = decoded.value;
+					assert.equal(envelope.requestId, requestId);
+					assert.equal(state.samples - samples, 1);
+					if (command === 'diagnostics') {
+						assert.ok(envelope.ok && 'kind' in envelope.result && envelope.result.kind === 'runtime-diagnostics');
+						assert.deepEqual(envelope.result.warnings, envelope.result.health.warnings);
+						assert.deepEqual(envelope.result.warnings.map(item => item.code), [`index-${state.status}`]);
+					} else {
+						assert.ok(!envelope.ok && envelope.failure.stage === 'runtime');
+						assert.equal(envelope.failure.error.code, `index-${state.status}`);
+						assert.equal(envelope.failure.error.action, 'do-not-retry');
+						assert.equal(envelope.failure.error.retryable, false);
+						assert.equal(envelope.recovery, undefined);
+					}
+				}
+			}
+		}
+	} finally {
+		await cleanupPersistentHarness(harness, publications);
+	}
+});
 
 test('persistent read server accepts every V1 read command as a single request', async context => {
 	const harness = await createAuthenticatedPersistentReadHarness(context, 'all-single-reads');
@@ -2605,6 +2660,7 @@ function persistentReadTestMetadata() {
 async function createAuthenticatedPersistentReadHarness(
 	context: { skip(message: string): void },
 	label: string,
+	runtime = createRuntime(),
 ) {
 	const vault = await mkdtemp(join(tmpdir(), `operon-persistent-${label}-vault-`));
 	let handle: AgentRuntimePersistentReadServerHandleV1 | undefined;
@@ -2619,7 +2675,7 @@ async function createAuthenticatedPersistentReadHarness(
 		);
 		handle = await startAgentRuntimePersistentReadServerV1(
 			plugin as never,
-			createRuntime(),
+			runtime,
 			{ runtimeMetadata: persistentReadTestMetadata() },
 		);
 		if (!handle.available && handle.reason === 'persistent-read-server-listen-denied') {
@@ -2671,7 +2727,7 @@ async function createAuthenticatedPersistentReadHarness(
 		const activeSocket = socket;
 		const activeDescriptorPath = descriptorPath;
 		return {
-			expectedVaultSha256,
+			vault, expectedVaultSha256,
 			descriptor,
 			socket: activeSocket,
 			readFrame,

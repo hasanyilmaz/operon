@@ -3,7 +3,7 @@
   "contractVersion": 1,
   "extensionId": "file-task-titles-v1",
   "baseContractDigest": "407f3a222f8c59a9622038e99e9345d0d34882fd358149b38bce5354ae0ca92b",
-  "baseSchemaManifestAggregateSha256": "43ca9fa184f9a2433a3583446ab19557e7c81b3e3b0f3f57be95a95ee3859506",
+  "baseSchemaManifestAggregateSha256": "776c41217e461124cc1a7f4a895b943710834557e5f311f80c0752efb5d6155f",
   "cliSupport": "provider-ready-client-deferred",
   "capabilities": [
     "tasks.file.create.preview",
@@ -217,5 +217,5 @@
       "direction": "response"
     }
   ],
-  "aggregateSha256": "44f43f3bf9426172bcc93fd25db5dc34a14c6be2075403ef3f0e0b82ff67b217"
+  "aggregateSha256": "c25e2829bcf5a49f33cd55097aee7c4ccca50755d8b366a8e04840b98acfcaae"
 }

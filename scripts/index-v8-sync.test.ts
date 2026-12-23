@@ -1018,6 +1018,7 @@ async function testRecoveryBoundaries(): Promise<void> {
 		equal(d.timers.size, 0);
 		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
 		equal(d.writer.getStatus().enabled, false);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().recoveryStatus, 'review-required', failure);
 		equal(d.marker.status, failure === 'invalid-marker' ? 'invalid' : 'required', failure);
 		if (failure === 'write') {
 			equal(d.adapter.files.has(d.path), false);
@@ -1282,6 +1283,7 @@ async function testRecoveryReadTimeouts(): Promise<void> {
 		const d = await stalledDevice();
 		const notices: string[] = [];
 		d.indexer.onIndexRecoveryNotice = kind => notices.push(kind);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().recoveryStatus, 'recovering');
 		const gap = scenario === 'late-gap';
 		if (gap) {
 			// Only a previously scanned gap can take the shortcut after the final retry.
@@ -1320,6 +1322,8 @@ async function testRecoveryReadTimeouts(): Promise<void> {
 		else await d.advance(1);
 		await pending;
 		const warned = gap || scenario === 'final';
+		if (scenario !== 'unload') equal(d.indexer.getLiveReadAuthoritySnapshot().recoveryStatus,
+			warned ? 'review-required' : scenario === 'repair' ? undefined : 'recovering', scenario);
 		deepEqual(notices, warned ? ['manual'] : [], scenario);
 		if (scenario !== 'repair') {
 			equal(d.adapter.operations.length, before, 'a timeout or cancellation starts no I/O');

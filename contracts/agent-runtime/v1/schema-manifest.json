@@ -26,7 +26,7 @@
     {
       "file": "common.schema.json",
       "id": "urn:operon:schema:runtime:v1:common.schema.json",
-      "sha256": "0ff866e4a1cf5a68f4778a2c083e2a17199a7563773dde5954fd59cbba8dfd67"
+      "sha256": "8ec15caa8738d0bff6c455c21ce61ced69f6e5ff7a716ac1241fe15bc67e4548"
     },
     {
       "file": "compatibility.schema.json",
@@ -305,7 +305,7 @@
       "schemaId": "structured-error",
       "ref": "urn:operon:schema:runtime:v1:common.schema.json#/$defs/structuredError",
       "file": "common.schema.json",
-      "sha256": "0ff866e4a1cf5a68f4778a2c083e2a17199a7563773dde5954fd59cbba8dfd67",
+      "sha256": "8ec15caa8738d0bff6c455c21ce61ced69f6e5ff7a716ac1241fe15bc67e4548",
       "stability": "stable"
     },
     {
@@ -361,7 +361,7 @@
       "schemaId": "task-source-locator",
       "ref": "urn:operon:schema:runtime:v1:common.schema.json#/$defs/taskSourceLocator",
       "file": "common.schema.json",
-      "sha256": "0ff866e4a1cf5a68f4778a2c083e2a17199a7563773dde5954fd59cbba8dfd67",
+      "sha256": "8ec15caa8738d0bff6c455c21ce61ced69f6e5ff7a716ac1241fe15bc67e4548",
       "stability": "stable"
     },
     {
@@ -379,5 +379,5 @@
       "stability": "stable"
     }
   ],
-  "aggregateSha256": "43ca9fa184f9a2433a3583446ab19557e7c81b3e3b0f3f57be95a95ee3859506"
+  "aggregateSha256": "776c41217e461124cc1a7f4a895b943710834557e5f311f80c0752efb5d6155f"
 }

@@ -156,6 +156,8 @@ export interface IndexRamSettlementSnapshot {
 	ramGeneration: number;
 }
 
+export type IndexRecoveryStatus = 'recovering' | 'review-required';
+
 export type IndexLiveReadAuthorityState =
 	| 'verified'
 	| 'settling'
@@ -169,6 +171,7 @@ export type IndexLiveReadAuthorityState =
  */
 export interface IndexLiveReadAuthoritySnapshot {
 	state: IndexLiveReadAuthorityState;
+	recoveryStatus?: IndexRecoveryStatus;
 	ramGeneration: number;
 	settled: boolean;
 	coherenceBasis: IndexV8RuntimeCoherenceBasis;
@@ -471,7 +474,7 @@ export class OperonIndexer {
 	private recoveryStopped = false;
 	private recovery: IndexRecovery | null = null;
 	private sourceNoticeShown = false;
-	private manualNoticeShown = false;
+	private recoveryNeedsReview = false;
 	private lastMarkdownEventAt = 0;
 	private sourceRevision = 0;
 	private syncRecovery: Promise<void> | null = null;
@@ -2617,7 +2620,7 @@ export class OperonIndexer {
 	/** Do not queue a foreground open behind the scan that is restoring trust. */
 	useSourceDuringRecovery(filePath?: string): boolean {
 		if (!this.startupMarkerRequired && !this.recoveryRequired && !this.syncRecovery) return false;
-		if (!this.manualNoticeShown && !this.sourceNoticeShown && !this.shuttingDown) {
+		if (!this.recoveryNeedsReview && !this.sourceNoticeShown && !this.shuttingDown) {
 			this.sourceNoticeShown = true;
 			this.onIndexRecoveryNotice?.('source');
 		}
@@ -2632,8 +2635,8 @@ export class OperonIndexer {
 	}
 
 	private notifyManualRecovery(): void {
-		if (this.manualNoticeShown || this.recoveryStopped) return;
-		this.manualNoticeShown = true;
+		if (this.recoveryNeedsReview || this.recoveryStopped) return;
+		this.recoveryNeedsReview = true;
 		this.onIndexRecoveryNotice?.('manual');
 	}
 
@@ -3400,6 +3403,14 @@ export class OperonIndexer {
 		});
 	}
 
+	/** A final failed probe stays attached for late sync events even after review is needed. */
+	getIndexRecoveryStatus(phase: IndexV8RuntimePhase): IndexRecoveryStatus | undefined {
+		if (this.recoveryRequired || phase === 'recovery-required') {
+			return this.recovery && !this.recoveryNeedsReview ? 'recovering' : 'review-required';
+		}
+		return this.startupMarkerRequired ? 'recovering' : undefined;
+	}
+
 	/**
 	 * Primitive, frozen admission snapshot for the live Context provider.
 	 * Verified authority requires settled RAM derived from a verified full scan
@@ -3407,11 +3418,11 @@ export class OperonIndexer {
 	 */
 	getLiveReadAuthoritySnapshot(): Readonly<IndexLiveReadAuthoritySnapshot> {
 		const settled = this.isRamSettled();
-		const runtimePhase = this.getIndexV8RuntimePhase();
+		const recoveryStatus = this.shuttingDown ? undefined : this.getIndexRecoveryStatus(this.getIndexV8RuntimePhase());
 		let state: IndexLiveReadAuthorityState;
 		if (this.shuttingDown) {
 			state = 'unloading';
-		} else if (this.startupMarkerRequired || this.recoveryRequired || runtimePhase === 'recovery-required') {
+		} else if (recoveryStatus) {
 			state = 'recovery-required';
 		} else if (!settled) {
 			state = 'settling';
@@ -3422,6 +3433,7 @@ export class OperonIndexer {
 		}
 		return Object.freeze({
 			state,
+			recoveryStatus,
 			ramGeneration: this.generation,
 			settled,
 			coherenceBasis: this.coherenceBasis,
@@ -3727,7 +3739,7 @@ export class OperonIndexer {
 	private markDurableRevisionAvailable(snapshotId: string, persistedAt: string): void {
 		this.startupMarkerRequired = false;
 		this.markedStartup = undefined;
-		this.sourceNoticeShown = this.manualNoticeShown = false;
+		this.sourceNoticeShown = this.recoveryNeedsReview = false;
 		this.durableRevisionState = 'available';
 		this.durableV8SnapshotId = snapshotId;
 		this.lastDurableCommittedAt = persistedAt;

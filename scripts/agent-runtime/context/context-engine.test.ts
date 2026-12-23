@@ -50,6 +50,7 @@ declare global {
 globalThis.__operonAgentRuntimeContextTestRun = Promise.resolve().then(run);
 
 async function run(): Promise<void> {
+	await testRecoveryReads();
 	await testSemanticCheckboxQuery();
 	testProductionRequestValidatorParity();
 	const fixture = createFixture();
@@ -74,6 +75,39 @@ async function run(): Promise<void> {
 	testLosslessTrackerHydration();
 	await testRelationshipContractAtHardLimit();
 	console.log('Agent Runtime Context Engine tests passed');
+}
+
+async function testRecoveryReads(): Promise<void> {
+	const { index, bridge, execution, readCounts } = createFixture();
+	const selector = { kind: 'operon-id', operonId: 'root001' } as const;
+	for (const recoveryStatus of ['recovering', 'review-required'] as const) {
+		Object.assign(index, { getLiveReadAuthoritySnapshot: () => ({
+			state: 'recovery-required', recoveryStatus, ramGeneration: 3,
+		}) });
+		for (const consistency of ['live-verified', 'best-effort'] as const) {
+			const base = () => ({ contractVersion: 1 as const, requestId: webcrypto.randomUUID(), consistency });
+			const results = await Promise.all([
+				bridge.buildContext({ ...base(), kind: 'context', purpose: 'creation', projection: 'creation-context' }, execution),
+				bridge.resolveEntity({ ...base(), kind: 'entity-resolve', selector }, execution),
+				bridge.getTask({ ...base(), kind: 'task-get', selector }, execution),
+				bridge.queryTasks({ ...base(), kind: 'task-query' }, execution),
+				bridge.filterQueryTasks({ ...base(), kind: 'task-filter-query', filterSetId: 'saved' }, execution),
+				bridge.findTasks({ ...base(), kind: 'task-finder' }, execution),
+				bridge.getRelationships({ ...base(), kind: 'relationship', selector }, execution),
+			]);
+			for (const result of results) {
+				assert.ok(!result.ok);
+				assert.equal(result.error.code, `index-${recoveryStatus}`);
+				assert.equal(result.error.action, 'do-not-retry');
+				assert.equal(result.error.retryable, false);
+				if ('freshness' in result) {
+					assert.equal(result.freshness.coherence, 'unverified');
+					assert.equal(result.freshness.settled, false);
+				}
+			}
+			assert.equal(readCounts.size, 0);
+		}
+	}
 }
 
 async function testSemanticCheckboxQuery(): Promise<void> {
@@ -143,7 +177,7 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 	});
 	const query = (limit: number, consistency: 'live-verified' | 'best-effort' = 'live-verified', cursor?: string) => coordinator.execute({
 		minimumConsistency: consistency,
-		isReadSettling: () => bridge.isReadSettling(),
+		readInterruption: () => bridge.readInterruption(),
 		read: revision => bridge.queryTasks({
 			contractVersion: 1, requestId: 'semantic-checkbox', kind: 'task-query',
 			consistency, limit, ...(cursor ? { cursor } : {}),
@@ -245,10 +279,10 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 		}
 	}, true);
 	assert.equal(mismatches, 0);
-	for (const state of ['unverified', 'recovery-required', 'unloading'] as const) {
+	for (const state of ['unverified', 'unloading'] as const) {
 		const guarded = createFixture();
 		Object.assign(guarded.index, { getLiveReadAuthoritySnapshot: () => ({ state, ramGeneration: 3 }) });
-		assert.equal(guarded.bridge.isReadSettling(), false);
+		assert.equal(guarded.bridge.readInterruption(), undefined);
 		for (const consistency of ['live-verified', 'best-effort'] as const) {
 			const result = await guarded.bridge.queryTasks({
 				contractVersion: 1, requestId: 'guarded', kind: 'task-query', consistency,
@@ -258,7 +292,7 @@ async function testSemanticCheckboxQuery(): Promise<void> {
 			assert.equal(guarded.readCounts.size, 0, 'Invalid authority never reaches source hydration');
 		}
 	}
-	console.log('Transient RAM authority regressions passed: 4 channel reads, 6 terminal guard cases');
+	console.log('Transient RAM authority regressions passed: 4 channel reads, 4 terminal guards, 28 recovery cases');
 
 	// A one-task vault with mapped status/date names has no hidden result-count boundary.
 	const originalMappings = settings.keyMappings;

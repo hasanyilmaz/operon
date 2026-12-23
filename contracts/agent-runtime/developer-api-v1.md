@@ -265,6 +265,8 @@ policy. Important channel meanings are:
 | Host is mobile/non-desktop, or desktop platform is outside the channel contract | `unsupported-platform` | Fix the environment; do not retry |
 | Operon is present but the accessor is unavailable | `handler-unavailable` | Fix the integration environment |
 | Runtime has not settled | `live-settling` | Wait for the bounded retry delay, then repeat the read |
+| The task index is recovering automatically | `index-recovering` | Stop the current request without retrying. Operon continues recovery in the background. |
+| Automatic recovery needs review | `index-review-required` | Stop without retrying. Check sync and open Index diagnostics before considering Repair. |
 | Requested capability is not available | `capability-unavailable` | Rediscover; method presence is not support |
 | Capability was not requested or authority is absent | `authority-insufficient` | Request authority; do not retry automatically |
 | User denied or cancelled plan consent | `consent-denied` | Stop; do not retry the same plan |

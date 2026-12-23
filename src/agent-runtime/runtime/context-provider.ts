@@ -54,6 +54,7 @@ import { parseTrackerList } from '../../systems/tracker-utils';
 import { toLocalDate } from '../../core/local-time';
 import type { IndexedTask, IndexedTaskInstance } from '../../types/fields';
 import type {
+	IndexLiveReadAuthoritySnapshot,
 	IndexedTaskInstanceSnapshot,
 	IndexedTaskSnapshot,
 } from '../../indexer/indexer';
@@ -65,11 +66,7 @@ import {
 	markdownBodyStartLine,
 } from '../../core/markdown-body';
 
-export interface LiveReadAuthoritySnapshotV1 {
-	ramGeneration: number;
-	verified: boolean;
-	reason?: string;
-}
+type LiveReadAuthoritySnapshotV1 = Readonly<Pick<IndexLiveReadAuthoritySnapshot, 'state' | 'ramGeneration' | 'recoveryStatus'>>;
 
 export interface IndexContextReadPortV1 {
 	getTaskSnapshot(operonId: string): IndexedTaskSnapshot | undefined;
@@ -82,10 +79,7 @@ export interface IndexContextReadPortV1 {
 	getTaskIdsByPrioritySnapshot(priorityValue: string): readonly string[];
 	getTaskIdsDueInRangeSnapshot(startDate: string, endDate: string): readonly string[];
 	getOpenTaskIdsSnapshot(): readonly string[];
-	getLiveReadAuthoritySnapshot(): Readonly<{
-		state: 'verified' | 'settling' | 'recovery-required' | 'unverified' | 'unloading';
-		ramGeneration: number;
-	}>;
+	getLiveReadAuthoritySnapshot(): LiveReadAuthoritySnapshotV1;
 }
 
 export interface AuxiliaryContextReadPortV1 {
@@ -182,12 +176,7 @@ export class LiveIndexContextProviderV1 {
 	) {}
 
 	getReadAuthority(): LiveReadAuthoritySnapshotV1 {
-		const authority = this.index.getLiveReadAuthoritySnapshot();
-		return {
-			ramGeneration: authority.ramGeneration,
-			verified: authority.state === 'verified',
-			...(authority.state === 'verified' ? {} : { reason: authority.state }),
-		};
+		return this.index.getLiveReadAuthoritySnapshot();
 	}
 
 	getTaskById(operonId: string): IndexedTask | undefined {

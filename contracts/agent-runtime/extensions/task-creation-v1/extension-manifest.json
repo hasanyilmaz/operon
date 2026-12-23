@@ -3,7 +3,7 @@
   "contractVersion": 1,
   "extensionId": "task-creation-v1",
   "baseContractDigest": "407f3a222f8c59a9622038e99e9345d0d34882fd358149b38bce5354ae0ca92b",
-  "baseSchemaManifestAggregateSha256": "43ca9fa184f9a2433a3583446ab19557e7c81b3e3b0f3f57be95a95ee3859506",
+  "baseSchemaManifestAggregateSha256": "776c41217e461124cc1a7f4a895b943710834557e5f311f80c0752efb5d6155f",
   "cliSupport": "provider-ready-client-deferred",
   "capabilities": [
     {
@@ -196,5 +196,5 @@
       "direction": "input"
     }
   ],
-  "aggregateSha256": "f09a3c0f727904705048d86bfd42e8eeea4ab8dd423f1f58654f9b72793235fd"
+  "aggregateSha256": "766b76b976912bd7ffa3069264ae70d90a16a2eeec6c7e03dab7b4394c59485d"
 }

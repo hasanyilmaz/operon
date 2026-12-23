@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { indexRecoveryErrorV1 } from '../../../src/agent-runtime/runtime/index-recovery';
 import type { OperonSettings } from '../../../src/types/settings';
 import {
 	canonicalJsonV1,
@@ -76,6 +77,7 @@ async function run(): Promise<void> {
 	await testCoherentReadRecoversRetryableFreshness();
 	await testCoherentReadDetectsSettlementDuringProjection();
 	await testCoherentReadSecondDrift();
+	await testRecoveryReadInterruption();
 	await testTransientReadSettlement();
 	await testTransientReadSettlementBoundaries();
 	await testSettledReadPreservesConsistencyAndDeadline();
@@ -1233,6 +1235,43 @@ async function testFrozenFacadeAndHealth(): Promise<void> {
 	assert.equal(degraded.ok, false);
 	assert.equal(degraded.lifecyclePhase, 'booting');
 	assert.equal(degraded.v8PersistencePhase, 'recovery-required');
+	assert.deepEqual(degraded.warnings, [], 'A failed health sample is not evidence of recovery');
+
+	let healthReads = 0;
+	let finishRecovery = false;
+	let recovery: 'recovering' | 'review-required' | undefined = 'recovering';
+	const recovering = createOperonAgentRuntimeFacadeV1(readyLifecycle(), {
+		beforeHealth: async () => { healthReads++; },
+		persistencePhase: () => recovery === 'review-required' ? 'recovery-required' : 'idle',
+		indexRecoveryStatus: () => recovery,
+		revision: () => {
+			const snapshot = revision(1);
+			if (recovery) snapshot.contextRevision.index.durable = { status: 'recovery-required' };
+			if (finishRecovery) queueMicrotask(() => { recovery = undefined; });
+			return snapshot;
+		},
+	});
+	for (recovery of ['recovering', 'review-required', undefined] as const) {
+		const sampled = await recovering.system.health();
+		assert.ok(sampled.ok && sampled.admission.reads && sampled.admission.writes);
+		assert.equal(sampled.retryAfterMs, undefined);
+		assert.equal(sampled.freshness.coherence, recovery ? 'unverified' : 'verified');
+		assert.equal(sampled.freshness.settled, !recovery);
+		assert.deepEqual(sampled.warnings.map(item => item.code), recovery ? [`index-${recovery}`] : []);
+		const diagnostics = await recovering.system.diagnostics(sampled);
+		assert.deepEqual(diagnostics.warnings, sampled.warnings);
+		assert.deepEqual(diagnostics.health, sampled);
+	}
+	assert.equal(healthReads, 3);
+	await recovering.system.diagnostics();
+	assert.equal(healthReads, 4, 'Standalone diagnostics must sample current health');
+
+	recovery = 'recovering';
+	finishRecovery = true;
+	const finishing = await recovering.system.health();
+	assert.equal(finishing.contextRevision?.index.durable.status, 'recovery-required');
+	assert.equal(finishing.warnings[0]?.code, 'index-recovering', 'A synchronous health sample cannot span two index states');
+	assert.equal((await recovering.system.health()).freshness.coherence, 'verified');
 
 	const catalogLifecycle = readyLifecycle();
 	let catalogCalls = 0;
@@ -1560,6 +1599,34 @@ async function testCoherentReadSecondDrift(): Promise<void> {
 	assert.equal(result.warnings[0]?.code, 'runtime-revision-drift');
 }
 
+async function testRecoveryReadInterruption(): Promise<void> {
+	for (const consistency of ['live-verified', 'best-effort'] as const) {
+		for (const timing of ['before', 'during', 'second'] as const) {
+			let reads = 0;
+			let waits = 0;
+			const coordinator = new RuntimeCoherentReadCoordinatorV1(readyLifecycle(), {
+				...runtimeTimingPorts(),
+				refreshSettings: async () => undefined,
+				settle: async () => { waits++; },
+				sampleRevision: () => revision(reads + 1),
+			});
+			const error = indexRecoveryErrorV1('recovering');
+			const result = await coordinator.execute({
+				minimumConsistency: consistency,
+				readInterruption: () => {
+					if (timing === 'second') return waits <= (consistency === 'live-verified' ? 1 : 0) ? 'settling' : error;
+					return timing === 'before' || reads ? error : undefined;
+				},
+				read: async () => { reads++; return 'stale'; },
+			});
+			assert.ok(!result.ok);
+			assert.deepEqual(result.error, error);
+			assert.equal(reads, timing === 'during' ? 1 : 0);
+			assert.equal(waits, Number(timing !== 'before' && consistency === 'live-verified') + Number(timing === 'second'));
+		}
+	}
+}
+
 async function testTransientReadSettlement(): Promise<void> {
 	for (const consistency of ['best-effort', 'live-verified'] as const) {
 		for (const timing of ['before', 'during', 'repeated'] as const) {
@@ -1578,7 +1645,7 @@ async function testTransientReadSettlement(): Promise<void> {
 			});
 			const result = await coordinator.execute({
 				minimumConsistency: consistency,
-				isReadSettling: () => settling,
+				readInterruption: () => settling ? 'settling' : undefined,
 				read: async () => {
 					reads += 1;
 					if (timing === 'during' && reads === 1) settling = true;
@@ -1635,7 +1702,7 @@ async function testTransientReadSettlementBoundaries(): Promise<void> {
 			minimumConsistency: 'best-effort',
 			...(mode === 'deadline' ? { deadlineAtMs: startedAt + 50 } : {}),
 			signal: controller.signal,
-			isReadSettling: () => true,
+			readInterruption: () => 'settling',
 			read: async () => { reads += 1; return 'must not run'; },
 		});
 		assert.ok(!result.ok);
@@ -1664,7 +1731,7 @@ async function testSettledReadPreservesConsistencyAndDeadline(): Promise<void> {
 		const result = await coordinator.execute({
 			minimumConsistency: 'best-effort',
 			...(mode === 'caller-deadline' ? { deadlineAtMs: 10_000 } : {}),
-			isReadSettling: () => settling,
+			readInterruption: () => settling ? 'settling' : undefined,
 			read: async () => {
 				if (mode === 'revision-drift') generation += 1;
 				else now = 1_500; // The new settlement budget must not shorten projection time.
