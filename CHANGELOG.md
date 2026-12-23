@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,381/5,381** local regression tests.
+- Passed **5,381/5,381** local regression tests. Verified reminders and parent totals with the CLI and Markdown.
 
 ## [4.11.2] - 2026-12-23
 
