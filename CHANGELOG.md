@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Validation
+
+## [4.11.2] - 2026-12-23
+
 ### Improved
 
 - Add a task without expanding a **Kanban** column or swimlane. Hover over the cell on desktop or tap it on mobile, then select **+**. ([#376](https://github.com/hasanyilmaz/operon/issues/376))
