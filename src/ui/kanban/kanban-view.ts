@@ -2729,7 +2729,17 @@ export class KanbanView extends ItemView {
 		}, { capture: true });
 		boardEl.addEventListener('pointerover', event => {
 			if (isTouchLikeAxisPointer(event)) return;
-			activateCellAxis(resolveCellFromTarget(event.target));
+			const cell = resolveCellFromTarget(event.target);
+			activateCellAxis(cell);
+			// Collapsed cells skip card materialization. Bind only the hovered cell.
+			if (!cell?.classList.contains('is-collapsed') || this.draggedCardContext
+				|| boardEl.classList.contains('is-mobile-layout') || this.cellQuickAddCleanups.has(cell)) return;
+			const board = this.lastRenderedBoard;
+			if (!board) return;
+			const { kanbanStatusId, kanbanLaneKey } = cell.dataset;
+			const column = board.columns.find(item => item.statusId === kanbanStatusId);
+			const lane = board.lanes.find(item => item.key === kanbanLaneKey);
+			if (column && lane) this.bindCellQuickAdd(cell, column, lane, board.preset, boardEl);
 		});
 		boardEl.addEventListener('pointerout', event => {
 			if (isTouchLikeAxisPointer(event)) return;
@@ -4109,6 +4119,7 @@ export class KanbanView extends ItemView {
 		column: KanbanColumn,
 		lane: KanbanLane,
 		preset: KanbanPreset,
+		collapsedBoard?: HTMLElement,
 	): void {
 		this.clearCellQuickAdd(cell);
 		if (!this.getSettings().kanbanShowHoverAddButton) return;
@@ -4125,10 +4136,10 @@ export class KanbanView extends ItemView {
 		if (!desktopIcon.querySelector('svg')) {
 			desktopIcon.setText('+');
 		}
-		const mobileIcon = button.createSpan('operon-kanban-cell-add-icon is-mobile-icon');
-		setIcon(mobileIcon, 'plus');
-		if (!mobileIcon.querySelector('svg')) {
-			mobileIcon.setText('+');
+		if (!collapsedBoard) {
+			const mobileIcon = button.createSpan('operon-kanban-cell-add-icon is-mobile-icon');
+			setIcon(mobileIcon, 'plus');
+			if (!mobileIcon.querySelector('svg')) mobileIcon.setText('+');
 		}
 		setAccessibleLabelWithoutTooltip(button, this.lastRenderedBoard?.axes.swimlanes
 			? t('tooltips', 'addTaskToKanbanCell', {
@@ -4140,7 +4151,9 @@ export class KanbanView extends ItemView {
 			}));
 		const actionContext: KanbanCellActionContext = {
 			target: { columns: column.axisValue, swimlanes: lane.axisValue },
-			presetId: preset.id, boardSignature: buildKanbanDropBoardSignature(preset, this.lastRenderedBoard?.pipeline ?? null, this.getSettings()),
+			presetId: preset.id,
+			boardSignature: collapsedBoard?.dataset.kanbanDropBoardSignature
+				?? buildKanbanDropBoardSignature(preset, this.lastRenderedBoard?.pipeline ?? null, this.getSettings()),
 			targetStatusId: column.statusId,
 			targetStatusLabel: column.statusLabel,
 			targetLaneKey: lane.key,
@@ -4181,7 +4194,7 @@ export class KanbanView extends ItemView {
 			const isVisible = overlay.classList.contains('is-visible');
 			if (isVisible === nextVisible) return;
 			// The overlay shares the cell's scroll container; keep its center in the viewport.
-			if (nextVisible) overlay.style.setProperty('transform', `translate(${cell.scrollLeft}px, ${cell.scrollTop}px)`);
+			if (nextVisible && !collapsedBoard) overlay.style.setProperty('transform', `translate(${cell.scrollLeft}px, ${cell.scrollTop}px)`);
 			else overlay.style.removeProperty('transform');
 			cell.classList.toggle('is-add-hotspot-active', nextVisible);
 			overlay.classList.toggle('is-visible', nextVisible);
@@ -4212,6 +4225,11 @@ export class KanbanView extends ItemView {
 			setVisible(true);
 		};
 		const updateFromPointer = (event: PointerEvent): void => {
+			if (collapsedBoard) {
+				setVisible(!this.draggedCardContext && !collapsedBoard.classList.contains('is-mobile-layout')
+					&& event.pointerType !== 'touch' && event.pointerType !== 'pen');
+				return;
+			}
 			if (isMobileQuickAddLayout()) return;
 			if (this.draggedCardContext) {
 				setVisible(false);
@@ -4229,7 +4247,10 @@ export class KanbanView extends ItemView {
 			setVisible(isWithinCenter);
 		};
 
-		const handlePointerLeave = (): void => setVisible(false);
+		const handlePointerLeave = (): void => {
+			if (collapsedBoard) this.clearCellQuickAdd(cell);
+			else setVisible(false);
+		};
 		const handleScroll = (): void => {
 			setVisible(false);
 			clearAxisHighlight();
@@ -4243,19 +4264,25 @@ export class KanbanView extends ItemView {
 			setVisible(false);
 			clearAxisHighlight();
 		};
-		cell.addEventListener('click', handleMobileCellClick);
+		if (collapsedBoard) {
+			setVisible(true);
+		} else {
+			cell.addEventListener('click', handleMobileCellClick);
+			cell.addEventListener('scroll', handleScroll);
+			cell.addEventListener('dragstart', handleDragStart);
+			cell.addEventListener('drop', handleDrop);
+		}
 		cell.addEventListener('pointermove', updateFromPointer);
 		cell.addEventListener('pointerleave', handlePointerLeave);
-		cell.addEventListener('scroll', handleScroll);
-		cell.addEventListener('dragstart', handleDragStart);
-		cell.addEventListener('drop', handleDrop);
 		this.cellQuickAddCleanups.set(cell, () => {
-			cell.removeEventListener('click', handleMobileCellClick);
+			if (!collapsedBoard) {
+				cell.removeEventListener('click', handleMobileCellClick);
+				cell.removeEventListener('scroll', handleScroll);
+				cell.removeEventListener('dragstart', handleDragStart);
+				cell.removeEventListener('drop', handleDrop);
+			}
 			cell.removeEventListener('pointermove', updateFromPointer);
 			cell.removeEventListener('pointerleave', handlePointerLeave);
-			cell.removeEventListener('scroll', handleScroll);
-			cell.removeEventListener('dragstart', handleDragStart);
-			cell.removeEventListener('drop', handleDrop);
 			overlay.remove();
 			cell.classList.remove('is-add-hotspot-active');
 		});

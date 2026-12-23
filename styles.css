@@ -25710,6 +25710,10 @@ button.operon-kanban-lane-count-button:focus-visible {
 	pointer-events: none;
 }
 
+.operon-kanban-cell.is-add-hotspot-active .operon-kanban-collapsed-cell-summary {
+	visibility: hidden;
+}
+
 .operon-kanban-collapsed-cell-summary {
 	display: inline-flex;
 	align-items: center;
