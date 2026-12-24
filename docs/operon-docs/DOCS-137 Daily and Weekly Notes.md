@@ -2,7 +2,7 @@
 Notes: Configure and use Daily and Weekly Notes as safe task destinations and optional Operon containers
 Icon: calendar-range
 Color: "#059669"
-Updated: 2026-12-16T00:46:06+01:00
+Updated: 2026-12-24T11:01:04+01:00
 ---
 
 # Daily and Weekly Notes
@@ -122,11 +122,11 @@ The task's path, inline representation, source line, and physical locator stay u
 
 ## Runtime and CLI routing
 
-Typed Runtime/CLI periodic-note routing uses ISO Monday as the start of the week. For example, a weekly request for Sunday, November 22, 2026 resolves to `2026-W47.md` with `GGGG-[W]WW`, even when the Operon UI uses Sunday as its first day.
+Plain `operon task create` follows [[DOCS-136 Task Router|Task Router]] settings for inline tasks. If the destination is a Daily or Weekly Note, Operon uses `dateScheduled`, then the local date of `datetimeStart`, then the preview day. Weekly routing follows your **Week start** setting. Only a parent you specify is linked.
 
-For typed Runtime/CLI creation, an existing registered container with the correct kind and date anchor can still become the parent when **Create as Operon Task** is off. The toggle controls creation of a missing container on this route; it does not invalidate an already verified one. This differs from Task Creator's automatic-parent rule above.
+Use `--periodic-note daily` or `--periodic-note weekly` for automatic parenting or to create a missing note with its template or File Task settings. Explicit weekly routing uses ISO Monday, even when your week starts on Sunday.
 
-The Runtime and CLI expose this as one typed Daily-or-Weekly intent. The CLI sends the requested task data; the Plugin remains responsible for settings, templates, placement, Markdown writes, container identity, registry state, receipts, and recovery.
+On this route, an existing registered File Task with the matching kind and date can become the parent even when **Create as Operon Task** is off. The toggle controls creation of a missing File Task.
 
 Compact creation uses:
 
@@ -135,7 +135,7 @@ operon task create "Daily review" --periodic-note daily dateScheduled::"2026-08-
 operon task create "Weekly review" --periodic-note weekly datetimeStart::"2026-08-21T09:00:00"
 ```
 
-There is no `--route-date` command-line flag. Creation routes by explicit typed `routeDate` when a typed Runtime intent supplies one, otherwise by `dateScheduled`, the local date of `datetimeStart`, and finally the local day captured during preview. Periodic update routing is triggered only by an explicit `dateScheduled` set or clear.
+Only a typed Runtime request can override the date order with `routeDate`. The CLI has no `--route-date` flag. Only setting or clearing `dateScheduled` explicitly triggers periodic update routing.
 
 The CLI and live Runtime must advertise the matching periodic capability. An older or incompatible side fails closed before any note, task, setting, or registry write. See [[DOCS-125 CLI contract and discovery reference|CLI contract and discovery reference]], [[DOCS-126 Compact task syntax|Compact task syntax]], and [[DOCS-127 Everyday task commands|Everyday task commands]].
 

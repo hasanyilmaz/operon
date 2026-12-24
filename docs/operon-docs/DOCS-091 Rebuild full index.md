@@ -2,7 +2,7 @@
 Notes: Command that re-scans the vault and rebuilds the Operon task index
 Icon: refresh-cw
 Color: "#475569"
-Updated: 2026-12-16T00:47:56+01:00
+Updated: 2026-12-24T11:01:04+01:00
 ---
 
 # Rebuild full index
@@ -28,7 +28,7 @@ Vault Properties now share the main persistent index with canonical and mapped c
 
 ## Rebuild is different from repair
 
-If **Index diagnostics** reports invalid, unsupported, or recovery-required persistent data, a normal rebuild is not permission to overwrite it. Use diagnostics to inspect the state and its confirmed repair action when appropriate. Repair creates a verified cache from current Markdown through the guarded path; it does not restore old task content. Preserve recovery evidence when repair fails rather than deleting files or repeating operations blindly.
+A normal rebuild won’t overwrite an index that needs repair. Before confirming **Repair** in **Index diagnostics**, make sure sync has finished and the notes on this device are up to date. Repair rebuilds the index from those notes. It cannot restore lost task text. If repair fails, keep the recovery files intact.
 
 ## Related
 
