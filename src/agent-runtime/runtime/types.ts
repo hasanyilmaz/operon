@@ -88,7 +88,7 @@ export interface RuntimeRevisionSnapshotV1 {
 export interface RuntimeSystemFacadeV1 {
 	health(): Promise<RuntimeHealthV1>;
 	capabilities(): CapabilityAdvertisementV1[];
-	diagnostics(): Promise<RuntimeDiagnosticsV1>;
+	diagnostics(health?: RuntimeHealthV1): Promise<RuntimeDiagnosticsV1>;
 }
 
 /** Transport-owned bounds that never enter the public V1 request schema. */
@@ -177,7 +177,7 @@ export interface RuntimeReadRequestV1<T> {
 	deadlineAtMs?: number;
 	signal?: AbortSignal;
 	/** Internal read-authority gate; only transient RAM work requests settlement. */
-	isReadSettling?(): boolean;
+	readInterruption?(): 'settling' | StructuredErrorV1 | undefined;
 	read(revision: RuntimeRevisionSnapshotV1, signal?: AbortSignal): Promise<T>;
 	isRevisionStable?(
 		before: RuntimeRevisionSnapshotV1,

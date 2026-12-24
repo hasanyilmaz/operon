@@ -229,12 +229,55 @@ export class AggregateCoordinator {
 		);
 	}
 
+	/** A move changes just two child sets. A deletion removes the old edge without adding one. */
+	planRelationshipAggregatePatches(
+		operonId: string,
+		nextParent: string,
+		ancestors: Iterable<string>,
+		modifiedTimestamp: string,
+		changedIds: readonly string[] = [],
+	): CreationAggregateProjectionPatch[] {
+		const targets = new Set(changedIds);
+		return this.planProjectedAggregatePatches(
+			this.relationshipProjection(operonId, nextParent), targets, new Set([...targets, ...ancestors]), modifiedTimestamp,
+		);
+	}
+
+	private relationshipProjection(
+		operonId: string, nextParent: string, sealed?: ReadonlyMap<string, Record<string, string>>,
+	): AggregateProjectionGraph {
+		const previousParent = this.indexer.getTask(operonId)?.fieldValues.parentTask?.trim() ?? '';
+		return {
+			tasks: { get: id => {
+				const task = this.indexer.getTask(id);
+				const fieldValues = sealed?.get(id);
+				return task && fieldValues ? { ...task, fieldValues } : task;
+			} },
+			children: { get: id => {
+				const children = this.indexer.secondary.getChildIds(id);
+				if (previousParent === nextParent || (id !== previousParent && id !== nextParent)) return children;
+				const projected = new Set(children);
+				if (id === previousParent) projected.delete(operonId);
+				else projected.add(operonId);
+				return projected;
+			} },
+		};
+	}
+
+	/** Recheck the journal's final fields against live descendants without publishing a partial move. */
+	verifyRelationshipProjection(
+		operonId: string, nextParent: string, sealed: ReadonlyMap<string, Record<string, string>>,
+	): boolean {
+		const projection = this.relationshipProjection(operonId, nextParent, sealed);
+		return this.verifyExactTaskAggregateState(sealed.keys(), projection).size === sealed.size;
+	}
+
 	/** Session edits preserve the hierarchy. Overlay only the edited task on the indexed family. */
 	planSessionAggregatePatches(operonId: string, fields: Record<string, string>): CreationAggregateProjectionPatch[] | null {
 		const task = this.indexer.getTask(operonId);
 		if (!task) return null;
 		const updated = this.buildTaskWithPayload(task, fields);
-		const affected = this.sessionAggregateChain(updated);
+		const affected = this.getAggregateChain(updated);
 		if (!affected) return null;
 		return this.planProjectedAggregatePatches({
 			tasks: { get: id => id === operonId ? updated : this.indexer.getTask(id) },
@@ -243,11 +286,11 @@ export class AggregateCoordinator {
 	}
 
 	verifySessionAggregateState(task: Pick<IndexedTask, 'operonId' | 'fieldValues'>): boolean {
-		const affected = this.sessionAggregateChain(task);
+		const affected = this.getAggregateChain(task);
 		return !!affected && this.verifyExactTaskAggregateState(affected).size === affected.size;
 	}
 
-	private sessionAggregateChain(task: Pick<IndexedTask, 'operonId' | 'fieldValues'>): Set<string> | null {
+	getAggregateChain(task: Pick<IndexedTask, 'operonId' | 'fieldValues'>): Set<string> | null {
 		const ids = new Set([task.operonId]);
 		let current = task;
 		for (;;) {
@@ -482,14 +525,14 @@ export class AggregateCoordinator {
 	 * fields already match the current hierarchy and no corrective write would
 	 * be produced.
 	 */
-	verifyExactTaskAggregateState(operonIds: Iterable<string>): Set<string> {
+	verifyExactTaskAggregateState(operonIds: Iterable<string>, projection?: AggregateProjectionGraph): Set<string> {
 		const verified = new Set<string>();
 		const cache = new Map<string, AggregateSubtreeContribution>();
 		for (const operonId of operonIds) {
-			const task = this.indexer.getTask(operonId);
+			const task = projection ? projection.tasks.get(operonId) : this.indexer.getTask(operonId);
 			if (!task) continue;
 			try {
-				const summary = this.calculateAggregateSummaryBottomUp(task, cache);
+				const summary = this.calculateAggregateSummaryBottomUp(task, cache, projection);
 				const { payload } = this.buildAggregatePayloadFromSummary(task, 'full', summary);
 				if (Object.keys(payload).length === 0) verified.add(operonId);
 			} catch {

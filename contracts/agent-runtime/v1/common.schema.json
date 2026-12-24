@@ -340,6 +340,8 @@
         "desktop-unavailable",
         "handler-unavailable",
         "live-settling",
+        "index-recovering",
+        "index-review-required",
         "internal-error"
       ]
     },

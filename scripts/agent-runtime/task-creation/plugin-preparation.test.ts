@@ -7,7 +7,7 @@ import {DEFAULT_SETTINGS} from '../../../src/types/settings';
 import {buildTaskCreationPolicyV1} from '../../../src/agent-runtime/extensions/task-creation-v1/policy';
 import {prepareRuntimeTaskCreationV1,type RuntimeTaskCreationAdapterPortsV1} from '../../../src/agent-runtime/runtime/task-creation-adapter';
 import {sha256HexV1} from '../../../src/agent-runtime/contracts/v1/canonical';
-import {decodeRoutedTaskCreationPlanV1} from '../../../src/agent-runtime/extensions/task-creation-v1/decode';
+import {decodeRoutedTaskCreationMutationResultV1,decodeRoutedTaskCreationPlanV1} from '../../../src/agent-runtime/extensions/task-creation-v1/decode';
 import type {GraphTransactionJournalStepV1} from '../../../src/agent-runtime/runtime/receipts/graph-transaction-journal';
 import {executionFixture} from './execution.test';
 const now='2026-11-07T12:00:00.000Z';
@@ -26,7 +26,7 @@ function fixture(templateContent:string|null=null,periodic=false,container=false
   prepareAgentRuntimeIdentityGraphSteps:async(prepared:Extract<Awaited<ReturnType<typeof prepareRuntimeTaskCreationV1>>,{ok:true}>)=>({ok:true,steps:prepared.plan.sourceGroups.map(group=>{const state=(content:string|null)=>({state:content===null?'absent' as const:'present' as const,content,digest:sha256HexV1(content??'')});return {stepId:'source:'+group.filePath,groupId:'task-source:'+group.filePath,resourceKind:'task-source',resourceKey:group.filePath,operation:group.expectedContent===null?'create':'modify',before:state(group.expectedContent),after:state(group.resultingContent)} as GraphTransactionJournalStepV1;})}),
  });
  const f=executionFixture();f.request.spec.item={itemRef:'one',title:'Review Q3',fields:[],target:{mode:'configured-default',representation:'inline'},template:templateContent===null?{mode:'none'}:{mode:'selected',templateId:'test-template'}};
- return {host,settings,request:f.request,revision:f.plan.contextRevision,files,propertyTypes,setTemplate(content:string){templateContent=content;}};
+ return {host,settings,ports,request:f.request,revision:f.plan.contextRevision,files,propertyTypes,setTemplate(content:string){templateContent=content;}};
 }
 test('Plugin routed inline preview is zero-write and seals typed definitions before its task source',async()=>{
  const f=fixture('---\nscore: 7\n---\nNever copy');const before=[...f.files];
@@ -34,6 +34,27 @@ test('Plugin routed inline preview is zero-write and seals typed definitions bef
  assert.equal(prepared.steps[0].resourceKind,'inline-property-definitions');assert.equal(prepared.steps[1].resourceKind,'task-source');assert.deepEqual([...f.files],before);
  const plan=f.host.buildRoutedRuntimeCreationPlan(f.request,prepared,f.revision,now,'routed-plan');assert.ok(decodeRoutedTaskCreationPlanV1(plan).ok);assert.ok(validate('sealedPlan',plan));
  const repeated=await f.host.prepareRoutedRuntimeCreation(f.request,now,plan);assert.deepEqual(repeated,prepared);
+});
+test('A routed default keeps an explicit parent when the destination is a weekly File Task',async()=>{
+ const f=fixture('---\ndateScheduled: 2026-12-23\n---\n',true,true);
+ f.settings.inlineTaskSaveMode='weekly-notes';
+ f.settings.inlineTaskParentFileTargetMode='default';
+ f.request.spec.item.parent={kind:'existing',operonId:'dad0001'};
+ f.files.set('Parent.md','---\noperonId: dad0001\n---\n');
+ f.files.set('Weekly/2026-W52.md','---\noperonId: par0001\n---\n');
+ f.ports.getExistingTask=id=>id==='dad0001'?{operonId:id,filePath:'Parent.md',representation:'file',fieldValues:{},tags:[],duplicate:false}:null;
+ f.ports.resolveConfiguredInlineTarget=async(parent,fields)=>{
+  assert.equal(parent?.filePath,'Parent.md');
+  assert.deepEqual(fields,[{kind:'date',field:'dateScheduled',value:'2026-12-23'}]);
+  return {filePath:'Weekly/2026-W52.md',placement:{kind:'append'}};
+ };
+ const prepared=await f.host.prepareRoutedRuntimeCreation(f.request,now);
+ assert.equal(prepared.creation.periodicRoute,null);
+ assert.equal(prepared.preparation.createEffects[0].resolvedParentOperonId,'dad0001');
+ const plan=f.host.buildRoutedRuntimeCreationPlan(f.request,prepared,f.revision,now,'weekly-parent');
+ assert.ok(decodeRoutedTaskCreationPlanV1(plan).ok);
+ assert.ok(validate('sealedPlan',plan));
+ assert.deepEqual(await f.host.prepareRoutedRuntimeCreation(f.request,now,plan),prepared);
 });
 test('Plugin honors exact File target with display title disabled and native File template references',async()=>{
  const f=fixture('---\nref: "{{operonIdA}}"\n---\n- [ ] Child {{operonId:: {{operonIdA}} }}');
@@ -96,7 +117,7 @@ async function executionHost() {
    if(next.content===null)f.files.delete(step.resourceKey);else f.files.set(step.resourceKey,next.content);sourceWrites++;return true;
   },
   verifyAgentRuntimeIdentityPlanAfterState:async(_plan:unknown,steps?:GraphTransactionJournalStepV1[])=>!!steps&&steps.filter(s=>s.resourceKind==='task-source').every(s=>f.files.get(s.resourceKey)===s.after.content),
-  indexer:{getTaskSnapshot:()=>null,getAllOperonIds:()=>new Set(),reindexAffectedSources:async()=>{}},awaitAgentRuntimeSettlement:async()=>{},reindexAgentRuntimeGraphCommittedPrefix:async()=>{},
+  indexer:{getIndexRecoveryStatus:()=>undefined,getTaskSnapshot:()=>null,getAllOperonIds:()=>new Set(),isAutomationSourceCurrent:()=>false,reindexAffectedSources:async()=>{}},awaitAgentRuntimeSettlement:async()=>{},reindexAgentRuntimeGraphCommittedPrefix:async()=>{},
  });
  const apply={...executionFixture().apply,plan,idempotencyKey:f.request.idempotencyKey};
  return {...f,plan,apply,definitions:()=>definitions,writes:()=>sourceWrites,journal:()=>journal,setFailure(value:boolean){failSource=value;},run:(recoveryOnly=false)=>f.host.applyAgentRuntimeIdentityCreation(apply,{recoveryOnly,dispatch:async()=>{}})};
@@ -104,7 +125,12 @@ async function executionHost() {
 import {applyCreationDefinitionStepV1,verifyRetainedCreationDefinitionsV1} from '../../../src/agent-runtime/extensions/task-creation-v1/definition-journal';
 test('Plugin apply uses approved journal, registers definitions first and replays receipt without a second write',async()=>{
  const f=await executionHost();const result=await f.run();assert.equal(result.status,'applied',JSON.stringify(result));assert.equal(f.writes(),1);assert.equal(f.definitions()?.entries[0].sourceName,'score');assert.equal(f.journal(),null);
- assert.equal((await f.run()).status,'already-applied');assert.equal(f.writes(),1);
+ assert.ok(decodeRoutedTaskCreationMutationResultV1(result).ok);
+ const replay=await f.run();
+ assert.equal(replay.status,'already-applied');
+ assert.ok(decodeRoutedTaskCreationMutationResultV1(replay).ok);
+ assert.deepEqual(replay.receipt,{...result.receipt,terminalOutcome:'already-applied'});
+ assert.equal(f.writes(),1);
 });
 test('Plugin rejects changed settings or source before definition and task writes',async()=>{
  for(const change of ['settings','specific-heading','source','template','types'] as const){

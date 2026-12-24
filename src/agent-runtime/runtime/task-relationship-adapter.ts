@@ -54,9 +54,11 @@ export type RuntimeTaskRelationshipPreparationResultV1 =
 		retryable?: boolean;
 	};
 
+type RelationshipFields = Pick<RuntimeTaskRelationshipSnapshotV1, 'operonId' | 'fieldValues'>;
+
 export interface RuntimeTaskRelationshipAdapterPortsV1 {
 	getTask(operonId: string): RuntimeTaskRelationshipSnapshotV1 | null;
-	getAllTasks(): readonly RuntimeTaskRelationshipSnapshotV1[];
+	getAllTasks(): readonly RelationshipFields[];
 }
 
 export interface RuntimeTaskRelationshipPostflightTaskV1 {
@@ -158,10 +160,12 @@ export function prepareRuntimeTaskRelationshipMutationV1(
 	const requestedParent = request.spec.changes.find(change => change.field === 'parentTask');
 	const currentParentIds = currentByField.get('parentTask') ?? [];
 	const oldParentId = currentParentIds[0] ?? '';
-	const newParentId = requestedParent?.targetOperonIds[0] ?? oldParentId;
+	const newParentId = requestedParent ? requestedParent.targetOperonIds[0] ?? '' : oldParentId;
 	const oldAncestors = collectAncestorIds(task.operonId, oldParentId, ports);
 	if (!oldAncestors.ok) return oldAncestors;
-	const newAncestors = collectAncestorIds(task.operonId, newParentId, ports);
+	const newAncestors = newParentId === oldParentId
+		? oldAncestors
+		: collectAncestorIds(task.operonId, newParentId, ports);
 	if (!newAncestors.ok) return newAncestors;
 
 	for (const change of request.spec.changes) {
@@ -191,7 +195,9 @@ export function prepareRuntimeTaskRelationshipMutationV1(
 				newValue: state.after[field],
 			}))
 	));
-	const dependencyValidation = validateDependencyMutations(dependencyMutations, allTasks);
+	const dependencyValidation = dependencyMutations.length
+		? validateDependencyMutations(dependencyMutations, allTasks)
+		: { ok: true as const };
 	if (!dependencyValidation.ok) {
 		return failure(
 			'invalid-request',
@@ -274,12 +280,19 @@ export function prepareRuntimeTaskRelationshipMutationV1(
 	};
 }
 
+/** File Task RAM timestamps include the file mtime. The graph journal separately verifies exact bytes. */
+export function matchesRuntimeRelationshipTimeV1(task: RuntimeTaskRelationshipPostflightTaskV1, expected: string): boolean {
+	const actual = task.fieldValues.datetimeModified ?? '';
+	return task.primary.format === 'yaml' ? actual.localeCompare(expected) >= 0 : actual === expected;
+}
+
 export function verifyRuntimeTaskRelationshipPostflightV1(
 	prepared: RuntimeTaskRelationshipPreparationV1,
 	expectedModifiedAt: string,
 	getTask: (operonId: string) => RuntimeTaskRelationshipPostflightTaskV1 | null | undefined,
 	hasDuplicate: (operonId: string) => boolean,
 	verifyAggregateState: (operonIds: readonly string[]) => boolean,
+	committedLocator: (before: TaskSourceLocatorV1) => TaskSourceLocatorV1 = before => before,
 ): boolean {
 	for (const patch of prepared.patches) {
 		const indexed = getTask(patch.task.operonId);
@@ -294,32 +307,28 @@ export function verifyRuntimeTaskRelationshipPostflightV1(
 						filePath: indexed.primary.filePath,
 						lineNumber: indexed.primary.lineNumber,
 					},
-				patch.task.locator,
+				committedLocator(patch.task.locator),
 			)
-			|| Object.entries(patch.fieldValues).some(([field, value]) => {
-				const actual = indexed.fieldValues[field] ?? '';
-				return field === 'datetimeModified'
-					&& patch.task.locator.representation === 'file'
-					? actual.localeCompare(value) < 0
-					: actual !== value;
-			})
+			|| Object.entries(patch.fieldValues).some(([field, value]) => field === 'datetimeModified'
+				? !matchesRuntimeRelationshipTimeV1(indexed, value)
+				: (indexed.fieldValues[field] ?? '') !== value)
 		) return false;
 	}
+	if (prepared.noChange) return true;
 	const ancestorIds = prepared.aggregateAncestorOperonIds;
 	if (
-		!prepared.noChange
-		&& ancestorIds.some(operonId => {
+		ancestorIds.some(operonId => {
 			const ancestor = getTask(operonId);
 			return !ancestor
 				|| hasDuplicate(operonId)
-				|| (ancestor.fieldValues['datetimeModified'] ?? '') !== expectedModifiedAt;
+				|| !matchesRuntimeRelationshipTimeV1(ancestor, expectedModifiedAt);
 		})
 	) return false;
 	return ancestorIds.length === 0 || verifyAggregateState(ancestorIds);
 }
 
 function readRelationshipIds(
-	task: RuntimeTaskRelationshipSnapshotV1,
+	task: RelationshipFields,
 	field: TaskRelationshipFieldV1,
 ):
 	| { ok: true; value: string[] }
@@ -344,7 +353,7 @@ function validateSourceDependencyReciprocity(
 	source: RuntimeTaskRelationshipSnapshotV1,
 	sourceBlockingIds: readonly string[],
 	sourceBlockedByIds: readonly string[],
-	allTasks: readonly RuntimeTaskRelationshipSnapshotV1[],
+	allTasks: readonly RelationshipFields[],
 	ports: RuntimeTaskRelationshipAdapterPortsV1,
 ): { ok: true } | Extract<RuntimeTaskRelationshipPreparationResultV1, { ok: false }> {
 	const directions: ReadonlyArray<{
@@ -371,9 +380,10 @@ function validateSourceDependencyReciprocity(
 			if (
 				candidate.operonId === source.operonId
 				|| sourceIds.has(candidate.operonId)
-				|| !parseDependencyIdList(candidate.fieldValues[targetField] ?? '').includes(source.operonId)
+				|| !candidate.fieldValues[targetField]?.includes(source.operonId)
+				|| !parseDependencyIdList(candidate.fieldValues[targetField]).includes(source.operonId)
 			) continue;
-			if (candidate.duplicate) {
+			if (ports.getTask(candidate.operonId)?.duplicate) {
 				return failure(
 					'duplicate-operon-id',
 					`Inverse duplicated: ${candidate.operonId}.`,

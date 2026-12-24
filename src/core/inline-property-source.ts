@@ -3,7 +3,8 @@ import { markdownBodyStartLine } from './markdown-body';
 import { iterateMarkdownLinesOutsideFences } from './markdown-fenced-lines';
 import { CANONICAL_KEY_MAP } from '../types/keys';
 import type { OperonField, ParsedTask } from '../types/fields';
-import type { KeyMapping } from '../types/settings';
+import { isRetiredKeyMapping, type KeyMapping } from '../types/settings';
+import { isReadableTaskFieldCanonicalKey } from './managed-task-fields';
 import { parseListValue, parseTaskLine } from './parser';
 import { serializeTask } from './serializer';
 import { isWritableRawYamlPropertyName } from './raw-yaml-property';
@@ -86,6 +87,44 @@ export function readParsedInlinePropertyProjection(
  });
  return { operonId: parsed.operonId!, filePath: parsed.filePath ?? '', sourceRevision: parsed.rawLine ?? '', properties };
 }
+/** Canonical inline values used by the index and exact source reads. Keep parsed tokens intact for edits. */
+export function projectInlineTaskFields(parsed: ParsedTask, mappings: KeyMapping[], definitions?: InlinePropertyDefinitions) {
+ const fieldValues: Record<string, string> = {};
+ // The parser already strips the hashtag prefix and excludes protected Markdown.
+ let unique = parsed.tags.length > 1 ? new Set(parsed.tags) : undefined;
+ for (const field of parsed.fields) {
+  if (field.key === 'tags') {
+   for (const item of field.value.split(/[;,]/u)) {
+    const tag = item.trim().replace(/^#/u, '');
+    if (tag) (unique ??= new Set(parsed.tags)).add(tag);
+   }
+  } else if (field.key !== 'pinned' && (field.isCanonical || isRetiredKeyMapping(field.key))) {
+   fieldValues[field.key] = field.value;
+  }
+ }
+ applyNativeTextProjection(fieldValues, parsed, mappings, definitions);
+ return { fieldValues, tags: unique ? Array.from(unique) : parsed.tags.slice() };
+}
+
+/** Cached native properties and freshly parsed rows use the same text decoding. */
+export function applyNativeTextProjection(fieldValues: Record<string, string>, parsed: NativePropertyInline,
+ keyMappings: KeyMapping[], definitions?: InlinePropertyDefinitions): void {
+ // Resolve text encodings only for names present in this row, including mapped aliases.
+ let names: Set<string> | undefined;
+ const mappings = keyMappings.filter(mapping => {
+  if (mapping.isSystem !== false || mapping.type !== 'text') return false;
+  names ??= new Set(parsed.fields.map(field => field.sourceKey.toLowerCase()));
+  return names.has(mapping.canonicalKey.toLowerCase()) || names.has(mapping.visiblePropertyName.toLowerCase());
+ });
+ if (!mappings.length) return;
+ const types = Object.fromEntries(mappings.map(mapping => [mapping.visiblePropertyName, 'text' as const]));
+ for (const property of readParsedInlinePropertyProjection(parsed, types, keyMappings, definitions).properties) {
+  if (property.state !== 'valid' || typeof property.value !== 'string') continue;
+  const mapping = mappings.find(item => item.visiblePropertyName === property.sourceName)!;
+  if (isReadableTaskFieldCanonicalKey(mapping.canonicalKey, keyMappings)) fieldValues[mapping.canonicalKey] = property.value;
+ }
+}
+
 /** Member mutations target a position so equal values remain independent. */
 export function mutateInlineListMember(
  snapshot: InlinePropertySnapshot, index: number, mutation: { kind: 'set'; value: string | number } | { kind: 'remove' },

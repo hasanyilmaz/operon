@@ -321,15 +321,15 @@ test('cursorless file-to-inline conversion cannot create a Weekly file', () => {
 	assert.match(conversion, /weeklyNotesConversionRequiresCursor/);
 });
 
-test('Runtime V1 projects Weekly Notes to Ask Every Time and rejects implicit creation without changing frozen public vocabulary', () => {
+test('The frozen V1 catalog retains the explicit-target projection while configured creation can route weekly', () => {
 	assert.match(catalogBuilderSource, /settings\.inlineTaskSaveMode === 'weekly-notes'\s*\? 'ask-every-time'/);
 	const runtimeTarget = method(
 		mainSource,
-		'async resolveAgentRuntimeInlineCreationPath(',
-		'async resolveAgentRuntimeInlineCreationTarget(',
+		'createAgentRuntimeInlineTargetResolver(',
+		'async resolveAgentRuntimeFileCreationPath(',
 	);
 	assert.match(runtimeTarget, /saveMode === 'weekly-notes'/);
-	assert.match(runtimeTarget, /Weekly Notes inline routing is not available to Runtime V1/);
+	assert.match(runtimeTarget, /this\.uiPeriodicNoteRequest\(kind, dateKey, resolved\.config\)/);
 	assert.doesNotMatch(publicCatalogSource, /weekly-notes/);
 	assert.doesNotMatch(publicDecodeSource, /weekly-notes/);
 });

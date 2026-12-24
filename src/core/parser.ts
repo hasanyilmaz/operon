@@ -416,6 +416,7 @@ export function parseTaskLine(
 	lineNumber: number,
 	filePath: string,
 	keyMappings: KeyMapping[] = [],
+	reverseMap?: Map<string, string>,
 ): ParsedTask | null {
 	// Fast pre-check
 	if (!isTaskLineCandidate(line)) return null;
@@ -435,7 +436,7 @@ export function parseTaskLine(
 	// Everything after "- [x] "
 	let rest = line.substring(cbMatch[0].length);
 	let contentStart = cbMatch[0].length;
-	const reverseMap = buildReverseMapping(keyMappings);
+	reverseMap ??= buildReverseMapping(keyMappings);
 
 	// Parse optional time prefix
 	let timePrefix: TimePrefix | null = null;

@@ -1,6 +1,7 @@
+import { parseTaskLine } from '../../core/parser';
 import { parseDependencyIdList } from '../../core/dependency-graph';
 import type { KeyMapping } from '../../types/settings';
-import type { AtomicGroupResultV1, SealedCreateEffectV1 } from '../contracts/v1/mutation';
+import type { AtomicGroupResultV1, AtomicResourceGroupV1, SealedCreateEffectV1 } from '../contracts/v1/mutation';
 import { sha256HexV1 } from '../contracts/v1/canonical';
 import type { IdentityPlaceholderSealedCreateEffectV1 } from '../extensions/task-workflows-v1/contracts';
 import type { GraphTransactionJournalStepV1 } from './receipts/graph-transaction-journal';
@@ -152,21 +153,68 @@ export function settleRuntimeIdentityGraphPostflightV1(
 	);
 }
 
-export function buildRuntimeIdentityGraphGroupResultsV1(
+/** A legacy plan may omit a parent source or still point into the old YAML header.
+ * Check the saved images before recovery can finish or reverse any source write. */
+export function matchesRuntimeCreationJournalV1(
+	plan: { atomicGroups: readonly AtomicResourceGroupV1[]; createEffects: readonly SealedCreateEffectV1[] },
 	steps: readonly GraphTransactionJournalStepV1[],
+	keyMappings: KeyMapping[],
+): boolean {
+	const remaining = new Set(plan.atomicGroups.flatMap(group => group.resources.map(
+		resource => `${resource.resourceKind}\0${resource.resourceKey}`,
+	)));
+	const sources = new Map<string, GraphTransactionJournalStepV1['after']>();
+	for (const step of steps) {
+		if (step.resourceKind === 'inline-property-definitions') continue;
+		if (!remaining.delete(`${step.resourceKind}\0${step.resourceKey}`)) return false;
+		if (step.resourceKind === 'task-source') sources.set(step.resourceKey, step.after);
+	}
+	if (remaining.size) return false;
+	const lines = new Map<string, string[]>();
+	for (const { locator, operonId, plannedSourceDigest, renderedTaskDigest } of plan.createEffects) {
+		const source = sources.get(locator.filePath);
+		if (!source?.content || source.digest !== plannedSourceDigest) return false;
+		if (locator.representation === 'file') continue;
+		let rows = lines.get(locator.filePath);
+		if (!rows) {
+			rows = source.content.split(/\r?\n/u);
+			lines.set(locator.filePath, rows);
+		}
+		const row = rows[locator.lineNumber];
+		if (!row || sha256HexV1(row) !== renderedTaskDigest
+			|| parseTaskLine(row, locator.lineNumber, locator.filePath, keyMappings)?.operonId !== operonId) return false;
+	}
+	return true;
+}
+
+/** Public groups follow the sealed plan. Journal IDs are local to the write protocol. */
+export function buildRuntimeIdentityGraphGroupResultsV1(
+	groups: readonly AtomicResourceGroupV1[],
+	observedSteps: readonly GraphTransactionJournalStepV1[],
 	repeatSeriesRevision: string,
-): AtomicGroupResultV1[] {
-	return [...new Set(steps.map(step => step.groupId))].map(groupId => ({
-		groupId,
-		status: 'committed',
-		resourceRevisions: steps.filter(step => step.groupId === groupId && step.resourceKind !== 'inline-property-definitions').map(step => ({
-			resourceKind: step.resourceKind === 'repeat-series' ? 'repeat-series' : 'task-source',
-			resourceKey: step.resourceKey,
-			revision: step.resourceKind === 'repeat-series'
-				? repeatSeriesRevision
-				: sourceRevisionForTaskCreationV1(step.resourceKey, step.after.content),
-		})),
-	}));
+): AtomicGroupResultV1[] | null {
+	const revisions = new Map<string, string>();
+	for (const step of observedSteps) {
+		if (step.resourceKind === 'inline-property-definitions') continue;
+		const key = `${step.resourceKind}\0${step.resourceKey}`;
+		if (revisions.has(key)) return null;
+		// Settlement already verified the content digest, including any accepted timestamp edit.
+		revisions.set(key, step.resourceKind === 'repeat-series' ? repeatSeriesRevision
+			: step.after.state === 'present' ? step.after.digest : sourceRevisionForTaskCreationV1(step.resourceKey, null));
+	}
+	const results: AtomicGroupResultV1[] = [];
+	for (const group of groups) {
+		const resourceRevisions = [];
+		for (const { resourceKind, resourceKey } of group.resources) {
+			const key = `${resourceKind}\0${resourceKey}`;
+			const revision = revisions.get(key);
+			if (revision === undefined) return null;
+			revisions.delete(key);
+			resourceRevisions.push({ resourceKind, resourceKey, revision });
+		}
+		results.push({ groupId: group.groupId, status: 'committed', resourceRevisions });
+	}
+	return revisions.size === 0 ? results : null;
 }
 
 export interface RuntimeIdentityGraphIndexedTaskProofV1 {

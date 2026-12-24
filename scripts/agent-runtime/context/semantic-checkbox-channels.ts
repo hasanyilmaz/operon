@@ -78,6 +78,7 @@ export async function testSemanticCheckboxChannels(query: (request: TaskQueryReq
 			});
 			assert.equal(canonicalJsonV1(toJsonValueV1(comparable(cliResult))), canonicalJsonV1(toJsonValueV1(comparable(apiResult))));
 			assert.equal(cliResult.tasks.length, 17);
+			assert.ok(cliResult.tasks.some(task => task.identity.operonId === '1234567' && task.locator.representation === 'file'));
 			assert.equal(cliResult.tasks.find(task => task.identity.operonId === 'z000017')?.checkbox, 'cancelled');
 		}
 		assert.equal(calls, 4, 'Both production channels must dispatch each consistency to the common Runtime read');

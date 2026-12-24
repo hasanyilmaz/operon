@@ -46,6 +46,8 @@ import {
 	serializeDependencyIdList,
 } from '../../core/dependency-graph';
 import { parseTaskLine } from '../../core/parser';
+import { buildReverseMapping } from '../../core/yaml-fields';
+import { iterateMarkdownLinesOutsideFences } from '../../core/markdown-fenced-lines';
 import { serializeTask } from '../../core/serializer';
 import { tryPatchAggregateYamlFrontmatter } from '../../core/task-writer-yaml';
 import { composeStatusValue } from '../../core/workflow-status-value';
@@ -194,21 +196,54 @@ export function compareRebuiltIdentityPlaceholderPlanV1(
 export function buildIdentityPlaceholderCreateEffectsV1(
 	effects: readonly RuntimeTaskCreationSealedEffectV1[],
 	finalSources: ReadonlyMap<string, { content: string | null; digest: string }>,
+	keyMappings: OperonSettings['keyMappings'] = [],
 ): IdentityPlaceholderSealedCreateEffectV1[] {
+	// A File Task's managed header may grow after the initial inline placement.
+	// Keep the common case at one split per note. Only resolve identities on drift.
+	const linesByPath = new Map<string, string[]>();
+	const positions = new Map<string, Map<string, number>>();
 	return effects.map(effect => {
-		const source = finalSources.get(effect.locator.filePath);
-		const rendered = source?.content === null || source?.content === undefined
-			? undefined
-			: effect.locator.representation === 'file'
-				? source.content
-				: source.content.split(/\r?\n/u)[effect.locator.lineNumber];
+		let locator = effect.locator;
+		const { filePath } = locator;
+		const source = finalSources.get(filePath);
+		let renderedTaskDigest = effect.renderedTaskDigest;
+		if (source?.content != null && locator.representation === 'inline') {
+			let lines = linesByPath.get(filePath);
+			if (!lines) {
+				lines = source.content.split(/\r?\n/u);
+				linesByPath.set(filePath, lines);
+			}
+			const line = lines[locator.lineNumber];
+			if (line === undefined || sha256HexV1(line) !== renderedTaskDigest) {
+				let index = positions.get(filePath);
+				if (!index) {
+					index = new Map();
+					const reverse = buildReverseMapping(keyMappings);
+					for (const [number, row] of iterateMarkdownLinesOutsideFences(source.content)) {
+						if (!row.includes('{{') || (effects.length === 1 && !row.includes(effect.operonId))) continue;
+						const id = parseTaskLine(row, number, filePath, keyMappings, reverse)?.operonId;
+						if (id) index.set(id, index.has(id) ? -1 : number);
+					}
+					positions.set(filePath, index);
+				}
+				const lineNumber = index.get(effect.operonId);
+				if (lineNumber === undefined || lineNumber < 0) throw new CreationAdapterError(
+					'stale-source', 'The created task is missing or ambiguous in its final note.',
+				);
+				locator = { ...locator, lineNumber };
+				renderedTaskDigest = sha256HexV1(lines[lineNumber]);
+			}
+		} else if (source?.content != null) {
+			renderedTaskDigest = source.digest;
+		}
 		return {
 			...effect,
+			locator,
 			templateIdentityAllocations: effect.templateIdentityAllocations?.map(
 				allocation => ({ ...allocation }),
 			) ?? [],
 			plannedSourceDigest: source?.digest ?? effect.plannedSourceDigest,
-			renderedTaskDigest: rendered === undefined ? effect.renderedTaskDigest : sha256HexV1(rendered),
+			renderedTaskDigest,
 		};
 	});
 }
@@ -239,6 +274,13 @@ export interface RuntimeTaskCreationParentTargetV1 {
 	lineNumber?: number;
 }
 
+export interface RuntimeConfiguredInlineTargetV1 {
+	filePath: string;
+	placement: InlineTaskCreationPlacement;
+	defaultFields?: Readonly<Record<string, string>>;
+	existingPeriodicNoteOnly?: 'daily' | 'weekly';
+}
+
 export interface RuntimeTaskCreationAdapterPortsV1 {
  /** Routed creation only; absent for every existing V1 executor. */
  prepareMaterial?: import('../../core/task-creation-domain').CanonicalCreationMaterializer;
@@ -251,11 +293,10 @@ export interface RuntimeTaskCreationAdapterPortsV1 {
 	listDependencyGraphTasks(): readonly ExistingTaskCreationContext[];
 	getExistingTask(operonId: string): RuntimeTaskCreationExistingTaskV1 | null;
 	readSource(filePath: string): Promise<RuntimeTaskCreationSourceV1>;
-	resolveConfiguredInlineTarget(parent: RuntimeTaskCreationParentTargetV1 | null): Promise<{
-		filePath: string;
-		placement: InlineTaskCreationPlacement;
-		defaultFields?: Readonly<Record<string, string>>;
-	}>;
+	resolveConfiguredInlineTarget(
+		parent: RuntimeTaskCreationParentTargetV1 | null,
+		fields: readonly CreateFieldItemV1[],
+	): Promise<RuntimeConfiguredInlineTargetV1>;
 	resolveConfiguredFilePath(
 		description: string,
 		parent: RuntimeTaskCreationParentTargetV1 | null,
@@ -628,6 +669,7 @@ export async function prepareRuntimeTaskCreationV1(
 				if (!inputItem || !finalTask) {
 					throw new CreationAdapterError('stale-source', 'Configured File Task routing became incomplete.');
 				}
+				let source = canonicalItem.target.source;
 				let parent: RuntimeTaskCreationParentTargetV1 | null = null;
 				if (inputItem.parent?.kind === 'existing') {
 					const existingParent = ports.getExistingTask(inputItem.parent.operonId);
@@ -641,35 +683,32 @@ export async function prepareRuntimeTaskCreationV1(
 				} else if (inputItem.parent?.kind === 'created') {
 					const localParent = reroutedByItemRef.get(inputItem.parent.itemRef);
 					if (!localParent) continue;
+					// An inline child placed inside its new parent shares that exact
+					// snapshot. Follow it through final folder selection, including descendants.
+					if (source === adaptedByRef.get(inputItem.parent.itemRef)?.target.source) {
+						source = localParent.target.source;
+					}
 					parent = {
 						filePath: localParent.target.source.filePath,
 						representation: localParent.target.representation,
 					};
 				}
-				let reroutedItem = canonicalItem;
 				if (
 					canonicalItem.target.representation === 'file'
 					&& inputItem.target.mode === 'configured-default'
 				) {
-					const finalPath = await ports.resolveConfiguredFilePath(
-						canonicalItem.description,
-						parent,
-						finalTask.fieldValues,
-					);
-					// The initial configured-default source is intentionally an absent
-					// placeholder: template and recurrence fields can still move this task.
-					// Always replace it with the final source snapshot before validation,
-					// even when the resolved path happens to be unchanged.
-					reroutedItem = {
-						...canonicalItem,
-						target: {
-							...canonicalItem.target,
-							source: await readSourceSnapshot(finalPath),
-						},
-					};
+					let finalPath: string;
+					try {
+						finalPath = await ports.resolveConfiguredFilePath(canonicalItem.description, parent, finalTask.fieldValues);
+					} catch (error) {
+						throw new CreationAdapterError('invalid-request', error instanceof Error ? error.message : 'Invalid configured File Task path.');
+					}
+					source = await readSourceSnapshot(finalPath);
 					didFinalizeConfiguredFileTarget = true;
 				}
-				reroutedByItemRef.set(canonicalItem.itemKey, reroutedItem);
+				reroutedByItemRef.set(canonicalItem.itemKey, source === canonicalItem.target.source
+					? canonicalItem
+					: { ...canonicalItem, target: { ...canonicalItem.target, source } });
 				progressed = true;
 			}
 			if (!progressed) {
@@ -1405,8 +1444,8 @@ async function adaptCreateItem(
 	item: CreateTaskItemV1,
 	settings: Readonly<OperonSettings>,
 	ports: RuntimeTaskCreationAdapterPortsV1,
-	localParent?: CanonicalTaskCreationItem,
-	readSourceSnapshot?: (filePath: string) => Promise<TaskCreationSourceSnapshot>,
+	localParent: CanonicalTaskCreationItem | undefined,
+	readSourceSnapshot: (filePath: string) => Promise<TaskCreationSourceSnapshot>,
 ): Promise<CanonicalTaskCreationItem> {
 	const representation = item.target.representation
 		?? (settings.taskCreatorDefaultToFileTask ? 'file' : 'inline');
@@ -1426,12 +1465,10 @@ async function adaptCreateItem(
 		}
 		: null;
 	const resolvedParent = existingParent ?? localParentTarget;
-	const configuredInline = item.target.mode === 'configured-default'
-		&& representation === 'inline'
-		? localParent
-			? resolveLocalParentInlineTarget(localParent, settings)
-				?? await ports.resolveConfiguredInlineTarget(resolvedParent)
-			: await ports.resolveConfiguredInlineTarget(resolvedParent)
+	const useConfiguredInline = item.target.mode === 'configured-default' && representation === 'inline';
+	const localPlacement = useConfiguredInline && localParent ? resolveLocalParentInlineTarget(localParent, settings) : null;
+	const configuredInline = useConfiguredInline
+		? localPlacement ?? await ports.resolveConfiguredInlineTarget(resolvedParent, item.fields)
 		: null;
 	const exactInlineLine = item.target.mode === 'exact-path'
 		&& item.target.representation === 'inline'
@@ -1478,7 +1515,7 @@ async function adaptCreateItem(
 		? item.target.filePath
 		: representation === 'inline'
 			? configuredInline?.filePath ?? ''
-			: await ports.resolveConfiguredFilePath(item.description, resolvedParent, fields);
+			: `__operon_runtime_preview__/${item.itemRef}.md`;
 	if (representation === 'file' && item.target.mode === 'exact-path' && !ports.fileTaskTitleCreation && !ports.allowExactFilePath) {
 		const canonicalDescriptionPath = await ports.resolveConfiguredFilePath(item.description, resolvedParent, fields);
 		if (fileTaskBasename(canonicalDescriptionPath) !== fileTaskBasename(filePath)) {
@@ -1493,32 +1530,27 @@ async function adaptCreateItem(
 	// provisional fallback before final routing; the caller snapshots the final
 	// path and revalidates it after those fields are resolved.
 	const deferConfiguredFileSource = representation === 'file' && item.target.mode === 'configured-default';
-	const provisionalConfiguredFilePath = `__operon_runtime_preview__/${item.itemRef}.md`;
 	const snapshot = deferConfiguredFileSource
 		// Each configured-default item gets its own zero-write preview source. Two
 		// equal descriptions can then derive different template/pipeline targets
 		// without a provisional cross-item collision; final paths are re-snapshotted
 		// and collision-checked below with stable IDs.
 		? {
-			filePath: provisionalConfiguredFilePath,
+			filePath,
 			content: null,
-			revision: sourceRevisionForTaskCreationV1(provisionalConfiguredFilePath, null),
+			revision: sourceRevisionForTaskCreationV1(filePath, null),
 		}
-		: readSourceSnapshot
-			? await readSourceSnapshot(filePath)
-			: await ports.readSource(filePath).then(source => {
-			if (source.filePath !== filePath) {
-				throw new CreationAdapterError('stale-source', 'The canonical source path changed while preparing task creation.');
-			}
-			return {
-				filePath,
-				content: source.content,
-				revision: sourceRevisionForTaskCreationV1(filePath, source.content),
-				...(source.content === null && source.seedContentWhenAbsent !== undefined
-					? { seedContentWhenAbsent: source.seedContentWhenAbsent }
-					: {}),
-			};
-			});
+		: localPlacement && localParent
+			? localParent.target.source
+			: await readSourceSnapshot(filePath);
+	if (snapshot.content === null && configuredInline?.existingPeriodicNoteOnly) {
+		throw new CreationAdapterError(
+			'invalid-request',
+			item.parent
+				? `Create ${filePath} first to keep the specified parent.`
+				: `Create ${filePath} first, or preview --periodic-note ${configuredInline.existingPeriodicNoteOnly} and verify the note and automatic parent.`,
+		);
+	}
 	if (exactInlineLine !== undefined && (snapshot.content === null || !isBlankMarkdownBodyLine(snapshot.content, exactInlineLine))) {
 		throw new CreationAdapterError('stale-source', 'The exact inline line is not a current blank-body placement candidate.');
 	}
@@ -1577,11 +1609,7 @@ async function adaptCreateItem(
 function resolveLocalParentInlineTarget(
 	parent: CanonicalTaskCreationItem,
 	settings: Readonly<OperonSettings>,
-): {
-	filePath: string;
-	placement: InlineTaskCreationPlacement;
-	defaultFields?: Readonly<Record<string, string>>;
-} | null {
+): RuntimeConfiguredInlineTargetV1 | null {
 	if (
 		parent.target.representation === 'inline'
 		&& settings.inlineTaskParentInlineTargetMode === 'below-parent'
@@ -1793,7 +1821,7 @@ export function resolvePriorityValue(priorityId: string, settings: Readonly<Oper
 	return matches[0].label;
 }
 
-class CreationAdapterError extends Error {
+export class CreationAdapterError extends Error {
 	constructor(
 		readonly code: 'invalid-request' | 'field-not-writable' | 'stale-source' | 'capability-unavailable',
 		message: string,

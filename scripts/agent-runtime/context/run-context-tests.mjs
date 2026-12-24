@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const tempDir = await mkdtemp(path.join(tmpdir(), 'operon-agent-runtime-context-'));
-const outfile = path.join(tempDir, 'context-engine.test.mjs');
+const outfile = path.join(tempDir, 'context-engine.test.cjs');
 
 try {
 	await build({
@@ -14,9 +14,9 @@ try {
 		outfile,
 		bundle: true,
 		alias: {
-			obsidian: path.join(rootDir, 'scripts/test-support/obsidian.ts'),
+			obsidian: path.join(rootDir, 'scripts/test-support/obsidian-native-yaml.ts'),
 		},
-		format: 'esm',
+		format: 'cjs',
 		platform: 'node',
 		target: ['node18'],
 		logLevel: 'silent',

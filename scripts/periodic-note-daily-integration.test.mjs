@@ -59,13 +59,12 @@ test('Daily availability and configuration prefer Operon while retaining the Cor
 
 test('Runtime configured Daily routing uses the shared effective provider and fails closed', () => {
 	const resolver = extractMethod(
-		'async resolveAgentRuntimeInlineCreationPath',
-		'async resolveAgentRuntimeInlineCreationTarget',
+		'createAgentRuntimeInlineTargetResolver',
+		'async resolveAgentRuntimeFileCreationPath',
 	);
-	assert.match(resolver, /await this\.resolveEffectiveDailyNoteConfig\(\)/);
-	assert.match(resolver, /if \(!resolvedConfig\.available\)[\s\S]*?unavailable or invalid/);
-	assert.match(resolver, /resolvePeriodicNotePathFromDateKey\('daily', localToday\(\), config\)/);
-	assert.match(resolver, /config\.template\.trim\(\) \|\| config\.createAsOperonTask/);
+	assert.match(resolver, /await this\.resolveEffectivePeriodicNoteConfig\(kind\)/);
+	assert.match(resolver, /if \(!resolved\.available\)[\s\S]*?unavailable or invalid/);
+	assert.match(resolver, /resolvePeriodicNoteCreateRouteV1/);
 	assert.doesNotMatch(resolver, /loadDailyNotesCoreConfig/);
 });
 

@@ -44,7 +44,7 @@ import {OperonIndexer} from './src/indexer/indexer';
 import {parseFrontmatterDocument} from './src/core/file-task-template-merge';
 import {TaskWriter} from './src/core/task-writer';
 import {withExcalidrawMarkdownSources,rebaseExcalidrawTaskSource} from './src/ui/excalidraw-markdown-source';
-import {RuntimeMutationGatewayV1,withRuntimeVaultMutationLockV1} from './src/agent-runtime/runtime/mutation-gateway';
+import {RuntimeMutationGatewayV1,withRuntimeVaultMutationLockV1,batchesHierarchySourcesV1} from './src/agent-runtime/runtime/mutation-gateway';
 import {IndexedDbMutationReceiptStoreV1} from './src/agent-runtime/runtime/receipts';
 import {decodeMutationApplyRequestV1} from './src/agent-runtime/contracts/v1';
 import {conversionPreparationFailure} from './src/systems/plugin-ui-conversion-transaction';

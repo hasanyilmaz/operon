@@ -332,8 +332,7 @@ export function hasValidIndexV8Provenance(value: Pick<IndexManifestV8, 'committe
 	return Date.parse(value.lastFullScanAt) <= Date.parse(value.committedAt);
 }
 
-/** Compare verified content only. Writes still require the exact active manifest. */
-export function sameIndexV8Content(left: IndexManifestV8, right: IndexManifestV8): boolean {
+function sameIndexV8Structure(left: IndexManifestV8, right: IndexManifestV8): boolean {
 	return hasValidIndexV8Provenance(left) && hasValidIndexV8Provenance(right)
 		&& left.schemaVersion === right.schemaVersion
 		&& left.layoutVersion === right.layoutVersion
@@ -344,8 +343,46 @@ export function sameIndexV8Content(left: IndexManifestV8, right: IndexManifestV8
 		&& left.partition.shardCount === right.partition.shardCount
 		&& left.totals.sourceCount === right.totals.sourceCount
 		&& left.totals.taskInstanceCount === right.totals.taskInstanceCount
-		&& left.shards.length === right.shards.length
+		&& left.shards.length === right.shards.length;
+}
+
+/** Compare verified content only. Writes still require the exact active manifest. */
+export function sameIndexV8Content(left: IndexManifestV8, right: IndexManifestV8): boolean {
+	return sameIndexV8Structure(left, right)
 		&& left.shards.every((descriptor, index) => shardDescriptorsEqual(descriptor, right.shards[index]));
+}
+
+/** Only a marked startup may advance stamps. A healthy peer may adopt a clock-only change without writing. */
+export function differsOnlyInSourceStats(
+	base: ValidatedIndexV8Snapshot,
+	candidate: Pick<IndexV8Snapshot, 'manifest' | 'shardPayloads'>,
+	stats: ReadonlyMap<string, IndexV8SourceStat>,
+	clockOnly: boolean,
+): boolean {
+	if (!sameIndexV8Structure(base.manifest, candidate.manifest)) return false;
+	let changed = false;
+	for (const [index, descriptor] of base.manifest.shards.entries()) {
+		const shard = base.shards[index];
+		if (shard.sources.some(source => source.mtimeMs <= 0 || source.sizeBytes <= 0
+			|| !source.instances.length || 'rescan' in source.native)) return false;
+		if (shardDescriptorsEqual(descriptor, candidate.manifest.shards[index])) continue;
+		const sources = [];
+		for (const source of shard.sources) {
+			const stat = stats.get(source.path);
+			if (!stat) return false;
+			if (stat.mtimeMs === source.mtimeMs && stat.sizeBytes === source.sizeBytes) {
+				sources.push(source);
+				continue;
+			}
+			if (clockOnly && stat.sizeBytes !== source.sizeBytes) return false;
+			changed = true;
+			sources.push({ ...source, mtimeMs: stat.mtimeMs, sizeBytes: stat.sizeBytes });
+		}
+		// Compare the entire encoded shard, retaining effective YAML dates, native values
+		// and duplicate selection even when another source in this shard was touched.
+		if (stableCompactStringify({ ...shard, sources }) !== candidate.shardPayloads.get(descriptor.shardId)) return false;
+	}
+	return changed;
 }
 
 export function decodeIndexV8Manifest(payload: string): IndexManifestV8 {

@@ -260,7 +260,7 @@ export async function dispatchAgentRuntimeCliV1(
 						),
 					);
 				}
-				const result = await ports.runtime.system.diagnostics();
+				const result = await ports.runtime.system.diagnostics(health);
 				return serializeBoundedEnvelopeV1(
 					ports,
 					successEnvelope(invocation, result, state, ports, startedAt),
