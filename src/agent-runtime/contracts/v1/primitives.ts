@@ -77,6 +77,8 @@ export const STRUCTURED_ERROR_CODES_V1 = [
 	'desktop-unavailable',
 	'handler-unavailable',
 	'live-settling',
+	'index-recovering',
+	'index-review-required',
 	'internal-error',
 ] as const;
 
@@ -167,6 +169,8 @@ const ERROR_POLICY_V1: Readonly<Record<KnownStructuredErrorCodeV1, Omit<ErrorReg
 		'desktop-unavailable': policy('fix-environment', false, 'none', 'unavailable'),
 		'handler-unavailable': policy('fix-environment', false, 'none', 'unavailable'),
 		'live-settling': policy('wait-and-retry', true, 'none', 'unavailable'),
+		'index-recovering': policy('do-not-retry', false, 'none', 'runtime-failure'),
+		'index-review-required': policy('do-not-retry', false, 'none', 'runtime-failure'),
 		'internal-error': policy('report-bug', false, 'none', 'internal'),
 	});
 

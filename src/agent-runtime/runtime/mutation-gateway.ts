@@ -1,5 +1,7 @@
 import type { TaskWriterExclusiveMutationPermit } from '../../core/task-writer';
 import { boundRuntimeTransactionIdV1 } from './transaction-identifiers';
+import { indexRecoveryErrorV1 } from './index-recovery';
+import type { IndexRecoveryStatus } from '../../indexer/indexer';
 import {
 	canonicalJsonV1,
 	computeReceiptTargetDigestV1,
@@ -187,6 +189,7 @@ export interface RuntimeMutationGatewayPortsV1 {
 	/** Optional monotonic clock used only when the timing sink is enabled. */
 	timingNow?: () => number;
 	isReady(): boolean;
+	indexRecoveryStatus?(): IndexRecoveryStatus | undefined;
 	runSerializedSessionMutation?<T>(operation: () => Promise<T>): Promise<T>;
 	sampleContextRevision(): Promise<ContextRevisionV1> | ContextRevisionV1;
 	prepareCreation(
@@ -197,6 +200,7 @@ export interface RuntimeMutationGatewayPortsV1 {
 		activeItemRefs?: ReadonlySet<string>,
 		sealedSeriesIds?: ReadonlyMap<string, string>,
 		internalPolicy?: RuntimeInternalMutationPolicyV1,
+		previewAt?: string,
 	): Promise<RuntimeTaskCreationPreparationV1>;
 	commitCreation(
 		prepared: Extract<RuntimeTaskCreationPreparationV1, { ok: true }>,
@@ -292,6 +296,7 @@ export interface RuntimeMutationGatewayPortsV1 {
 		postflightRevision: ContextRevisionV1,
 		commit: RuntimePreparedMutationCommitV1,
 		settlementWindow: RuntimeMutationSettlementWindowV1,
+		journal?: GraphTransactionJournalV1,
 	): Promise<boolean>;
 	/**
 	 * Read-only same-plan recovery for mutations whose exact sealed after-state
@@ -373,6 +378,20 @@ export class RuntimeMutationGatewayV1 {
 		return result;
 	}
 
+	/** Preserve pin state changes and the ability to stop an active timer. */
+	private indexIssue(input: MutationPreviewRequestV1 | SealedMutationPlanV1): StructuredErrorV1 | undefined {
+		const operation = input.spec.operation;
+		if (operation === 'set-pinned' || operation === 'stop') return;
+		if (operation === 'start' && !('targets' in input ? input.targets[0]?.operonId : input.target?.operonId)) return;
+		const status = this.ports.indexRecoveryStatus?.();
+		return status && indexRecoveryErrorV1(status);
+	}
+
+	private indexFailure(request: MutationApplyRequestV1): MutationResultV1 | null {
+		const issue = this.indexIssue(request.plan);
+		return issue ? mutationFailure(request.requestId, issue.code, issue.reason) : null;
+	}
+
 	private async previewWithinBoundary(
 		value: unknown,
 		deadlineAtMs?: number,
@@ -413,6 +432,8 @@ export class RuntimeMutationGatewayV1 {
 		}
 
 		for (let attempt = 0; attempt < 2; attempt += 1) {
+			const issue = this.indexIssue(request);
+			if (issue) return previewFailure(request.requestId, issue.code, issue.reason);
 			const revisionBefore = await this.ports.sampleContextRevision();
 			const revisionDeadlineFailure = previewDeadlineFailure(request.requestId, deadlineAtMs);
 			if (revisionDeadlineFailure) return revisionDeadlineFailure;
@@ -443,6 +464,8 @@ export class RuntimeMutationGatewayV1 {
 					);
 				}
 				const revisionAfter = await this.ports.sampleContextRevision();
+				const changed = this.indexIssue(request);
+				if (changed) return previewFailure(request.requestId, changed.code, changed.reason);
 				const finalDeadlineFailure = previewDeadlineFailure(request.requestId, deadlineAtMs);
 				if (finalDeadlineFailure) return finalDeadlineFailure;
 				if (!contextRevisionsEqual(revisionBefore, revisionAfter)) {
@@ -505,6 +528,8 @@ export class RuntimeMutationGatewayV1 {
 				);
 			}
 			const revisionAfter = await this.ports.sampleContextRevision();
+			const changed = this.indexIssue(request);
+			if (changed) return previewFailure(request.requestId, changed.code, changed.reason);
 			const finalDeadlineFailure = previewDeadlineFailure(request.requestId, deadlineAtMs);
 			if (finalDeadlineFailure) return finalDeadlineFailure;
 			if (!contextRevisionsEqual(revisionBefore, revisionAfter)) {
@@ -839,6 +864,8 @@ export class RuntimeMutationGatewayV1 {
 					'Another graph plan fenced this idempotency key.',
 				);
 			}
+			const issue = this.indexIssue(request.plan);
+			if (issue) return mutationOutcomeUnknown(request, issue.reason);
 			try {
 				if (!await receiptStore.claimJournal(
 					receiptScope,
@@ -861,6 +888,8 @@ export class RuntimeMutationGatewayV1 {
 					'recovery-dispatched',
 				);
 				if (recoveryAuditError) return recoveryAuditError;
+				const interrupted = this.indexIssue(request.plan);
+				if (interrupted) return this.outcomeUnknownAfterAuditFence(request, 'recovery-completed', interrupted.reason);
 				return request.plan.spec.operation === 'create'
 					? await this.recoverCreationGraphTransaction(
 						request,
@@ -887,6 +916,8 @@ export class RuntimeMutationGatewayV1 {
 			return mutationFailure(request.requestId, 'plan-expired', 'The sealed mutation plan has expired.');
 		}
 
+		const failure = this.indexFailure(request);
+		if (failure) return failure;
 		const currentRevision = await this.measureMutation(
 			request.requestId,
 			'mutation-apply',
@@ -965,6 +996,7 @@ export class RuntimeMutationGatewayV1 {
 				new Set((request.plan.createEffects ?? []).map(effect => effect.itemRef)),
 				sealedSeriesIds,
 				internalPolicy,
+				request.plan.createdAt, // Keep the preview's local day even when applying after midnight.
 			),
 		);
 		if (!prepared.ok || !preparationStaticShapeMatches(previewPrepared, prepared)) {
@@ -1077,27 +1109,11 @@ export class RuntimeMutationGatewayV1 {
 			}
 		}
 
-		const dispatchAuditError = await this.appendDispatchAudit(
-			request,
-			'apply-dispatched',
+		const auditError = await this.appendDispatchAudit(request, 'apply-dispatched');
+		const failureBeforeWrite = auditError ?? this.indexFailure(request);
+		if (failureBeforeWrite) return this.cancelBeforeWrite(
+			request, failureBeforeWrite, receiptStore, receiptScope, graphJournal,
 		);
-		if (dispatchAuditError) {
-			if (graphJournal) {
-				try {
-					await receiptStore.deleteJournal(
-						receiptScope,
-						graphJournal,
-						journalLeaseOwner,
-					);
-				} catch {
-					return mutationOutcomeUnknown(
-						request,
-						'Security audit failed and the pre-write graph fence could not be removed.',
-					);
-				}
-			}
-			return dispatchAuditError;
-		}
 		try {
 			const checkpoint = async (
 				value: RuntimeGraphTransactionCheckpointV1,
@@ -1425,7 +1441,7 @@ export class RuntimeMutationGatewayV1 {
 			this.ports.verifyCreationTransactionState
 				? (journal, expected) => this.ports.verifyCreationTransactionState!(journal, expected)
 				: undefined,
-			internalPolicy?.onVerifiedCompensation,
+			internalPolicy,
 		);
 		}
 
@@ -1515,21 +1531,11 @@ export class RuntimeMutationGatewayV1 {
 				true,
 			);
 		}
-		const dispatchAuditError = await this.appendDispatchAudit(
-			request,
-			'apply-dispatched',
+		const auditError = await this.appendDispatchAudit(request, 'apply-dispatched');
+		const failureBeforeWrite = auditError ?? this.indexFailure(request);
+		if (failureBeforeWrite) return this.cancelBeforeWrite(
+			request, failureBeforeWrite, receiptStore, receiptScope, journal,
 		);
-		if (dispatchAuditError) {
-			try {
-				await receiptStore.deleteJournal(receiptScope, journal, journalLeaseOwner);
-			} catch {
-				return mutationOutcomeUnknown(
-					request,
-					'Security audit failed and the pre-write mutation fence could not be removed.',
-				);
-			}
-			return dispatchAuditError;
-		}
 		const checkpoint = async (value: RuntimeGraphTransactionCheckpointV1): Promise<void> => {
 			journal = advanceGraphTransactionJournalV1(journal, value);
 			await receiptStore.persistJournal(journal, journalLeaseOwner);
@@ -1558,10 +1564,15 @@ export class RuntimeMutationGatewayV1 {
 				'Mutation transaction stopped after execution began.',
 			);
 		} finally {
-			// Interrupted sessions do not reach normal postflight. Publish only the already written prefix.
-			if (request.plan.mutationKind === 'timer.session' && attempt?.status !== 'committed' && journal.completedStepCount) {
-				const paths = journal.steps.slice(0, journal.completedStepCount).map(step => step.resourceKey);
-				await this.ports.reindexAffectedSources(paths).catch(() => undefined);
+			// Deferred reindexing normally runs at postflight. On interruption publish only the written prefix.
+			if (attempt?.status !== 'committed' && journal.completedStepCount && (
+				request.plan.mutationKind === 'timer.session'
+				|| batchesHierarchySourcesV1(request.plan, internalPolicy)
+			)) {
+				const paths = journal.steps.slice(0, journal.completedStepCount)
+					.filter(step => step.resourceKind === 'task-source' && step.before.digest !== step.after.digest)
+					.map(step => step.resourceKey);
+				if (paths.length) await this.ports.reindexAffectedSources(paths).catch(() => undefined);
 			}
 		}
 		let commit = attempt;
@@ -1648,6 +1659,12 @@ export class RuntimeMutationGatewayV1 {
 					settlementWindow,
 				);
 			}
+			// A dependency can arrive during journal reads. Check the live hierarchy last,
+			// as on recovery, without rereading the committed sources.
+			const hierarchy = batchesHierarchySourcesV1(request.plan, internalPolicy);
+			if (hierarchy && !await this.ports.verifyMutationTransactionState(journal, 'after')) {
+				throw new Error('Mutation resources changed during settlement.');
+			}
 			postflightRevision = await this.ports.sampleContextRevision();
 			if (!(await this.measureMutation(
 				request.requestId,
@@ -1660,11 +1677,12 @@ export class RuntimeMutationGatewayV1 {
 					postflightRevision,
 					commit,
 					settlementWindow,
+					journal,
 				),
 			))) {
 				throw new Error('Mutation semantic postflight did not verify.');
 			}
-			if (!await this.ports.verifyMutationTransactionState(journal, 'after')) {
+			if (!hierarchy && !await this.ports.verifyMutationTransactionState(journal, 'after')) {
 				throw new Error('Mutation resources changed during settlement.');
 			}
 			observedAt = new Date(this.ports.nowEpochMs()).toISOString();
@@ -1771,7 +1789,7 @@ export class RuntimeMutationGatewayV1 {
 			this.ports.verifyMutationTransactionState
 				? (journal, expected) => this.ports.verifyMutationTransactionState!(journal, expected)
 				: undefined,
-			internalPolicy?.onVerifiedCompensation,
+			internalPolicy,
 		);
 	}
 
@@ -1785,7 +1803,7 @@ export class RuntimeMutationGatewayV1 {
 		admissionToken: MutationReceiptApplyAdmissionTokenV1 | null,
 		recover: RuntimeMutationGatewayPortsV1['recoverMutationTransaction'],
 		verifyState: RuntimeMutationGatewayPortsV1['verifyMutationTransactionState'],
-		onVerifiedCompensation?: () => void,
+		internalPolicy?: RuntimeInternalMutationPolicyV1,
 	): Promise<MutationResultV1> {
 		if (!recover || !verifyState) {
 			return await this.outcomeUnknownAfterAuditFence(
@@ -1810,6 +1828,9 @@ export class RuntimeMutationGatewayV1 {
 			);
 		}
 		if (recovery.status === 'outcome-unknown' || !recovery.verified) {
+			if (batchesHierarchySourcesV1(request.plan, internalPolicy)) {
+				await this.ports.reindexAffectedSources(recovery.affectedFilePaths).catch(() => undefined);
+			}
 			const reason = recovery.reason ?? 'Graph recovery remains unresolved.';
 			return await this.outcomeUnknownAfterAuditFence(
 				request,
@@ -1856,7 +1877,7 @@ export class RuntimeMutationGatewayV1 {
 					'Graph recovery was compensated, but terminal audit persistence failed.',
 				);
 			}
-			onVerifiedCompensation?.();
+			internalPolicy?.onVerifiedCompensation?.();
 			return {
 				contractVersion: 1,
 				requestId: request.requestId,
@@ -2025,11 +2046,11 @@ export class RuntimeMutationGatewayV1 {
 					);
 			}
 
-			const dispatchAuditError = await this.appendDispatchAudit(
-				request,
-				'apply-dispatched',
+			const auditError = await this.appendDispatchAudit(request, 'apply-dispatched');
+			const failureBeforeWrite = auditError ?? this.indexFailure(request);
+			if (failureBeforeWrite) return this.cancelBeforeWrite(
+				request, failureBeforeWrite, receiptStore, receiptScope, null,
 			);
-			if (dispatchAuditError) return dispatchAuditError;
 				let commit: RuntimePreparedMutationCommitV1;
 			let postflightRevision: ContextRevisionV1 | null = null;
 			let postflightObservedAt: string | null = null;
@@ -2347,6 +2368,29 @@ export class RuntimeMutationGatewayV1 {
 		}
 		await receiptStore.finalizeReceipt(receipt, journal, journalLeaseOwner);
 		await this.appendTerminalAudit(request, auditEvent, receipt);
+	}
+
+	/** Only an exact, newly acquired journal can be released without a source write. */
+	private async cancelBeforeWrite(
+		request: MutationApplyRequestV1,
+		failure: MutationResultV1,
+		store: IndexedDbMutationReceiptStoreV1,
+		scope: MutationReceiptScopeV1,
+		journal: GraphTransactionJournalV1 | null,
+	): Promise<MutationResultV1> {
+		if (journal) {
+			const removed = this.journalLeaseOwner
+				&& await store.deleteJournal(scope, journal, this.journalLeaseOwner).catch(() => false);
+			if (!removed) return mutationOutcomeUnknown(request, 'The pre-write mutation journal could not be removed.');
+		}
+		if (failure.error?.code !== 'audit-unavailable') {
+			try {
+				await this.appendTerminalAudit(request, 'apply-completed');
+			} catch {
+				return mutationFailure(request.requestId, 'audit-unavailable', 'The cancelled mutation could not be audited.');
+			}
+		}
+		return failure;
 	}
 
 	private async appendDispatchAudit(
@@ -2668,6 +2712,12 @@ function isSealedMutationSpecV1(
 	spec: MutationPreviewRequestV1['spec'],
 ): spec is MutationSpecV1 {
 	return spec.operation !== 'relocate-inline' || 'source' in spec;
+}
+
+/** Public relationship edits and exact deletes settle their changed notes as one family. */
+export function batchesHierarchySourcesV1(plan: SealedMutationPlanV1, policy?: RuntimeInternalMutationPolicyV1): boolean {
+	return plan.spec.operation === 'replace-relationships'
+		|| (plan.spec.operation === 'delete' && !policy?.detachDirectChildrenOnDelete);
 }
 
 function isPreparedGraphTransactionPlan(plan: SealedMutationPlanV1): boolean {

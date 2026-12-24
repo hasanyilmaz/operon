@@ -7,12 +7,11 @@
  */
 
 import { captureNativePropertySource, type NativePropertySource } from './native-property-index';
-import { App, parseYaml, TFile } from 'obsidian';
+import { App, TFile } from 'obsidian';
 import { isValidOperonId } from '../core/id-generator';
 import { ParsedTask, PlainCheckboxProgress, TaskLocation } from '../types/fields';
 import { KeyMapping } from '../types/settings';
-import { buildReverseMapping, readYamlFields } from '../core/yaml-fields';
-import { isRecord } from '../core/unknown-value';
+import { readYamlTaskSource } from '../core/yaml-task-source';
 import { parseOperonTaskLineCandidate, parsePlainMarkdownCheckboxLine, scanPlainCheckboxOwnership } from '../core/plain-checkbox-lines';
 import { iterateMarkdownLinesOutsideFences } from '../core/markdown-fenced-lines';
 
@@ -77,7 +76,7 @@ export async function scanFileWithMappings(
 	const bodyScan = scanFileBody(content, filePath, keyMappings);
 
 	// Scan YAML frontmatter for operonId
-	const yamlTask = scanYamlTask(file, content, filePath, keyMappings);
+	const yamlTask = scanYamlTask(content, filePath, keyMappings, file.basename);
 
 	return {
 		filePath, content, keyMappings,
@@ -168,77 +167,15 @@ function incrementPlainCheckboxProgress(progress: PlainCheckboxProgress, complet
  * A file is a YAML-only task if its frontmatter contains an operonId field.
  * (Spec Section 23.7)
  */
-function scanYamlTask(
-	file: TFile,
+export function scanYamlTask(
 	content: string,
 	filePath: string,
 	keyMappings: KeyMapping[],
+	description = '',
 ): YamlTaskData | null {
-	const fm = parseFrontmatterFromContent(content);
-	if (!fm) return null;
-	const reverseMap = buildReverseMapping(keyMappings);
-	let operonId: string | null = yamlOperonIdScalar(fm['operonId']);
-	if (!operonId) {
-		for (const [yamlKey, value] of Object.entries(fm)) {
-			const canonicalKey = reverseMap.get(yamlKey) ?? yamlKey;
-			if (canonicalKey !== 'operonId') continue;
-			operonId = yamlOperonIdScalar(value);
-			if (!operonId) continue;
-			break;
-		}
-	}
-	if (!operonId) return null;
-	if (!isValidOperonId(operonId)) return null;
-
-	// YAML file task description always comes from the file basename.
-	const description = file.basename;
-
-	// Extract canonicalized field values from frontmatter
-	const fieldValues = readYamlFields(fm, keyMappings);
-	fieldValues['operonId'] = operonId;
-
-	// YAML tags are first-class task tags, not a sync field key.
-	delete fieldValues['tags'];
-
-	const rawTags = fm['tags'];
-	let tags: string[] = [];
-	if (Array.isArray(rawTags)) {
-		tags = rawTags.map(tag => String(tag).trim()).filter(Boolean);
-	} else if (typeof rawTags === 'string') {
-		tags = rawTags
-			.split(/[;,]/)
-			.map(tag => tag.trim())
-			.filter(Boolean);
-	}
-
-	return {
-		operonId,
-		description,
-		fieldValues,
-		tags,
-		filePath,
-	};
-}
-
-function yamlOperonIdScalar(value: unknown): string | null {
-	if (typeof value === 'string') return value;
-	if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
-		return String(value);
-	}
-	return null;
-}
-
-function parseFrontmatterFromContent(content: string): Record<string, unknown> | null {
-	const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-	if (!match) return null;
-	try {
-		const parsed: unknown = parseYaml(match[1]);
-		return isRecord(parsed)
-			? parsed
-			: null;
-	} catch {
-		return null;
-	}
+	const task = readYamlTaskSource(content, keyMappings);
+	if (!task || !isValidOperonId(task.operonId)) return null;
+	return { ...task, description, filePath };
 }
 
 /**

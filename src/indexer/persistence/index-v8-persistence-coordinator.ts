@@ -5,6 +5,7 @@ import { getActiveWindow } from '../../core/dom-compat';
 import {
 	buildIndexV8Snapshot,
 	decodeIndexV8Manifest,
+	differsOnlyInSourceStats,
 	getIndexV8CanonicalInstanceKeys,
 	hasValidIndexV8Provenance,
 	IndexV8CodecError,
@@ -40,6 +41,8 @@ const DEFAULT_MAX_DELAY_MS = 10_000;
 const DEFAULT_RETRY_DELAY_MS = 5_000;
 
 interface VerifiedBaseline {
+	/** An optional startup verification must not echo an already reconciled device clock. */
+	peerClock?: boolean;
 	manifest: IndexManifestV8;
 	manifestPayload: string;
 	membership: IndexV8BaselineMembership;
@@ -178,9 +181,8 @@ export class IndexV8PersistenceCoordinator {
 		return this.baseline?.manifestPayload === manifestPayload;
 	}
 
-	async baselineIsCurrent(): Promise<boolean> {
-		return !!this.baseline
-			&& !!await this.store.manifestPayloadMatches?.(this.baseline.manifestPayload);
+	async baselineIsCurrent(payload: string): Promise<boolean> {
+		return !!await this.store.manifestPayloadMatches?.(payload);
 	}
 
 	/** Equal shards preserve duplicate membership. CAS must follow the exact new payload. */
@@ -242,6 +244,9 @@ export class IndexV8PersistenceCoordinator {
 		autoRecovery?: {
 			base: Extract<IndexV8LoadResult, { status: 'loaded' | 'incomplete' }>;
 			assertCurrent: () => void;
+			read: <T>(operation: Promise<T>) => Promise<T>;
+			verify?: (manifestPayload: string) => Promise<void>;
+			markedStartup?: boolean;
 		},
 	): Promise<IndexV8PersistResult> {
 		const recovery = autoRecovery?.base;
@@ -284,20 +289,30 @@ export class IndexV8PersistenceCoordinator {
 				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Startup index is not safe to replace');
 			}
 		}
+		let adoptPeerClock = false;
 		// Local changes may advance our own complete base. Never replace an unfamiliar
 		// peer's snapshot while its Markdown is still arriving, or rewrite a partial one.
 		if (recovery && compiled.status === 'changed' && (recovery.status === 'incomplete'
 			|| !this.baseline
 			|| !sameIndexV8Content(this.baseline.manifest, recovery.manifest))) {
-			throw new IndexV8StorageError('RECOVERY_CONTENT_MISMATCH', 'Markdown does not reproduce the recovery base');
+			const marked = autoRecovery?.markedStartup && this.startupBase?.manifestPayload === recovery.manifestPayload;
+			// A late arrival has the same proof as a live peer. Only its clock may differ.
+			adoptPeerClock = !marked && !!this.baseline;
+			if ((!marked && !adoptPeerClock) || recovery.status !== 'loaded' || compiled.mode !== 'full'
+				|| !differsOnlyInSourceStats(recovery.validatedSnapshot, {
+					manifest: compiled.manifest, shardPayloads: compiled.changedShardPayloads,
+				}, input.sourceStats, adoptPeerClock)) {
+				throw new IndexV8StorageError('RECOVERY_CONTENT_MISMATCH', 'Markdown does not reproduce the recovery base');
+			}
 		}
 		let committed: IndexV8CommitResult | null = null;
 		let { manifest, manifestPayload } = compiled;
 		if (compiled.mode === 'full') {
 			// A retry already validated this complete snapshot and verifies disk again after marker clearance.
-			const active = compiled.status !== 'unchanged' ? null
+			const verifyClock = !recovery && this.baseline?.peerClock && compiled.status === 'changed';
+			const active = compiled.status !== 'unchanged' && !adoptPeerClock && !verifyClock ? null
 				: recovery?.status === 'loaded' && this.runtimePhase === 'recovery-required' ? recovery
-				: await this.store.load?.();
+				: autoRecovery && this.store.load ? await autoRecovery.read(this.store.load()) : await this.store.load?.();
 			if (recovery && active && (active.status !== 'loaded' && active.status !== 'incomplete'
 				|| active.manifestPayload !== recovery.manifestPayload)) {
 				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'V8 recovery base changed during compilation');
@@ -305,9 +320,20 @@ export class IndexV8PersistenceCoordinator {
 			const snapshot = {
 				manifest, manifestPayload, shards: [], shardPayloads: compiled.changedShardPayloads,
 			};
-			if (active?.status === 'loaded' && sameIndexV8Content(manifest, active.manifest)) {
-				await assertIndexV8Parity(input.indexData, active.validatedSnapshot, Date.now(), input.sourceStats, input.nativeSources);
-				if (!await this.store.manifestPayloadMatches?.(active.manifestPayload)) {
+			if (verifyClock) {
+				if (active?.status !== 'loaded' || active.manifestPayload !== this.baseline?.manifestPayload) {
+					throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Peer index changed before verification');
+				}
+				adoptPeerClock = differsOnlyInSourceStats(active.validatedSnapshot, snapshot, input.sourceStats, true);
+			}
+			if (adoptPeerClock && active?.status !== 'loaded') {
+				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Peer index is no longer complete');
+			}
+			if (active?.status === 'loaded' && (adoptPeerClock || sameIndexV8Content(manifest, active.manifest))) {
+				await assertIndexV8Parity(input.indexData, adoptPeerClock ? snapshot : active.validatedSnapshot,
+					Date.now(), input.sourceStats, input.nativeSources);
+				const matches = this.store.manifestPayloadMatches?.(active.manifestPayload);
+				if (!await (matches && autoRecovery ? autoRecovery.read(matches) : matches)) {
 					throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Active V8 snapshot changed during verification');
 				}
 				manifest = active.manifest;
@@ -341,8 +367,12 @@ export class IndexV8PersistenceCoordinator {
 				changedShardPayloads: compiled.changedShardPayloads,
 			});
 		}
+		// A failed marker postflight must never let a later retry overwrite an unfamiliar peer.
+		if (autoRecovery?.verify) await autoRecovery.verify(manifestPayload);
+		autoRecovery?.assertCurrent();
 		this.startupBase = null;
-		this.baseline = { manifestPayload, manifest, membership: compiled.baselineMembership };
+		const peerClock = adoptPeerClock || (compiled.status === 'unchanged' && !!(dirtyBatch.startupStats || this.baseline?.peerClock));
+		this.baseline = { manifestPayload, manifest, membership: compiled.baselineMembership, peerClock };
 		const result: IndexV8PersistResult = {
 			status: committed?.status ?? 'unchanged',
 			mode: compiled.mode,

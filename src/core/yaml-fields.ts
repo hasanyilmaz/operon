@@ -133,9 +133,9 @@ function isReadableYamlCanonicalKey(canonicalKey: string, keyMappings: KeyMappin
 export function readYamlFields(
     frontmatter: Record<string, unknown>,
     keyMappings: KeyMapping[],
+    reverseMap = buildReverseMapping(keyMappings),
 ): Record<string, string> {
     const fields: Record<string, string> = {};
-    const reverseMap = buildReverseMapping(keyMappings);
 
     for (const [yamlKey, val] of Object.entries(frontmatter)) {
         if (yamlKey === 'position') continue; // Obsidian internal

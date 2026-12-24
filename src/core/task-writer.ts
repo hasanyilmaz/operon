@@ -28,6 +28,7 @@ import {
 	YamlFrontmatterFormattingPlan,
 } from './task-writer-yaml';
 import { getManagedYamlAliases, getVisiblePropertyName, normalizeLegacyCreatedDatetime, readLosslessYamlListField } from './yaml-fields';
+import { readYamlOperonId } from './yaml-task-source';
 import { resolveYamlTaskCreatedBackfillValue, resolveYamlTaskEffectiveTimestamps } from './yaml-task-file-stat-sync';
 import { WriteQueue } from '../storage/write-queue';
 import { enginePerfLog, enginePerfNow } from './engine-perf';
@@ -378,7 +379,11 @@ function tryPatchInlineTaskLines(
     for (const field of parsed.fields) {
         const canonicalKey = field.key;
         if (canonicalKey === 'pinned') continue;
-        if (canonicalKey === 'tags') continue;
+        if (canonicalKey === 'tags') {
+            // Only an explicit tag edit replaces both hashtags and inline tag fields.
+            if (!('_tags' in fieldValues)) unmanagedFields.push(field);
+            continue;
+        }
         const fieldType = getManagedTaskFieldType(canonicalKey, keyMappings);
         if (!fieldType || keyMappings.some(mapping => mapping.isSystem === false && mapping.canonicalKey === canonicalKey)) {
             unmanagedFields.push(field);
@@ -473,13 +478,7 @@ export function tryPatchYamlTaskContent(
     }
     const mutable = frontmatter as Record<string, unknown>;
     const operonAliases = getManagedYamlAliases('operonId', keyMappings);
-    const exactIds = operonAliases
-        .filter(key => Object.prototype.hasOwnProperty.call(mutable, key))
-        .map(key => mutable[key])
-        .filter(value => typeof value === 'string' || typeof value === 'number')
-        .map(value => String(value).trim())
-        .filter(Boolean);
-    if (exactIds.length !== 1 || exactIds[0] !== operonId) {
+    if (readYamlOperonId(match[2], mutable, operonAliases, 'write')?.trim() !== operonId) {
         return { ok: false, content, fallbackReason: 'operonId-mismatch' };
     }
     const formattingPlan = applyYamlTaskFieldValues(

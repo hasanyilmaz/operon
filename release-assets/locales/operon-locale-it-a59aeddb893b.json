@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "it",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "Aggiungi sotto-attività-file",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "Ricostruisce V8 a partire dal Markdown canonico.",
       "diagnosticsActionDesc_refresh": "Aggiorna i metadati aggregati senza leggere il contenuto dei frammenti.",
-      "diagnosticsActionDesc_repair": "Concilia il Markdown e ripara la persistenza di V8.",
+      "diagnosticsActionDesc_repair": "Ricostruisce l’indice delle attività a partire dalle note su questo dispositivo. Prima verifica che la sincronizzazione sia terminata e che le note siano aggiornate.",
       "diagnosticsActionDesc_validate": "Legge e convalida l'istantanea V8 attiva e i relativi checksum.",
       "diagnosticsAction_rebuild": "Ricostruisci",
       "diagnosticsAction_refresh": "Aggiorna",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "Frammenti attivi",
       "diagnosticsAverageShardBytes": "Frammento medio",
       "diagnosticsCode_io-error": "Errore I/O temporaneo",
-      "diagnosticsCode_manifest-incomplete": "Manifesto incompleto",
+      "diagnosticsCode_manifest-incomplete": "Mancano uno o più frammenti dell’indice",
       "diagnosticsCode_manifest-invalid": "Manifesto non valido",
       "diagnosticsCode_manifest-missing": "Manifesto mancante",
       "diagnosticsCode_manifest-unsupported": "Manifesto non supportato",
+      "diagnosticsCode_recovery-content-mismatch": "L’indice delle attività e i file Markdown locali non corrispondono",
       "diagnosticsCode_recovery-marker": "Indicatore di ripristino presente",
+      "diagnosticsCode_recovery-read-timeout": "Tempo scaduto durante l’ultima lettura del ripristino automatico",
       "diagnosticsConfirmButton": "Continua",
       "diagnosticsConfirmMessage": "Eseguire {{action}}? Operon applicherà i controlli di sicurezza attuali prima di apportare modifiche.",
       "diagnosticsConfirmTitle": "Conferma manutenzione indice",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "Alterna anteprima discendenti"
     }
   },
-  "sourceVersion": "bc12c3ed0a63d4250375ad8e3c0a33f7741073ded866aca75c0ff293b5281faf"
+  "sourceVersion": "80935108aa159c67fa482cfffe2534137791c20a80392721fb754629d6df8356"
 }

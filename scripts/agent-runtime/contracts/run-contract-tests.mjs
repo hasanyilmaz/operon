@@ -62,6 +62,7 @@ const productionContractImporters = new Set([
 	'src/agent-runtime/runtime/settings-fingerprint.ts',
 	'src/agent-runtime/runtime/settings-freshness.ts',
 	'src/agent-runtime/runtime/coherent-read.ts',
+	'src/agent-runtime/runtime/index-recovery.ts',
 	'src/agent-runtime/runtime/identity-graph-settlement.ts',
 	'src/agent-runtime/runtime/settlement.ts',
 	'src/agent-runtime/runtime/task-creation-adapter.ts',
@@ -526,6 +527,16 @@ function runSemanticContractGuards(fixtures, module, validators) {
 		false,
 		'Unknown error codes must not carry retry authority through the decoder.',
 	);
+	for (const code of ['index-recovering', 'index-review-required']) {
+		assert.deepEqual(module.errorPolicyForCodeV1(code), {
+			code, action: 'do-not-retry', retryable: false, recovery: 'none', exitClass: 'runtime-failure',
+		});
+		assert.equal(module.decodeContractFixtureV1('structured-error', { ...futureError, code }).ok, true);
+		assert.equal(module.decodeContractFixtureV1('structured-error', {
+			...futureError, code, retryable: true, action: 'wait-and-retry',
+		}).ok, false);
+	}
+	assert.equal(module.decodeContractFixtureV1('structured-error', { ...futureError, code: 'live-settling' }).ok, false);
 	const futureCapability = {
 		id: 'future.safe.read',
 		availability: 'available',

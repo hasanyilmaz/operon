@@ -486,9 +486,8 @@ function buildPolicies(
 			...(settings.taskCreatorDefaultFileTemplateId
 				? { defaultFileTemplateId: settings.taskCreatorDefaultFileTemplateId }
 				: {}),
-			// Runtime V1 does not yet own Weekly Notes creation. Project the Plugin-only
-			// destination to its existing explicit-target mode instead of exposing a
-			// catalog value the frozen V1 decoder cannot understand.
+			// The frozen V1 catalog has no weekly value. The configured-default
+			// executor resolves the actual destination from the Plugin settings.
 			inlineTaskSaveMode: settings.inlineTaskSaveMode === 'weekly-notes'
 				? 'ask-every-time'
 				: settings.inlineTaskSaveMode,

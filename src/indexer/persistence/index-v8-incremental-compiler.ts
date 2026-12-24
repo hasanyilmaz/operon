@@ -28,6 +28,7 @@ import {
 
 export interface IndexV8DirtyBatch {
 	sequence: number;
+	startupStats?: ReadonlyMap<string, IndexV8SourceStat>;
 	dirtySourcePaths: ReadonlySet<string>;
 	affectedOperonIds: ReadonlySet<string>;
 	forceFull: boolean;
@@ -247,9 +248,18 @@ export async function compileIndexV8DirtyShards(
 			source.native = input.nativeSources?.get(path);
 			return projectIndexV8Source(source, changes?.canonicalInstanceKeys);
 		});
-		const encoded = await encodeIndexV8Shard(shardId, records);
 		const descriptorIndex = descriptors.findIndex(descriptor => descriptor.shardId === shardId);
 		if (descriptorIndex < 0) throw new IndexV8IncrementalCompileError('SOURCE_INDEX_INCONSISTENT', 'Base descriptor is missing');
+		// During cache reconciliation, keep the verified peer's clock if the entire
+		// shard can be reproduced with its original mtimes. RAM keeps local stamps.
+		const cached = input.dirtyBatch.startupStats;
+		if (cached && records.every(record => !('rescan' in record.native)
+			&& cached.get(record.path)?.sizeBytes === record.sizeBytes)
+			&& records.some(record => cached.get(record.path)!.mtimeMs !== record.mtimeMs)) {
+			const prior = records.map(record => ({ ...record, mtimeMs: cached.get(record.path)!.mtimeMs }));
+			if (shardDescriptorsEqual(descriptors[descriptorIndex], (await encodeIndexV8Shard(shardId, prior)).descriptor)) continue;
+		}
+		const encoded = await encodeIndexV8Shard(shardId, records);
 		if (!shardDescriptorsEqual(descriptors[descriptorIndex], encoded.descriptor)) {
 			descriptors[descriptorIndex] = encoded.descriptor;
 			changedShardPayloads.set(shardId, encoded.payload);

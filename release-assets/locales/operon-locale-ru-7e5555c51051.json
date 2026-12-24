@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ru",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "Добавить файловую подзадачу",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "Перестроить V8 из канонического Markdown.",
       "diagnosticsActionDesc_refresh": "Обновить сводные метаданные без чтения содержимого сегментов.",
-      "diagnosticsActionDesc_repair": "Согласовать Markdown и исправить хранилище V8.",
+      "diagnosticsActionDesc_repair": "Создаёт индекс задач заново на основе заметок на этом устройстве. Сначала убедитесь, что синхронизация завершена и заметки актуальны.",
       "diagnosticsActionDesc_validate": "Прочитать и проверить активный снимок V8 и его контрольные суммы.",
       "diagnosticsAction_rebuild": "Перестроить",
       "diagnosticsAction_refresh": "Обновить",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "Активные сегменты",
       "diagnosticsAverageShardBytes": "Средний сегмент",
       "diagnosticsCode_io-error": "Временная ошибка ввода-вывода",
-      "diagnosticsCode_manifest-incomplete": "Манифест неполный",
+      "diagnosticsCode_manifest-incomplete": "Отсутствуют один или несколько фрагментов индекса",
       "diagnosticsCode_manifest-invalid": "Манифест недействителен",
       "diagnosticsCode_manifest-missing": "Манифест отсутствует",
       "diagnosticsCode_manifest-unsupported": "Манифест не поддерживается",
+      "diagnosticsCode_recovery-content-mismatch": "Индекс задач не совпадает с локальными файлами Markdown",
       "diagnosticsCode_recovery-marker": "Есть маркер восстановления",
+      "diagnosticsCode_recovery-read-timeout": "Истекло время ожидания чтения при автоматическом восстановлении",
       "diagnosticsConfirmButton": "Продолжить",
       "diagnosticsConfirmMessage": "Выполнить {{action}}? Перед изменениями Operon выполнит текущие проверки безопасности.",
       "diagnosticsConfirmTitle": "Подтверждение обслуживания индекса",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "Переключить предпросмотр потомков"
     }
   },
-  "sourceVersion": "54494b45e293e06cd862df1558f64a706c1ba8aa6ab6aa028eadae9406a0904b"
+  "sourceVersion": "665ae6724be4e8c165df4580058ec740ba14f39b9eb181dead75ea41dc6a6c67"
 }

@@ -23,6 +23,8 @@ export type IndexV8DiagnosticsHealthCode =
 	| 'manifest-invalid'
 	| 'manifest-unsupported'
 	| 'io-error'
+	| 'recovery-read-timeout'
+	| 'recovery-content-mismatch'
 	| 'recovery-marker';
 export type IndexV8DiagnosticsManifestStatus =
 	| 'verified'

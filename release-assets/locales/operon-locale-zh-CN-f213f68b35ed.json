@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-CN",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "添加文件子任务",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "从规范 Markdown 重建 V8。",
       "diagnosticsActionDesc_refresh": "刷新汇总元数据，而不读取分片内容。",
-      "diagnosticsActionDesc_repair": "协调 Markdown 并修复 V8 持久化。",
+      "diagnosticsActionDesc_repair": "根据此设备上的笔记重建任务索引。请先确认同步已完成，且笔记为最新版本。",
       "diagnosticsActionDesc_validate": "读取并验证活动 V8 快照及其校验和。",
       "diagnosticsAction_rebuild": "重建",
       "diagnosticsAction_refresh": "刷新",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "活动分片",
       "diagnosticsAverageShardBytes": "平均分片",
       "diagnosticsCode_io-error": "临时 I/O 错误",
-      "diagnosticsCode_manifest-incomplete": "清单不完整",
+      "diagnosticsCode_manifest-incomplete": "缺少一个或多个索引分片",
       "diagnosticsCode_manifest-invalid": "清单无效",
       "diagnosticsCode_manifest-missing": "清单缺失",
       "diagnosticsCode_manifest-unsupported": "清单不受支持",
+      "diagnosticsCode_recovery-content-mismatch": "任务索引与本地 Markdown 文件不一致",
       "diagnosticsCode_recovery-marker": "存在恢复标记",
+      "diagnosticsCode_recovery-read-timeout": "自动恢复时读取索引超时",
       "diagnosticsConfirmButton": "继续",
       "diagnosticsConfirmMessage": "运行 {{action}}？Operon 将在更改前应用当前安全检查。",
       "diagnosticsConfirmTitle": "确认索引维护",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "切换子任务预览"
     }
   },
-  "sourceVersion": "535cceee2108e17bc8b9287b60da68e4b056924bfda2b313af9e5d10ea1431a4"
+  "sourceVersion": "c8e550e0553496271312110f1b2574b8f4f9ccb5225a4f70807b95434d380268"
 }

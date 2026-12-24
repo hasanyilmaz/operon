@@ -1,5 +1,5 @@
 import { restoreNativePropertySource, type NativePropertyInline } from './native-property-persistence';
-import { readParsedInlinePropertyProjection } from '../core/inline-property-source';
+import { applyNativeTextProjection, projectInlineTaskFields } from '../core/inline-property-source';
 import { getNativePropertyIndex, NativePropertyIndex, sameSourceValue, type NativePropertySource } from './native-property-index';
 /**
  * Operon task indexer.
@@ -45,7 +45,6 @@ import {
 } from '../core/engine-perf';
 import { WindowTimeoutHandle, clearWindowTimeout, getOwnerWindow, setWindowTimeout } from '../core/dom-compat';
 import { parseTaskStatsReadModel } from '../core/task-stats-read-model';
-import { isReadableTaskFieldCanonicalKey } from '../core/managed-task-fields';
 import { getManagedYamlAliases } from '../core/yaml-fields';
 import { buildWorkflowStatusSemanticsSignature } from '../core/workflow-status-semantics';
 import {
@@ -156,6 +155,8 @@ export interface IndexRamSettlementSnapshot {
 	ramGeneration: number;
 }
 
+export type IndexRecoveryStatus = 'recovering' | 'review-required';
+
 export type IndexLiveReadAuthorityState =
 	| 'verified'
 	| 'settling'
@@ -169,6 +170,7 @@ export type IndexLiveReadAuthorityState =
  */
 export interface IndexLiveReadAuthoritySnapshot {
 	state: IndexLiveReadAuthorityState;
+	recoveryStatus?: IndexRecoveryStatus;
 	ramGeneration: number;
 	settled: boolean;
 	coherenceBasis: IndexV8RuntimeCoherenceBasis;
@@ -282,6 +284,10 @@ interface IndexRecovery {
 	attempt: number;
 	wait?: { due: number; resume: () => void | Promise<void>; cancel?: () => void };
 	scannedIncomplete: boolean;
+	readTimedOut?: boolean;
+	uncertainClear?: boolean;
+	scan?: { completed: number };
+	sourceRevision?: number;
 	waitingForMarkdown?: string;
 	gap?: Extract<IndexV8LoadResult, { status: 'incomplete' }>;
 }
@@ -336,6 +342,7 @@ export interface IndexV8DirtyBatch {
 
 interface PendingIndexChanges {
 	deferPersistWhile?: () => boolean;
+	startupStats?: ReadonlyMap<string, IndexV8SourceStat>;
 	indexedAtMs: number;
 	dirtySourcePaths: Set<string>;
 	affectedOperonIds: Set<string>;
@@ -459,13 +466,18 @@ export class OperonIndexer {
  private startupScheduledReindex: Set<string> | null = null;
 	private startupV8CommittedAtMs = 0;
 	private startupMarkerRequired = false;
+	private markedStartup?: {
+		manifestPayload?: string;
+		scan?: { built: FullIndexBuild; input: IndexV8PersistenceInput; revision: number; generation: number };
+	};
 	private shuttingDown = false;
 	private recoveryRequired = false;
 	private recoveryStopped = false;
 	private recovery: IndexRecovery | null = null;
 	private sourceNoticeShown = false;
-	private manualNoticeShown = false;
+	private recoveryNeedsReview = false;
 	private lastMarkdownEventAt = 0;
+	private sourceRevision = 0;
 	private syncRecovery: Promise<void> | null = null;
 
 	constructor(
@@ -621,7 +633,13 @@ export class OperonIndexer {
 
 	private async doFullReindex(): Promise<void> {
 		const startTime = enginePerfNow();
+		const startup = this.recovery ? undefined : this.markedStartup;
+		const revision = this.sourceRevision;
 		const built = await this.buildFullIndexState();
+		if (startup && startup === this.markedStartup && !this.recovery) {
+			// Seal native values before publication moves them out of the staged state.
+			startup.scan = { built, input: this.prepareRecoveryInput(built), revision, generation: this.generation + 1 };
+		}
 		await this.publishFullIndex(built, startTime);
 	}
 
@@ -636,7 +654,7 @@ export class OperonIndexer {
 			scanMs,
 		} = built;
 		const secondaryStart = enginePerfNow();
-		staged.secondary.rebuild(staged.tasks);
+		if (this.markedStartup?.scan?.built !== built) staged.secondary.rebuild(staged.tasks);
 		const secondaryMs = enginePerfNow() - secondaryStart;
 		enginePerfLog('secondary.rebuild.full', `${Math.round(secondaryMs)}ms`, `tasks=${staged.tasks.size}`);
 		const commitStartedAt = enginePerfNow();
@@ -695,12 +713,13 @@ export class OperonIndexer {
 		const enumerateMs = enginePerfNow() - enumerateStartedAt;
 
 		const scanStartedAt = enginePerfNow();
+		const progress = recovery?.scan;
 		for (const file of files) {
 			if (edits && edits !== this.startupScan?.paths) break;
 			const path = file.path;
 			if (edits?.has(path)) continue;
 			// A recovery scan must not pair old text with a newer source watermark.
-			const before = recovery && { path: file.path, mtime: file.stat.mtime, size: file.stat.size };
+			const before = (recovery || this.markedStartup) && { path: file.path, mtime: file.stat.mtime, size: file.stat.size };
 			try {
 				await this.indexFile(file, staged, pipelineSnapshot, workflowStatusIdentityIndex, settingsSnapshot.keyMappings, settingsSnapshot);
 			} catch (error) {
@@ -708,10 +727,13 @@ export class OperonIndexer {
 				if (!recovery) throw error;
 				throw new IndexV8StorageError('SOURCE_SCAN_FAILED', 'Could not finish scanning Markdown during recovery');
 			}
-			if (before && (this.recovery !== recovery || before.path !== file.path
+			if (before && ((recovery && (this.recovery !== recovery || recovery.scan !== progress)) || before.path !== file.path
 				|| before.mtime !== file.stat.mtime || before.size !== file.stat.size)) {
-				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Source changed during recovery');
+				if (recovery) throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Source changed during recovery');
+				// Let startup finish and hand the invalidated scan to the protected rebase.
+				this.noteMarkdownEvent();
 			}
+			if (progress) progress.completed++;
 		}
 		const scanMs = enginePerfNow() - scanStartedAt;
 
@@ -737,7 +759,17 @@ export class OperonIndexer {
 			this.markDurableRevisionState('recovery-required');
 			if (markerStatus === 'required') {
 				this.startupMarkerRequired = true;
-				this.indexV8PersistenceCoordinator?.rememberStartupBase?.(await this.validateIndexV8Now());
+				this.markedStartup = {};
+				const loaded = await this.waitForRecovery(null, this.validateIndexV8Now());
+				if (!loaded) {
+					await this.enterRecoveryRequired(new IndexV8StorageError('SOURCE_SCAN_FAILED', 'Marked startup read timed out'),
+						{ source: 'v8-startup' }, 1);
+					return { status: 'missing', fallbackReason: 'recovery-required' };
+				}
+				this.indexV8PersistenceCoordinator?.rememberStartupBase?.(loaded);
+				if (loaded.status === 'loaded' && hasValidIndexV8Provenance(loaded.manifest)) {
+					this.markedStartup = { manifestPayload: loaded.manifestPayload };
+				}
 			} else {
 				this.disableIndexWrites('UNUSABLE_MARKER');
 				this.notifyManualRecovery();
@@ -807,7 +839,7 @@ export class OperonIndexer {
 						if (task.primary.format !== 'inline') return;
 						const parsed = cachedInlineSources.get(task.primary.filePath)?.find(item =>
 							item.operonId === task.operonId && item.lineNumber === task.primary.lineNumber);
-						if (parsed) this.applyNativeTextProjection(task.fieldValues, parsed, settings.keyMappings, settings);
+						if (parsed) applyNativeTextProjection(task.fieldValues, parsed, settings.keyMappings, settings.inlinePropertyDefinitions);
 					};
 					for (const [operonId, task] of decision.tasks) {
 						hydrateText(task);
@@ -1075,11 +1107,23 @@ export class OperonIndexer {
 			await this.awaitTrackedReindexPath(filePath);
 			return;
 		}
-		this.noteMarkdownEvent();
+		// During exact shard restoration this queued refresh already holds RAM settlement.
+		// A buffered edit still invalidates the scan via notePendingSourceChange.
+		const restoring = this.recovery?.gap && this.recovery.scannedIncomplete;
+		if (!restoring) this.noteMarkdownEvent();
 		this.inFlightReindexPaths.add(filePath);
   getNativePropertyIndex(this.app).markPending(filePath);
 		try {
-			await this.enqueueIndexOperation(() => this.doReindexFilePath(filePath, options));
+			await this.enqueueIndexOperation(() => {
+				const scan = this.doReindexFilePath(filePath, options);
+				if (!restoring) return scan;
+				return scan.then(async () => {
+					if (!this.recoveryRequired && !this.isAutomationSourceCurrent(filePath)) {
+						await this.enterRecoveryRequired(new IndexV8StorageError('SOURCE_SCAN_FAILED', 'Queued recovery refresh failed'),
+							{ source: 'v8-sync-recovery' }, 1);
+					}
+				});
+			});
 		} finally {
 			this.finishTrackedReindexPath(filePath);
 		}
@@ -1730,20 +1774,6 @@ export class OperonIndexer {
 		this.scheduleReindex(newPath);
 	}
 
-	/** Reuse typed source data for both fresh scans and rebuildable cache hydration. */
-	private applyNativeTextProjection(fieldValues: Record<string, string>, parsed: NativePropertyInline,
-		keyMappings: KeyMapping[], settings: Pick<OperonSettings, 'inlinePropertyDefinitions'>): void {
-		const mappings = keyMappings.filter(mapping => mapping.isSystem === false && mapping.type === 'text');
-		if (!mappings.length) return;
-		const types = Object.fromEntries(mappings.map(mapping => [mapping.visiblePropertyName, 'text' as const]));
-		for (const property of readParsedInlinePropertyProjection(parsed, types, keyMappings, settings.inlinePropertyDefinitions).properties) {
-			if (property.state === 'valid' && typeof property.value === 'string') {
-				const mapping = mappings.find(item => item.visiblePropertyName === property.sourceName)!;
-				if (isReadableTaskFieldCanonicalKey(mapping.canonicalKey, keyMappings)) fieldValues[mapping.canonicalKey] = property.value;
-			}
-		}
-	}
-
 	// --- Internal Indexing ---
 
 	/**
@@ -1779,22 +1809,7 @@ export class OperonIndexer {
 			scannedIds.add(parsed.operonId);
 
 			const location = inlineLocation(parsed.filePath, parsed.lineNumber);
-			const fieldValues: Record<string, string> = {};
-			const inlineTags = new Set(parsed.tags.map(tag => tag.trim()).filter(Boolean));
-			for (const f of parsed.fields) {
-				const canonicalKey = f.key;
-				if (canonicalKey === 'pinned') continue;
-				if (canonicalKey === 'tags') {
-					for (const tag of f.value.split(/[;,]/)) {
-						const cleaned = tag.trim().replace(/^#/, '');
-						if (cleaned) inlineTags.add(cleaned);
-					}
-					continue;
-				}
-				if (!isReadableTaskFieldCanonicalKey(canonicalKey, keyMappings)) continue;
-				fieldValues[canonicalKey] = f.value;
-			}
-			this.applyNativeTextProjection(fieldValues, parsed, keyMappings, exclusionSettings);
+			const { fieldValues, tags } = projectInlineTaskFields(parsed, keyMappings, exclusionSettings.inlinePropertyDefinitions);
 			const workflowState = resolveWorkflowStatus(pipelines, fieldValues['status'], workflowStatusIdentityIndex);
 			let checkbox = parsed.checkbox;
 			if (workflowState) {
@@ -1809,7 +1824,7 @@ export class OperonIndexer {
 				description: parsed.description,
 				checkbox,
 				fieldValues,
-				tags: Array.from(inlineTags),
+				tags,
 				location,
 				datetimeModified: fieldValues['datetimeModified'] ?? '',
 				plainCheckboxProgress: normalizePlainCheckboxProgress(result.plainCheckboxProgress.byInlineTaskId[parsed.operonId]),
@@ -2089,6 +2104,7 @@ export class OperonIndexer {
 		for (const path of options.dirtySourcePaths ?? []) paths.add(normalizeIndexV8SourcePath(path));
 		this.queuePersistChanges({
 			indexedAtMs: Date.now(),
+			startupStats: options.perfContext?.source === 'v8-startup-reconcile' ? this.startupV8SourceStats ?? undefined : undefined,
 			dirtySourcePaths: paths,
 			deferPersistWhile: options.deferPersistWhile,
 			affectedOperonIds: new Set(options.affectedOperonIds),
@@ -2151,6 +2167,8 @@ export class OperonIndexer {
 			this.pendingPersistData = changes;
 			return;
 		}
+		// Native hydration can queue a refresh just before startup reconciliation.
+		pending.startupStats = changes.startupStats;
 		for (const path of changes.dirtySourcePaths) pending.dirtySourcePaths.add(path);
 		for (const id of changes.affectedOperonIds) pending.affectedOperonIds.add(id);
 		pending.indexedAtMs = Math.max(pending.indexedAtMs, changes.indexedAtMs);
@@ -2275,9 +2293,13 @@ export class OperonIndexer {
 		let primaryResult;
 		let input: IndexV8PrimaryInput;
 		let snapshotBuildMs: number;
-		const sequence = ++this.persistenceSequence;
+		const scan = this.markedStartup?.scan;
+		const sequence = scan?.input.sequence ?? ++this.persistenceSequence;
 		try {
-			input = this.buildPersistenceInput(sequence, signature, changes);
+			if (scan && (scan.revision !== this.sourceRevision || scan.generation !== this.generation)) {
+				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Startup sources changed during the scan');
+			}
+			input = scan?.input ?? this.buildPersistenceInput(sequence, signature, changes);
 			snapshotBuildMs = enginePerfNow() - startedAt;
 			primaryResult = await this.indexV8PersistenceCoordinator.persistPrimary(
 				input,
@@ -2286,6 +2308,7 @@ export class OperonIndexer {
 					dirtySourcePaths: changes.dirtySourcePaths,
 					affectedOperonIds: changes.affectedOperonIds,
 					forceFull: changes.forceFull,
+					startupStats: changes.startupStats,
 				},
 				{
 					sourceInstanceKeys: this.sourceInstanceKeys,
@@ -2400,7 +2423,13 @@ export class OperonIndexer {
 			|| error.code === 'SNAPSHOT_POSTFLIGHT_FAILED';
 	}
 
+	/** A buffered or deferred edit can precede its index operation by several seconds. */
+	notePendingSourceChange(): void {
+		if (this.startupMarkerRequired || this.recovery) this.noteMarkdownEvent();
+	}
+
 	private noteMarkdownEvent(): void {
+		this.sourceRevision++;
 		this.lastMarkdownEventAt = this.indexV8RecoveryScheduler.now();
 	}
 
@@ -2443,23 +2472,54 @@ export class OperonIndexer {
 	}
 
 	/** Only a delay or a read can be abandoned. Never race a rebase, a write or marker clearance. */
-	private async waitForRecovery<T>(recovery: IndexRecovery, operation: Promise<T> | number): Promise<T | undefined> {
+	private async waitForRecovery<T>(recovery: IndexRecovery | null, operation: Promise<T> | number): Promise<T | undefined> {
 		const scheduler = this.indexV8RecoveryScheduler;
 		const delay = typeof operation === 'number';
 		const ms = delay ? operation : INDEX_V8_RETRY_AT_MS[INDEX_V8_RETRY_AT_MS.length - 1];
 		let cancel: (() => void) | undefined;
 		let resume!: () => void;
 		const interrupted = new Promise<undefined>(resolve => { resume = () => resolve(undefined); });
-		recovery.wait = { due: scheduler.now() + ms, resume };
+		if (recovery) recovery.wait = { due: scheduler.now() + ms, resume };
 		try {
 			if (!delay || !scheduler.delay) cancel = scheduler.schedule?.(ms, async () => resume());
-			if (!delay) return await Promise.race([operation, interrupted]);
+			if (!delay) {
+				const result = await Promise.race([operation, interrupted]);
+				if (recovery && result === undefined) recovery.readTimedOut = true;
+				return result;
+			}
 			if (scheduler.delay) await Promise.race([scheduler.delay(ms), interrupted]);
 			else await interrupted;
 			return undefined;
 		} finally {
 			cancel?.();
-			recovery.wait = undefined;
+			if (recovery) recovery.wait = undefined;
+		}
+	}
+
+	/** Bound reads only. A timeout must not be interpreted as a missing marker or a CAS mismatch. */
+	private async readForRecovery<T>(recovery: IndexRecovery | null, read: Promise<T>): Promise<T> {
+		const value = await this.waitForRecovery(recovery, read);
+		if (value === undefined) throw new IndexV8StorageError('SOURCE_SCAN_FAILED', 'Recovery read interrupted');
+		return value;
+	}
+
+	/** One watchdog per scan, never per file. A large vault may need several intervals. */
+	private async scanForRecovery(recovery: IndexRecovery): Promise<FullIndexBuild> {
+		const progress = { completed: 0 };
+		recovery.scan = progress;
+		const scan = this.buildFullIndexState(recovery);
+		try {
+			for (;;) {
+				const completed = progress.completed;
+				const built = await this.waitForRecovery(recovery, scan);
+				if (built) return built;
+				if (this.recovery !== recovery || completed === progress.completed) {
+					throw new IndexV8StorageError('SOURCE_SCAN_FAILED', 'Recovery scan interrupted');
+				}
+				recovery.readTimedOut = false;
+			}
+		} finally {
+			recovery.scan = undefined;
 		}
 	}
 
@@ -2472,9 +2532,20 @@ export class OperonIndexer {
 	private async settleIndexV8Manifest(recovery: IndexRecovery): Promise<Extract<IndexV8LoadResult, { status: 'loaded' }> | null> {
 		if (!this.indexV8Store) return null;
 		let previousPayload: string | null = null;
+		let startup = this.markedStartup;
 		for (const delayMs of INDEX_V8_SETTLE_DELAYS_MS) {
 			await this.waitForRecovery(recovery, delayMs);
 			if (this.recovery !== recovery || this.recoveryRequired) return null;
+			// A full load already validated this marked base. Sample its manifest at the
+			// first delay and still require a complete, quiet load at the next one.
+			if (startup?.manifestPayload && !recovery.gap && this.indexV8Store.manifestPayloadMatches) {
+				const payload = startup.manifestPayload;
+				startup = undefined;
+				const same = await this.waitForRecovery(recovery, this.indexV8Store.manifestPayloadMatches(payload));
+				if (this.recovery !== recovery) return null;
+				if (same) { previousPayload = payload; continue; }
+				this.markedStartup = undefined;
+			}
 			if (recovery.gap && this.indexV8Store.stillMissingShard) {
 				const missing = await this.waitForRecovery(recovery, this.indexV8Store.stillMissingShard(recovery.gap));
 				if (this.recovery !== recovery) return null;
@@ -2483,6 +2554,9 @@ export class OperonIndexer {
 			const loaded = await this.waitForRecovery(recovery, this.indexV8Store.load());
 			if (this.recovery !== recovery) return null;
 			if (!loaded) { previousPayload = null; continue; }
+			if (this.markedStartup && (loaded.status !== 'loaded' || loaded.manifestPayload !== this.markedStartup.manifestPayload)) {
+				this.markedStartup = undefined;
+			}
 			recovery.gap = loaded.status === 'incomplete' ? loaded : undefined;
 			if (loaded.status === 'invalid' || loaded.status === 'unsupported') {
 				throw new IndexV8StorageError('INVALID_SNAPSHOT', `V8 recovery refused ${loaded.status} manifest`);
@@ -2529,13 +2603,14 @@ export class OperonIndexer {
 		perfContext: IndexPerfContext,
 		requestCount: number,
 	): Promise<void> {
+		if (this.markedStartup) this.markedStartup.scan = undefined;
 		const code = error instanceof IndexV8StorageError
 			? error.code
 			: error instanceof Error ? error.name : 'unknown';
 		let markerStatus: 'written' | 'failed' = 'written';
 		let markerErrorCode = '';
 		try {
-			const marker = await this.inspectDurableV8RecoveryMarker();
+			const marker = await this.readForRecovery(this.recovery, this.inspectDurableV8RecoveryMarker());
 			if (marker === 'invalid' || marker === 'io-error') throw new Error('Unusable recovery marker');
 			if (marker === 'missing') await this.persistRecoveryRequiredMarker(perfContext, requestCount, code);
 		} catch (markerError) {
@@ -2564,7 +2639,7 @@ export class OperonIndexer {
 	/** Do not queue a foreground open behind the scan that is restoring trust. */
 	useSourceDuringRecovery(filePath?: string): boolean {
 		if (!this.startupMarkerRequired && !this.recoveryRequired && !this.syncRecovery) return false;
-		if (!this.manualNoticeShown && !this.sourceNoticeShown && !this.shuttingDown) {
+		if (!this.recoveryNeedsReview && !this.sourceNoticeShown && !this.shuttingDown) {
 			this.sourceNoticeShown = true;
 			this.onIndexRecoveryNotice?.('source');
 		}
@@ -2579,12 +2654,13 @@ export class OperonIndexer {
 	}
 
 	private notifyManualRecovery(): void {
-		if (this.manualNoticeShown || this.recoveryStopped) return;
-		this.manualNoticeShown = true;
+		if (this.recoveryNeedsReview || this.recoveryStopped) return;
+		this.recoveryNeedsReview = true;
 		this.onIndexRecoveryNotice?.('manual');
 	}
 
 	private stopRecovery(): void {
+		if (this.markedStartup) this.markedStartup.scan = undefined;
 		const wait = this.recovery?.wait;
 		this.recovery = null;
 		if (wait?.cancel) wait.cancel();
@@ -2621,32 +2697,38 @@ export class OperonIndexer {
 		if (recovery?.wait) this.resumeIndexV8Wait();
 		if (!recovery || !this.recoveryRequired || recovery.wait?.cancel) return;
 		if (this.syncRecovery) return this.syncRecovery;
-		this.syncRecovery = this.probeRecovery(recovery)
-			.catch(error => {
-				if (this.recovery !== recovery) return;
-				if (this.isSyncRecoveryV8Error(error)) {
-					if (recovery.attempt < INDEX_V8_RETRY_AT_MS.length) return;
-				} else {
-					this.stopRecovery();
-				}
-				this.notifyManualRecovery();
-			})
-			.finally(() => { this.syncRecovery = null; });
+		const last = recovery.attempt >= INDEX_V8_RETRY_AT_MS.length;
+		const generation = this.generation;
+		const probe = () => this.probeRecovery(recovery, last).catch(error => {
+			if (this.recovery !== recovery || this.isSyncRecoveryV8Error(error)) return;
+			this.stopRecovery();
+			this.notifyManualRecovery();
+		});
+		this.syncRecovery = probe().then(() => {
+			// A queued edit can invalidate the scan and join this last attempt. Consume it once.
+			if (last && this.recovery === recovery && generation !== this.generation
+				&& recovery.sourceRevision !== undefined && recovery.sourceRevision !== this.sourceRevision) {
+				return probe();
+			}
+		}).finally(() => {
+			this.syncRecovery = null;
+			// Success and cancellation detach this recovery. Leave it active for late sync events.
+			if (last && this.recovery === recovery) this.notifyManualRecovery();
+		});
 		return this.syncRecovery;
 	}
 
-	private async probeRecovery(recovery: IndexRecovery): Promise<void> {
-		const last = recovery.attempt >= INDEX_V8_RETRY_AT_MS.length;
+	private async probeRecovery(recovery: IndexRecovery, last: boolean): Promise<void> {
+		recovery.readTimedOut = false;
+		recovery.sourceRevision = undefined;
 		// Once a gap or a divergent peer is known, never hash the entire index
 		// just to learn that the same input is still missing.
 		const waiting = recovery.waitingForMarkdown;
 		if (waiting && this.indexV8Store?.manifestPayloadMatches) {
 			const matches = await this.waitForRecovery(recovery, this.indexV8Store.manifestPayloadMatches(waiting));
-			if (this.recovery !== recovery || matches === undefined) return;
-			if (matches && recovery.waitingForMarkdown === waiting) {
-				if (last) this.notifyManualRecovery();
-				return;
-			}
+			if (this.recovery !== recovery) return;
+			// A real edit can clear the wait while this read is stalled. Its retry joined this probe.
+			if (matches !== false && recovery.waitingForMarkdown === waiting) return;
 		}
 		if (recovery.gap && (!last || recovery.scannedIncomplete) && this.indexV8Store?.stillMissingShard) {
 			const missing = await this.waitForRecovery(recovery, this.indexV8Store.stillMissingShard(recovery.gap));
@@ -2654,10 +2736,7 @@ export class OperonIndexer {
 		}
 		const base = await this.waitForRecovery(recovery, this.validateIndexV8Now());
 		if (this.recovery !== recovery || !base) return;
-		if (base.status === 'missing' || base.status === 'io-error') {
-			if (last) this.notifyManualRecovery();
-			return;
-		}
+		if (base.status === 'missing' || base.status === 'io-error') return;
 		if (base.status !== 'loaded' && base.status !== 'incomplete'
 			|| !hasValidIndexV8Provenance(base.manifest)) {
 			throw new IndexV8StorageError('INVALID_SNAPSHOT', 'Unsafe V8 recovery base');
@@ -2671,19 +2750,31 @@ export class OperonIndexer {
 	private async reconcileRecoveryBase(base: RecoveryBase, recovery: IndexRecovery): Promise<void> {
 		await this.enqueueIndexOperation(async () => {
 			if (this.recovery !== recovery) return;
-			if (this.recoveryRequired) {
-				if (await this.inspectDurableV8RecoveryMarker() !== 'required') {
+			if (this.recoveryRequired || this.markedStartup) {
+				const marker = await this.readForRecovery(recovery, this.inspectDurableV8RecoveryMarker());
+				if (this.recovery !== recovery) return;
+				if (marker === 'missing' && recovery.uncertainClear) {
+					await this.storage.markIndexV8RecoveryRequired();
+				} else if (marker !== 'required') {
 					throw new IndexV8StorageError('INVALID_SNAPSHOT', 'Recovery marker unavailable');
 				}
-			} else {
-				this.indexV8PersistenceCoordinator!.setRuntimePhase('rebasing');
+				recovery.uncertainClear = false;
 			}
+			if (!this.recoveryRequired) this.indexV8PersistenceCoordinator!.setRuntimePhase('rebasing');
 			if (this.recovery !== recovery) return;
 			if (base.status === 'incomplete') recovery.scannedIncomplete = true;
-			const built = await this.buildFullIndexState(recovery);
+			const startup = this.markedStartup;
+			const scan = startup?.scan;
+			if (startup) startup.scan = undefined;
+			recovery.sourceRevision = this.sourceRevision;
+			const reusable = scan && startup && scan.revision === this.sourceRevision && scan.generation === this.generation
+				&& base.status === 'loaded' && base.manifestPayload === startup.manifestPayload
+				&& this.coherenceBasis === 'verified-full-scan' && !this.startupScheduledReindex?.size
+				&& !this.pendingFiles.size && this.pendingRamOperationCount === 1;
+			const built = reusable ? scan.built : await this.scanForRecovery(recovery);
 			this.assertRecoveryCurrent(recovery, built.indexV8SemanticsSignature);
 			try {
-				await this.persistRecoveredIndex(built, this.prepareRecoveryInput(built), base);
+				await this.persistRecoveredIndex(built, reusable ? scan.input : this.prepareRecoveryInput(built), base);
 			} catch (error) {
 				if (error instanceof IndexV8StorageError && error.code === 'RECOVERY_CONTENT_MISMATCH' && base.status === 'loaded') {
 					recovery.waitingForMarkdown = base.manifestPayload;
@@ -2766,6 +2857,12 @@ export class OperonIndexer {
 		const codes: string[] = [];
 		if (diagnostics.manifestCode) codes.push(diagnostics.manifestCode);
 		if (markerPresent) codes.push('RECOVERY_MARKER_PRESENT');
+		const recovery = this.recovery;
+		if (recovery?.readTimedOut) codes.push('RECOVERY_READ_TIMEOUT');
+		else if (manifestStatus === 'loaded' && recovery?.waitingForMarkdown
+			&& recovery.waitingForMarkdown === diagnostics.inspection.activeManifestPayload) {
+			codes.push('RECOVERY_CONTENT_MISMATCH');
+		}
 		if (maxShardBytes >= 1_000_000 || (activeEntries.length > 0 && maxShardBytes / (activeBytes / activeEntries.length) > 3)) {
 			codes.push('LAYOUT_REVIEW');
 		}
@@ -2863,37 +2960,44 @@ export class OperonIndexer {
 	}
 
 	private assertRecoveryCurrent(recovery: IndexRecovery | null, signature: string): void {
-		if (this.recoveryStopped || this.recovery !== recovery || signature !==
-			buildIndexV8SemanticsSignature(this.storage.getSettings({ committedMappings: true }))) {
+		const revision = recovery ? recovery.sourceRevision : this.markedStartup?.scan?.revision;
+		if (this.recoveryStopped || this.recovery !== recovery
+			|| (revision !== undefined && revision !== this.sourceRevision)
+			|| signature !== buildIndexV8SemanticsSignature(this.storage.getSettings({ committedMappings: true }))) {
 			throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Recovery cancelled or settings changed');
 		}
 	}
 
-	private async clearVerifiedRecoveryMarker(recovery: IndexRecovery | null, signature: string): Promise<void> {
+	private async clearVerifiedRecoveryMarker(recovery: IndexRecovery | null, signature: string, candidate?: string): Promise<void> {
 		const writer = this.indexV8PersistenceCoordinator!;
-		if (await this.inspectDurableV8RecoveryMarker() !== 'required') {
+		const expected = candidate ?? writer.verifiedBaseline?.manifestPayload;
+		const read = <T>(operation: Promise<T>) => this.readForRecovery(recovery, operation);
+		if (await read(this.inspectDurableV8RecoveryMarker()) !== 'required') {
 			throw new IndexV8StorageError('INVALID_SNAPSHOT', 'Recovery marker changed');
 		}
-		if (!await writer.baselineIsCurrent()) {
+		if (!expected || !await read(writer.baselineIsCurrent(expected))) {
 			throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Recovery base changed before marker clearance');
 		}
 		this.assertRecoveryCurrent(recovery, signature);
 		try {
+			if (recovery) recovery.uncertainClear = true;
 			await this.storage.clearIndexV8RecoveryRequired?.();
 			this.assertRecoveryCurrent(recovery, signature);
-			const active = await this.validateIndexV8Now();
-			if (await this.inspectDurableV8RecoveryMarker() !== 'missing') {
+			const active = await read(this.validateIndexV8Now());
+			if (await read(this.inspectDurableV8RecoveryMarker()) !== 'missing') {
 				throw new IndexV8StorageError('INVALID_SNAPSHOT', 'Recovery marker was not cleared');
 			}
-			if (active.status !== 'loaded' || !writer.isVerifiedBaseline(active.manifestPayload)
-				|| !await writer.baselineIsCurrent()) {
+			if (active.status !== 'loaded' || active.manifestPayload !== expected
+				|| !await read(writer.baselineIsCurrent(expected))) {
 				throw new IndexV8StorageError('BASE_SNAPSHOT_CHANGED', 'Recovery snapshot changed after verification');
 			}
 			this.assertRecoveryCurrent(recovery, signature);
 		} catch (error) {
 			// A failed removal may have already deleted the marker.
-			if (await this.inspectDurableV8RecoveryMarker() === 'missing' && !this.recoveryStopped && this.recovery === recovery) {
+			if (await read(this.inspectDurableV8RecoveryMarker()) === 'missing'
+				&& (this.recoveryStopped || this.recovery === recovery)) {
 				await this.storage.markIndexV8RecoveryRequired();
+				if (recovery) recovery.uncertainClear = false;
 			}
 			throw error;
 		}
@@ -2910,23 +3014,30 @@ export class OperonIndexer {
 			dirtySourcePaths: this.pendingPersistData?.dirtySourcePaths ?? new Set<string>(),
 			affectedOperonIds: this.pendingPersistData?.affectedOperonIds ?? new Set<string>(),
 			forceFull: true,
-		}, built.state, base && { base, assertCurrent });
+		}, built.state, base && {
+			base, assertCurrent, markedStartup: base.manifestPayload === this.markedStartup?.manifestPayload,
+			read: operation => this.readForRecovery(recovery, operation),
+			verify: retry || this.startupMarkerRequired ? payload => {
+				if (recovery) recovery.gap = undefined;
+				return this.clearVerifiedRecoveryMarker(recovery, input.indexSemanticsSignature, payload);
+			} : undefined,
+		});
 		if (!base) await this.storage.clearIndexV8RecoveryRequired?.();
-		else if (retry || this.startupMarkerRequired) await this.clearVerifiedRecoveryMarker(recovery, input.indexSemanticsSignature);
 		if (base) assertCurrent();
 		this.discardPendingPersist();
-		this.commitIndexState(built.state);
+		const published = this.tasks === built.state.tasks;
+		if (!published) this.commitIndexState(built.state);
 		this.coherentWorkflowStatusSemanticsSignature = built.workflowStatusSemanticsSignature;
 		this.coherentIndexV8SemanticsSignature = built.indexV8SemanticsSignature;
 		this.lastFullScanAt = input.committedAt;
 		this.markDurableRevisionAvailable(result.snapshotId, result.committedAt);
 		this.coherenceBasis = 'verified-full-scan';
-		this.generation++;
+		if (!published) this.generation++;
 		if (retry) writer.finishVerifiedRecovery();
 		else writer.setRuntimePhase('idle');
 		this.stopRecovery();
 		this.recoveryRequired = false;
-		this.emitIndexReconciliation({ kind: 'full', generation: this.generation });
+		if (!published) this.emitIndexReconciliation({ kind: 'full', generation: this.generation });
 		this.notifyIndexUpdated();
 		return result;
 	}
@@ -3067,6 +3178,12 @@ export class OperonIndexer {
 				.map(task => this.freezeTaskSnapshot(task))
 				.sort((left, right) => left.operonId.localeCompare(right.operonId)),
 		);
+	}
+
+	/** Search physical rows, including non-canonical copies, without allocating a vault-wide snapshot. */
+	findTaskInstance(matches: (task: IndexedTaskInstance) => boolean): IndexedTaskInstance | undefined {
+		for (const task of this.taskInstances.values()) if (matches(task)) return task;
+		return undefined;
 	}
 
 	getTaskInstance(instanceKey: string): IndexedTaskInstance | undefined {
@@ -3333,6 +3450,14 @@ export class OperonIndexer {
 		});
 	}
 
+	/** A final failed probe stays attached for late sync events even after review is needed. */
+	getIndexRecoveryStatus(phase = this.getIndexV8RuntimePhase()): IndexRecoveryStatus | undefined {
+		if (this.recoveryRequired || phase === 'recovery-required') {
+			return this.recovery && !this.recoveryNeedsReview ? 'recovering' : 'review-required';
+		}
+		return this.startupMarkerRequired ? 'recovering' : undefined;
+	}
+
 	/**
 	 * Primitive, frozen admission snapshot for the live Context provider.
 	 * Verified authority requires settled RAM derived from a verified full scan
@@ -3340,11 +3465,11 @@ export class OperonIndexer {
 	 */
 	getLiveReadAuthoritySnapshot(): Readonly<IndexLiveReadAuthoritySnapshot> {
 		const settled = this.isRamSettled();
-		const runtimePhase = this.getIndexV8RuntimePhase();
+		const recoveryStatus = this.shuttingDown ? undefined : this.getIndexRecoveryStatus(this.getIndexV8RuntimePhase());
 		let state: IndexLiveReadAuthorityState;
 		if (this.shuttingDown) {
 			state = 'unloading';
-		} else if (this.startupMarkerRequired || this.recoveryRequired || runtimePhase === 'recovery-required') {
+		} else if (recoveryStatus) {
 			state = 'recovery-required';
 		} else if (!settled) {
 			state = 'settling';
@@ -3355,6 +3480,7 @@ export class OperonIndexer {
 		}
 		return Object.freeze({
 			state,
+			recoveryStatus,
 			ramGeneration: this.generation,
 			settled,
 			coherenceBasis: this.coherenceBasis,
@@ -3659,7 +3785,8 @@ export class OperonIndexer {
 
 	private markDurableRevisionAvailable(snapshotId: string, persistedAt: string): void {
 		this.startupMarkerRequired = false;
-		this.sourceNoticeShown = this.manualNoticeShown = false;
+		this.markedStartup = undefined;
+		this.sourceNoticeShown = this.recoveryNeedsReview = false;
 		this.durableRevisionState = 'available';
 		this.durableV8SnapshotId = snapshotId;
 		this.lastDurableCommittedAt = persistedAt;

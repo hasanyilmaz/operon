@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { creationRequest, recoveryFixture } from '../runtime/index-recovery-fixture';
 import test from 'node:test';
 import {
 	CAPABILITY_REGISTRY_V1,
@@ -960,6 +961,28 @@ test('returns a frozen exact-grant session and does not broaden requested capabi
 		projectedDiagnostics.capabilities.find(capability => capability.id === 'tasks.query')?.availability,
 		undefined,
 	);
+});
+
+test('a granted session reports current recovery and ignores a supplied health sample', async () => {
+	const { core, state } = recoveryFixture();
+	const result = harness({ core }).access(request(['context.build', 'system.diagnostics']));
+	assert.ok(result.ok);
+	const { api } = result;
+	for (state.status of ['recovering', 'review-required'] as const) {
+		const current = await api.system.health();
+		const samples = state.samples;
+		const diagnostics = await Reflect.apply(api.system.diagnostics as (sample: RuntimeHealthV1) => ReturnType<typeof api.system.diagnostics>, api.system, [health()]);
+		assert.equal(state.samples, samples + 1);
+		assert.deepEqual(diagnostics.warnings, current.warnings);
+		assert.deepEqual(diagnostics.health.warnings, current.warnings);
+		assert.equal(diagnostics.health.admission.writes, false);
+		const context = await api.context.build(creationRequest());
+		assert.ok(!context.ok);
+		assert.equal(context.error.code, `index-${state.status}`);
+		assert.equal(context.error.retryable, false);
+		assert.equal(context.error.action, 'do-not-retry');
+		assert.deepEqual(current.warnings, [{ code: context.error.code, message: context.error.reason }]);
+	}
 });
 
 test('gates diagnostics outside the baseline discovery surface', async () => {

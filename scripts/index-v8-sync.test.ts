@@ -13,6 +13,9 @@ import {
 	buildIndexV8Manifest,
 	buildIndexV8Snapshot,
 	decodeIndexV8Manifest,
+	differsOnlyInSourceStats,
+	encodeIndexV8Shard,
+	stableCompactStringify,
 	getIndexV8CanonicalInstanceKeys,
 	projectIndexDataToV8Sources,
 	validateIndexV8Snapshot,
@@ -573,8 +576,8 @@ function syncDevice(adapter: IndexV8MemoryAdapter) {
 		}
 		now = Math.max(now, target);
 	};
-	const edit = (body: string) => {
-		note.text = '---\noperonId: week051\n---\n' + body;
+	const edit = (body: string, yaml = 'operonId: week051') => {
+		note.text = '---\n' + yaml + '\n---\n' + body;
 		file.stat.mtime += 5_000;
 		file.stat.size = note.text.length;
 	};
@@ -1015,6 +1018,7 @@ async function testRecoveryBoundaries(): Promise<void> {
 		equal(d.timers.size, 0);
 		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
 		equal(d.writer.getStatus().enabled, false);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().recoveryStatus, 'review-required', failure);
 		equal(d.marker.status, failure === 'invalid-marker' ? 'invalid' : 'required', failure);
 		if (failure === 'write') {
 			equal(d.adapter.files.has(d.path), false);
@@ -1071,6 +1075,25 @@ async function testRepairRaceAndEdit(): Promise<void> {
 	equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
 	equal(reopened.indexer.getTask('child09')?.primary.filePath, d.file.path);
 	equal(d.counts.scans, 2);
+
+	const interrupted = await stalledDevice();
+	const read = interrupted.app.vault.read.bind(interrupted.app.vault);
+	interrupted.adapter.corruptAfterRename = (path, data) => {
+		if (path === interrupted.path) {
+			interrupted.edit('- [ ] Read interrupted {{operonId:: child09}}');
+			interrupted.app.vault.read = async () => { throw new Error('Queued refresh failed'); };
+			queued = interrupted.indexer.reindexFilePath(interrupted.file.path);
+		}
+		return data;
+	};
+	await interrupted.advance(60_000);
+	await queued;
+	equal(interrupted.marker.status, 'required');
+	equal(interrupted.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
+	interrupted.app.vault.read = read;
+	await interrupted.advance(10_000);
+	equal(interrupted.indexer.getLiveReadAuthoritySnapshot().state, 'verified');
+	check(interrupted.indexer.getTask('child09'));
 }
 
 async function testRecoveryDrift(): Promise<void> {
@@ -1111,6 +1134,211 @@ async function testRecoveryDrift(): Promise<void> {
 			equal((await reopened.indexer.loadCachedIndex()).status, 'loaded');
 			equal(reopened.indexer.getTask('child11')?.primary.filePath, d.file.path);
 		}
+	}
+}
+
+async function testRetrySourceChange(): Promise<void> {
+	for (const complete of [true, false]) {
+		const d = await stalledDevice();
+		if (complete) d.adapter.setFile(d.path, d.payload);
+		const clear = d.storage.clearIndexV8RecoveryRequired;
+		d.storage.clearIndexV8RecoveryRequired = async () => {
+			await clear();
+			d.storage.clearIndexV8RecoveryRequired = clear;
+			d.edit('- [ ] Edited during clearance {{operonId:: child30}}');
+			d.indexer.notePendingSourceChange();
+		};
+		await d.advance(complete ? 10_000 : 60_000);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required', 'do not verify the pre-edit scan');
+		equal(d.marker.status, 'required');
+		equal(d.writer.getStatus().enabled, false);
+		equal(d.adapter.files.get(paths.manifestPath), d.original);
+		await d.indexer.reindexFilePath(d.file.path);
+		await d.advance(20_000);
+		await d.indexer.retryIndexV8Recovery();
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'verified');
+		check(d.indexer.getTask('child30'));
+		equal(d.marker.status, 'missing');
+		equal(d.timers.size, 0);
+	}
+}
+
+async function testFinalRetryQueuedEdit(): Promise<void> {
+	for (const complete of [true, false]) {
+		const d = await stalledDevice();
+		await d.advance(30_000);
+		if (complete) d.adapter.setFile(d.path, d.payload);
+		const notices: string[] = [];
+		d.indexer.onIndexRecoveryNotice = kind => notices.push(kind);
+		const clear = d.storage.clearIndexV8RecoveryRequired;
+		let queued: Promise<void> | undefined;
+		d.storage.clearIndexV8RecoveryRequired = async () => {
+			await clear();
+			d.storage.clearIndexV8RecoveryRequired = clear;
+			d.edit('- [ ] Edited during clearance {{operonId:: child30}}');
+			d.indexer.notePendingSourceChange();
+			queued = d.indexer.reindexFilePath(d.file.path);
+		};
+		await d.advance(30_000);
+		check(queued);
+		await queued;
+		await d.indexer.awaitRamSettlement();
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'verified');
+		check(d.indexer.getTask('child30'));
+		equal(d.marker.status, 'missing');
+		deepEqual(notices, []);
+		equal(d.counts.scans, 3);
+		equal(d.timers.size, 0);
+	}
+}
+
+async function testLatePeerClock(): Promise<void> {
+	for (const different of ['none', 'size', 'task', 'native', 'date', 'interrupted']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const local = syncDevice(adapter);
+		await local.indexer.fullReindex();
+		const peer = syncDevice(adapter);
+		equal((await peer.indexer.loadCachedIndex()).status, 'loaded');
+		const text = '- [ ] Peer {{operonId:: child31}}';
+		const yaml = 'operonId: week051\nVaultLabel: red' + (different === 'date' ? '' : '\ndatetimeModified: 2034-01-01T10:00:00');
+		peer.edit(text, yaml);
+		await peer.indexer.fullReindex();
+		const winner = adapter.files.get(paths.manifestPath)!;
+		adapter.operations.length = 0;
+		await local.indexer.observeIndexV8ManifestChange();
+		await local.advance(60_000);
+		equal(local.counts.scans, 2);
+		equal(local.marker.status, 'required');
+		local.edit(different === 'task' ? text.replace('Peer', 'Edit') : text + (different === 'size' ? '\nMore' : ''),
+			different === 'native' ? yaml.replace('red', 'sky') : yaml);
+		local.file.stat.mtime += 5_000;
+		if (different === 'interrupted') {
+			const clear = local.storage.clearIndexV8RecoveryRequired;
+			local.storage.clearIndexV8RecoveryRequired = async () => {
+				await clear();
+				local.storage.clearIndexV8RecoveryRequired = clear;
+				local.edit('', yaml);
+				local.indexer.notePendingSourceChange();
+			};
+		}
+		await local.indexer.reindexFilePath(local.file.path);
+		await local.indexer.retryIndexV8Recovery();
+		const safe = different === 'none';
+		equal(local.indexer.getLiveReadAuthoritySnapshot().state, safe ? 'verified' : 'recovery-required', different);
+		equal(local.marker.status, safe ? 'missing' : 'required');
+		equal(local.counts.scans, 3);
+		equal(local.timers.size, 0);
+		if (different === 'interrupted') {
+			check(!local.writer.isVerifiedBaseline(winner), 'an interrupted adoption does not own the peer snapshot');
+			await local.indexer.retryIndexV8Recovery();
+			equal(adapter.files.get(paths.manifestPath), winner);
+			equal(local.marker.status, 'required');
+			local.edit(text, yaml);
+			await local.indexer.reindexFilePath(local.file.path);
+			await local.indexer.retryIndexV8Recovery();
+			equal(local.indexer.getLiveReadAuthoritySnapshot().state, 'verified');
+		}
+		if (safe) {
+			check(local.writer.isVerifiedBaseline(winner));
+			check(local.indexer.getTask('child31'));
+			await local.indexer.fullReindex();
+		}
+		equal(adapter.files.get(paths.manifestPath), winner);
+		deepEqual(indexWrites(adapter), [], different);
+	}
+}
+
+async function testRecoveryVerificationTimeouts(): Promise<void> {
+	const initial = new IndexV8MemoryAdapter();
+	await syncDevice(initial).indexer.fullReindex();
+	const restart = syncDevice(initial);
+	restart.marker.status = 'required';
+	const loadCold = restart.store.load.bind(restart.store);
+	let resume!: () => void;
+	const paused = new Promise<void>(resolve => { resume = resolve; });
+	restart.store.load = async () => {
+		restart.store.load = loadCold;
+		await paused;
+		return loadCold();
+	};
+	const pendingLoad = restart.indexer.loadCachedIndex();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	await restart.advance(60_000);
+	equal((await pendingLoad).status, 'missing');
+	equal(restart.indexer.getLiveReadAuthoritySnapshot().recoveryStatus, 'recovering');
+	await restart.indexer.fullReindex();
+	await restart.advance(10_000);
+	equal(restart.indexer.getLiveReadAuthoritySnapshot().state, 'verified');
+	equal(restart.marker.status, 'missing');
+	resume();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	equal(restart.timers.size, 0);
+
+	for (const stage of ['marker', 'scan', 'manifest', 'pre-clear', 'post-clear', 'post-marker', 'twice']) {
+		const d = await stalledDevice();
+		await d.advance(30_000);
+		d.adapter.setFile(d.path, d.payload);
+		const notices: string[] = [];
+		d.indexer.onIndexRecoveryNotice = kind => notices.push(kind);
+		let release!: () => void;
+		const stalled = new Promise<void>(resolve => { release = resolve; });
+		let started!: () => void;
+		const entered = new Promise<void>(resolve => { started = resolve; });
+		const pause = () => { started(); return stalled; };
+		const inspect = d.storage.inspectIndexV8RecoveryRequired;
+		const read = d.app.vault.read.bind(d.app.vault);
+		const load = d.store.load.bind(d.store);
+		const matches = d.store.manifestPayloadMatches.bind(d.store);
+		const current = d.writer.baselineIsCurrent.bind(d.writer);
+		let attempts = 0;
+		d.storage.inspectIndexV8RecoveryRequired = async () => {
+			if (stage === 'twice' && d.marker.status === 'missing' && attempts++ < 2) await pause();
+			if (stage === 'marker' || (stage === 'post-marker' && d.marker.status === 'missing')) {
+				d.storage.inspectIndexV8RecoveryRequired = inspect;
+				await pause();
+			}
+			return inspect();
+		};
+		if (stage === 'scan') d.app.vault.read = async file => { d.app.vault.read = read; await pause(); return read(file); };
+		if (stage === 'manifest') d.store.manifestPayloadMatches = async payload => {
+			d.store.manifestPayloadMatches = matches;
+			await pause();
+			return matches(payload);
+		};
+		if (stage === 'pre-clear') d.writer.baselineIsCurrent = async payload => {
+			d.writer.baselineIsCurrent = current;
+			await pause();
+			return current(payload);
+		};
+		if (stage === 'post-clear') d.store.load = async () => {
+			if (d.marker.status === 'missing') {
+				d.store.load = load;
+				await pause();
+			}
+			return load();
+		};
+		const pending = d.advance(30_000);
+		await entered;
+		await d.advance(60_000);
+		await new Promise<void>(resolve => setImmediate(resolve));
+		if (stage === 'twice') {
+			await d.advance(60_000);
+			await new Promise<void>(resolve => setImmediate(resolve));
+		}
+		deepEqual(notices, ['manual'], stage);
+		await pending;
+		equal(d.marker.status, stage === 'twice' ? 'missing' : 'required');
+		equal(d.indexer.getLiveReadAuthoritySnapshot().recoveryStatus, 'review-required');
+		check((await d.indexer.getIndexV8Diagnostics()).codes.includes('RECOVERY_READ_TIMEOUT'));
+		equal(d.timers.size, 0);
+		await d.indexer.retryIndexV8Recovery();
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'verified');
+		if (stage === 'twice') equal(d.marker.writes, 2, 'restore only after confirming the interrupted removal');
+		release();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		equal(d.marker.status, 'missing');
+		deepEqual(notices, ['manual']);
+		deepEqual(indexWrites(d.adapter), []);
 	}
 }
 
@@ -1274,6 +1502,82 @@ async function testRecoveryWaitLifetime(): Promise<void> {
 	}
 }
 
+async function testRecoveryReadTimeouts(): Promise<void> {
+	for (const scenario of ['early', 'final', 'unload', 'repair', 'late-gap']) {
+		const d = await stalledDevice();
+		const notices: string[] = [];
+		d.indexer.onIndexRecoveryNotice = kind => notices.push(kind);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().recoveryStatus, 'recovering');
+		const gap = scenario === 'late-gap';
+		if (gap) {
+			// Only a previously scanned gap can take the shortcut after the final retry.
+			d.edit('- [ ] Local change {{operonId:: child08}}');
+			await d.indexer.reindexFilePath(d.file.path, { notify: false });
+			await d.advance(60_000);
+		} else if (scenario !== 'early') await d.advance(30_000);
+		deepEqual(notices, gap ? ['manual'] : []);
+		const load = d.store.load.bind(d.store);
+		const missing = d.store.stillMissingShard.bind(d.store);
+		let release!: () => void;
+		const stalled = new Promise<void>(resolve => { release = resolve; });
+		let entered = false;
+		if (gap || scenario === 'early') {
+			d.store.stillMissingShard = async () => {
+				entered = true;
+				d.store.stillMissingShard = missing;
+				await stalled;
+				return true;
+			};
+		} else {
+			d.store.load = async () => {
+				entered = true;
+				d.store.load = load;
+				await stalled;
+				return load();
+			};
+		}
+		const pending = gap ? d.indexer.retryIndexV8Recovery() : d.advance(scenario === 'early' ? 10_000 : 30_000);
+		check(entered, scenario);
+		const before = d.adapter.operations.length;
+		await d.advance(59_999);
+		deepEqual(notices, gap ? ['manual'] : []);
+		if (scenario === 'unload') d.indexer.stopIndexRecoveryOnUnload();
+		else if (scenario === 'repair') equal((await d.indexer.repairIndexV8FromMarkdown()).status, 'applied');
+		else await d.advance(1);
+		await pending;
+		const warned = gap || scenario === 'final';
+		if (scenario !== 'unload') equal(d.indexer.getLiveReadAuthoritySnapshot().recoveryStatus,
+			warned ? 'review-required' : scenario === 'repair' ? undefined : 'recovering', scenario);
+		deepEqual(notices, warned ? ['manual'] : [], scenario);
+		if (scenario !== 'repair') {
+			equal(d.adapter.operations.length, before, 'a timeout or cancellation starts no I/O');
+			equal(d.marker.status, 'required');
+			equal(d.writer.getStatus().enabled, false);
+			deepEqual(indexWrites(d.adapter), []);
+		}
+		equal(d.timers.size, scenario === 'early' ? 1 : 0);
+		if (warned) {
+			const details = await d.indexer.getIndexV8Diagnostics();
+			check(details.codes.includes('RECOVERY_READ_TIMEOUT'));
+			equal(details.health, 'recovery-required');
+		}
+		release();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		deepEqual(notices, warned ? ['manual'] : [], 'late answer is inert');
+		if (scenario === 'unload') continue;
+		if (scenario !== 'repair') {
+			d.adapter.setFile(d.path, d.payload);
+			await Promise.all([d.indexer.retryIndexV8Recovery(), d.indexer.observeIndexV8ManifestChange()]);
+		}
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'verified', scenario);
+		equal(d.indexer.getIndexV8RuntimePhase(), 'idle');
+		equal(d.marker.status, 'missing');
+		equal(d.timers.size, 0);
+		check(!(await d.indexer.getIndexV8Diagnostics()).codes.includes('RECOVERY_READ_TIMEOUT'));
+		deepEqual(notices, warned ? ['manual'] : []);
+	}
+}
+
 async function testRecoveryReadAndShutdown(): Promise<void> {
 	const d = await stalledDevice();
 	d.adapter.setFile(d.path, d.payload);
@@ -1339,6 +1643,244 @@ async function testStartupRebuild(): Promise<void> {
 		}
 		if (reason === 'settings') check(adapter.files.get(paths.manifestPath) !== original);
 		else equal(adapter.files.get(paths.manifestPath), original);
+	}
+}
+
+// A cold session has no verified local base. Neither matching file stats nor
+// identical task counts prove that the local Markdown belongs to the active index.
+async function testMarkedContentDifferences(): Promise<void> {
+	const adapter = new IndexV8MemoryAdapter();
+	const peer = syncDevice(adapter);
+	const first = '- [ ] First {{operonId:: child21}} {{dateDue:: 2026-01-02}}';
+	const second = '- [ ] Other {{operonId:: child22}}';
+	const body = first + '\n' + second;
+	const yaml = 'operonId: week051\nVaultLabel: red';
+	peer.edit(body, yaml);
+	await peer.indexer.fullReindex();
+	const original = new Map(adapter.files);
+	check(peer.indexer.getTask('child21') && peer.indexer.getTask('child22') && peer.indexer.getTask('week051'));
+	const cases = {
+		identical: body,
+		add: body + '\n- [ ] Extra {{operonId:: child23}}',
+		delete: first,
+		move: body,
+		reorder: second + '\n' + first,
+		status: body.replace('[ ]', '[x]'),
+		field: body.replace('2026-01-02', '2026-01-03'),
+		native: body,
+		duplicate: body + '\n' + first,
+		progress: body + '\n    - [x] Plain child',
+		'file-task-mtime': body,
+	};
+	for (const [change, text] of Object.entries(cases)) {
+		const d = syncDevice(adapter);
+		d.edit(text, change === 'native' ? yaml.replace('red', 'sky') : yaml);
+		if (change === 'move') d.file.path = 'Moved/Week.md';
+		// A file task can derive its effective modification timestamp from the
+		// filesystem. This is different from the inline-only mtime benchmark.
+		if (change === 'file-task-mtime') d.file.stat.mtime += 5_000;
+		if (['identical', 'status', 'field', 'native', 'move', 'reorder'].includes(change)) {
+			deepEqual(d.file.stat, peer.file.stat, change);
+		}
+		adapter.operations.length = 0;
+		d.marker.status = 'required';
+		equal((await d.indexer.loadCachedIndex()).status, 'missing', change);
+		await d.indexer.fullReindex();
+		await (d.indexer as unknown as { syncRecovery: Promise<void> | null }).syncRecovery;
+		if (change === 'identical') {
+			equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'verified');
+			equal(d.marker.status, 'missing');
+			deepEqual(indexWrites(adapter), []);
+			deepEqual(adapter.files, original);
+			d.indexer.stopIndexRecoveryOnUnload();
+			continue;
+		}
+		const task = d.indexer.getTask('child21');
+		check(task, change);
+		switch (change) {
+			case 'add': check(d.indexer.getTask('child23')); break;
+			case 'delete': equal(d.indexer.getTask('child22'), undefined); break;
+			case 'move': equal(task.primary.filePath, d.file.path); break;
+			case 'reorder': equal(task.primary.lineNumber, peer.indexer.getTask('child22')?.primary.lineNumber); break;
+			case 'status': equal(task.checkbox, 'done'); break;
+			case 'field': equal(task.fieldValues.dateDue, '2026-01-03'); break;
+			case 'duplicate':
+				equal(d.indexer.getDuplicateInstanceSnapshots('child21').length, 2);
+				equal(d.indexer.taskCount, peer.indexer.taskCount);
+				break;
+			case 'progress': equal(d.indexer.getTask('child22')?.plainCheckboxProgress?.completed, 1); break;
+			case 'file-task-mtime': {
+				const modified = d.indexer.getTask('week051')?.datetimeModified;
+				check(modified && modified !== peer.indexer.getTask('week051')?.datetimeModified);
+				break;
+			}
+			case 'native': {
+				deepEqual(d.indexer.getAllTaskSnapshots(), peer.indexer.getAllTaskSnapshots());
+				const stats = new Map([[d.file.path, { mtimeMs: d.file.stat.mtime, sizeBytes: d.file.stat.size }]]);
+				const native = getNativePropertyIndex(d.app).snapshot(stats).get(d.file.path);
+				check(native && 'file' in native && native.file?.some(([key, value]) => key === 'VaultLabel' && value === 'sky'));
+				break;
+			}
+		}
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required', change);
+		await d.advance(60_000);
+		equal(d.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required', change);
+		equal(d.marker.status, 'required', change);
+		equal(d.writer.getStatus().enabled, false, change);
+		deepEqual(indexWrites(adapter), [], change);
+		deepEqual(adapter.files, original, change);
+		d.indexer.stopIndexRecoveryOnUnload();
+	}
+}
+
+async function testMarkedSourceStats(): Promise<void> {
+	for (const scenario of ['same-second', 'explicit', 'created', 'changed-date', 'changed-native', 'duplicate', 'moved-line', 'settings']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const a = syncDevice(adapter);
+		const b = syncDevice(adapter);
+		const yaml = 'operonId: week051\nVaultLabel: red' + (scenario === 'same-second' ? '' : '\ndatetimeModified: 2034-01-01T10:00:00');
+		const task = '- [ ] Keep {{operonId:: child24}}';
+		const body = scenario === 'duplicate' ? task + '\n' + task : task;
+		a.edit(body, yaml);
+		await a.indexer.fullReindex();
+		const original = adapter.files.get(paths.manifestPath)!;
+		b.edit((scenario === 'moved-line' ? '\n' : '') + body + '\nPlain paragraph.',
+			scenario === 'changed-native' ? yaml.replace('red', 'sky')
+				: scenario === 'changed-date' ? yaml.replace('2034', '2035') : yaml);
+		b.file.stat.mtime += scenario === 'same-second' ? 100 : 5_000;
+		if (scenario === 'created') b.file.stat.ctime += 5_000;
+		if (scenario === 'settings') b.storage.getSettings = () => ({ ...DEFAULT_SETTINGS, excludedFolders: ['Other'] });
+		b.marker.status = 'required';
+		adapter.operations.length = 0;
+		equal((await b.indexer.loadCachedIndex()).status, 'missing');
+		await b.indexer.fullReindex();
+		await (b.indexer as unknown as { syncRecovery: Promise<void> | null }).syncRecovery;
+		const safe = ['same-second', 'explicit', 'duplicate'].includes(scenario);
+		equal(b.indexer.getLiveReadAuthoritySnapshot().state, safe ? 'verified' : 'recovery-required', scenario);
+		equal(b.marker.status, safe ? 'missing' : 'required', scenario);
+		if (safe) {
+			equal(b.counts.reads, 1, scenario);
+			equal(b.timers.size, 0);
+			equal(b.indexer.getTask('week051')?.datetimeModified, a.indexer.getTask('week051')?.datetimeModified);
+			check(b.writer.isVerifiedBaseline(adapter.files.get(paths.manifestPath)!));
+			equal(indexWrites(adapter).filter(op => op === 'process:' + paths.manifestPath).length, 1);
+			if (scenario === 'duplicate') deepEqual(b.indexer.getDuplicateInstanceSnapshots('child24'), a.indexer.getDuplicateInstanceSnapshots('child24'));
+		} else {
+			equal(adapter.files.get(paths.manifestPath), original);
+			deepEqual(indexWrites(adapter), [], scenario);
+		}
+		a.indexer.stopIndexRecoveryOnUnload();
+		b.indexer.stopIndexRecoveryOnUnload();
+	}
+}
+
+async function testMarkedScanRaces(): Promise<void> {
+	const cold = syncDevice(new IndexV8MemoryAdapter());
+	cold.marker.status = 'required';
+	cold.edit('- [ ] Old {{operonId:: child77}}');
+	await cold.indexer.loadCachedIndex();
+	const clear = cold.storage.clearIndexV8RecoveryRequired;
+	cold.storage.clearIndexV8RecoveryRequired = async () => {
+		await clear();
+		cold.storage.clearIndexV8RecoveryRequired = clear;
+		cold.edit('- [ ] New {{operonId:: child77}}');
+		cold.file.stat.mtime -= 5_000;
+		cold.indexer.notePendingSourceChange();
+	};
+	await cold.indexer.fullReindex();
+	equal(cold.indexer.getLiveReadAuthoritySnapshot().state, 'recovery-required');
+	equal(cold.marker.status, 'required');
+	await cold.advance(10_000);
+	equal(cold.indexer.getTask('child77')?.description, 'New');
+	equal(cold.marker.status, 'missing');
+	for (const when of ['first-read', 'buffered-edit', 'at-activation', 'before-clear', 'unload', 'peer', 'lost-shard', 'settings']) {
+		const adapter = new IndexV8MemoryAdapter();
+		const a = syncDevice(adapter);
+		const b = syncDevice(adapter);
+		const yaml = 'operonId: week051\ndatetimeModified: 2034-01-01T10:00:00';
+		const task = '- [ ] Keep {{operonId:: child25}}';
+		a.edit(task, yaml);
+		b.edit(task + '\nExtra text', yaml);
+		await a.indexer.fullReindex();
+		const original = adapter.files.get(paths.manifestPath)!;
+		const peer = (await publishSameContent(adapter, DEVICE_A_TIME)).manifestPayload;
+		adapter.setFile(paths.manifestPath, original);
+		b.marker.status = 'required';
+		await b.indexer.loadCachedIndex();
+		adapter.operations.length = 0;
+		const edit = () => {
+			b.edit(task.replace('Keep', 'Edit') + '\nExtra text', yaml);
+			// A buffered watcher has not scheduled its reindex yet.
+			b.indexer.notePendingSourceChange();
+		};
+		if (when === 'first-read') {
+			const read = b.app.vault.read.bind(b.app.vault);
+			b.app.vault.read = async file => {
+				const text = await read(file);
+				b.app.vault.read = read;
+				b.edit(task.replace('Keep', 'Edit'), yaml);
+				return text;
+			};
+		} else if (when === 'at-activation' || when === 'peer') {
+			adapter.beforeProcess = path => {
+				adapter.beforeProcess = null;
+				if (when === 'peer') adapter.setFile(path, peer);
+				else edit();
+			};
+		} else if (when === 'before-clear' || when === 'unload') {
+			b.storage.clearIndexV8RecoveryRequired = async () => {
+				b.marker.status = 'missing';
+				if (when === 'unload') b.indexer.beginUnload();
+				else edit();
+			};
+		} else {
+			const match = b.store.manifestPayloadMatches.bind(b.store);
+			b.store.manifestPayloadMatches = async payload => {
+				b.store.manifestPayloadMatches = match;
+				if (when === 'buffered-edit') edit();
+				if (when === 'lost-shard') adapter.deleteFile(paths.rootPath + '/' + decodeIndexV8Manifest(original).shards[0].path);
+				if (when === 'settings') {
+					b.storage.getSettings = () => ({ ...DEFAULT_SETTINGS, excludedFolders: ['Other'] });
+					b.indexer.invalidateV8Coherence();
+				}
+				return match(payload);
+			};
+		}
+		await b.indexer.fullReindex();
+		await (b.indexer as unknown as { syncRecovery: Promise<void> | null }).syncRecovery;
+		check(b.indexer.getLiveReadAuthoritySnapshot().state !== 'verified', when);
+		equal(b.marker.status, 'required', when);
+		if (when !== 'before-clear' && when !== 'unload') {
+			equal(adapter.files.get(paths.manifestPath), when === 'peer' ? peer : original, when);
+		}
+		if (when === 'first-read' || when === 'buffered-edit') check(b.counts.reads >= 2, when);
+		a.indexer.stopIndexRecoveryOnUnload();
+		b.indexer.stopIndexRecoveryOnUnload();
+	}
+}
+
+async function testUntrustedSourceStats(): Promise<void> {
+	const d = syncDevice(new IndexV8MemoryAdapter());
+	await d.indexer.fullReindex();
+	const active = await d.store.load();
+	check(active.status === 'loaded');
+	for (const invalid of ['zero-time', 'zero-size', 'rescan']) {
+		const shard = active.shards.find(item => item.sources.length)!;
+		const source = shard.sources[0];
+		const stats = { mtimeMs: source.mtimeMs + 100, sizeBytes: source.sizeBytes };
+		const candidate = await encodeIndexV8Shard(shard.shardId, [{ ...source, ...stats }]);
+		const bad = await encodeIndexV8Shard(shard.shardId, [{
+			...source,
+			...(invalid === 'zero-time' ? { mtimeMs: 0 } : invalid === 'zero-size' ? { sizeBytes: 0 } : { native: { rescan: true as const } }),
+		}]);
+		const replace = (encoded: typeof bad) => buildIndexV8Manifest({
+			...active.manifest, descriptors: active.manifest.shards.map(s => s.shardId === shard.shardId ? encoded.descriptor : s),
+		});
+		const payloads = new Map(active.shards.map(s => [s.shardId, stableCompactStringify(s)]));
+		payloads.set(shard.shardId, bad.payload);
+		const base = await validateIndexV8Snapshot((await replace(bad)).manifestPayload, payloads);
+		const next = { manifest: (await replace(candidate)).manifest, shardPayloads: new Map([[shard.shardId, candidate.payload]]) };
+		equal(differsOnlyInSourceStats(base, next, new Map([[source.path, stats]]), false), false, invalid);
 	}
 }
 
@@ -1768,14 +2310,23 @@ async function run(): Promise<void> {
 	await testRecoverInSession();
 	await testPeerWhileHealthy();
 	await testRecoveryWaitLifetime();
+	await testRecoveryReadTimeouts();
 	await testRecoveryReadAndShutdown();
 	await testStartupRebuild();
+	await testMarkedSourceStats();
+	await testMarkedScanRaces();
+	await testUntrustedSourceStats();
 	await testMarkedRestart();
+	await testMarkedContentDifferences();
 	await testBoundedShardRestoration();
 	await testRecoveryTriggersAndEdits();
 	await testRecoveryBoundaries();
 	await testRepairRaceAndEdit();
 	await testRecoveryDrift();
+	await testRetrySourceChange();
+	await testFinalRetryQueuedEdit();
+	await testLatePeerClock();
+	await testRecoveryVerificationTimeouts();
 	await testPeerBeforeMarkdown('mutation');
 	await testPeerBeforeMarkdown('editor');
 	testCoordinatorRuntimePhases();
@@ -1807,8 +2358,16 @@ async function run(): Promise<void> {
 			'monitor-and-edit-during-commit',
 			'late-shard-recovery-without-restart',
 			'peer-before-markdown-on-monitor-and-cas',
+			'recovery-timeouts-late-events-and-cancellation',
+			'edit-during-marker-clear-on-complete-and-incomplete-retries',
+			'late-peer-clock-adoption-without-changing-remote-content',
+			'recovery-verification-read-timeouts-and-late-results',
 			'temporary-source-read-and-dirty-shutdown',
 			'startup-rebuild-without-duplicate-scan',
+			'marked-restart-content-native-duplicate-and-file-task-drift',
+			'marked-restart-safe-file-and-inline-source-stat-recovery',
+			'marked-restart-scan-edit-activation-clear-unload-and-peer-races',
+			'marked-restart-invalid-stats-and-native-rescan',
 			'bounded-missing-shard-restoration',
 			'event-recovery-markdown-edits-and-notices',
 			'marker-manual-repair-and-unload-boundaries',

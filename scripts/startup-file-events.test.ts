@@ -125,6 +125,7 @@ function normalizationHarness() {
  const old = { operonId: 'task001', fieldValues: { status: 'Project.Done', dateCompleted: '2026-01-01' }, primary: { filePath: file.path, format: 'inline', lineNumber: 0 } };
  let indexed = [old]; const scheduled: string[] = [], writes: any[] = [];
  h.indexer = {
+  notePendingSourceChange: () => { h.pendingChanges = (h.pendingChanges ?? 0) + 1; },
   getAllTasks: () => indexed, secondary: { getTasksInFile: () => new Set(indexed.map(task => task.operonId)) },
   getTask: (id: string) => indexed.find(task => task.operonId === id),
   hasDuplicateOperonIdConflict: () => false, scheduleReindex: (path: string) => scheduled.push(path),
@@ -134,6 +135,15 @@ function normalizationHarness() {
  h.refreshViews = () => {};
  return { h, file, writes, scheduled, old, set indexed(value: any[]) { indexed = value; }, get reads() { return reads; }, get content() { return content; }, set content(value: string) { content = value; } };
 }
+
+test('buffered and deferred edits invalidate startup recovery before the first read', () => {
+ const { h } = normalizationHarness();
+ assert.equal(h.captureStartupFileEvent('Task.md', 'modify'), false);
+ assert.equal(h.pendingChanges, 1);
+ h.startupFileEvents = harness(async () => {}).queue;
+ assert.equal(h.captureStartupFileEvent('Task.md', 'modify'), true);
+ assert.equal(h.pendingChanges, 2);
+});
 
 test('a real edit during index scanning retains old workflow fields for normalization', async () => {
  const f = normalizationHarness(); f.h.startupFileEvents = harness(async () => {}).queue;

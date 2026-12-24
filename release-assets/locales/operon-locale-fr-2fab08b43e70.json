@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "fr",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "Ajouter une sous-tâche-fichier",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "Reconstruit V8 à partir du Markdown canonique.",
       "diagnosticsActionDesc_refresh": "Actualise les métadonnées agrégées sans lire le contenu des fragments.",
-      "diagnosticsActionDesc_repair": "Réconcilie Markdown et répare la persistance de V8.",
+      "diagnosticsActionDesc_repair": "Reconstruit l’index des tâches à partir des notes de cet appareil. Vérifiez d’abord que la synchronisation est terminée et que les notes sont à jour.",
       "diagnosticsActionDesc_validate": "Lit et valide l'instantané V8 actif et ses sommes de contrôle.",
       "diagnosticsAction_rebuild": "Reconstruire",
       "diagnosticsAction_refresh": "Actualiser",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "Fragments actifs",
       "diagnosticsAverageShardBytes": "Fragment moyen",
       "diagnosticsCode_io-error": "Erreur d'E/S temporaire",
-      "diagnosticsCode_manifest-incomplete": "Manifeste incomplet",
+      "diagnosticsCode_manifest-incomplete": "Il manque un ou plusieurs fragments de l’index",
       "diagnosticsCode_manifest-invalid": "Manifeste invalide",
       "diagnosticsCode_manifest-missing": "Manifeste manquant",
       "diagnosticsCode_manifest-unsupported": "Manifeste non pris en charge",
+      "diagnosticsCode_recovery-content-mismatch": "L’index des tâches et les fichiers Markdown locaux ne correspondent pas",
       "diagnosticsCode_recovery-marker": "Marqueur de récupération présent",
+      "diagnosticsCode_recovery-read-timeout": "Le délai de lecture a expiré lors de la récupération automatique",
       "diagnosticsConfirmButton": "Continuer",
       "diagnosticsConfirmMessage": "Exécuter {{action}} ? Operon appliquera les contrôles de sécurité actuels avant toute modification.",
       "diagnosticsConfirmTitle": "Confirmer la maintenance de l'index",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "Basculer l'aperçu des descendants"
     }
   },
-  "sourceVersion": "e6720860e6f34e9005858e9af093f90b9ac73994b1231ba659e9ffdc19f81092"
+  "sourceVersion": "9ee13c2da4ecc828747ed7900aab2fdbb4bca684daaeb2eb36d966cac9cf946d"
 }

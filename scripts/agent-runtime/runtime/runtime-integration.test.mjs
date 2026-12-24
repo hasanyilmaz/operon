@@ -435,7 +435,7 @@ test('file and inline Runtime mutations use the platform-safe canonical vault fe
 	const containment = methodBody(
 		mainSource,
 		'\tprivate async isAgentRuntimeMutationPathContained(',
-		'\n\n\tprivate async resolveAgentRuntimeInlineCreationPath',
+		'\n\n\tprivate async resolveAgentRuntimePeriodicPlacement',
 	);
 	assert.match(
 		containment,
@@ -489,6 +489,6 @@ test('Runtime cursors use the plugin global so closing the active pop-out cannot
 
 test('task Context reads opt into transient RAM settlement without changing other read channels', () => {
  const contextRead = methodBody(mainSource, '\tprivate async executeAgentRuntimeContextRead<T>', '\n\tprivate async readAgentRuntimeTimer');
- assert.match(contextRead, /isReadSettling: \(\) => this\.agentRuntimeContextBridge\?\.isReadSettling\(\) === true/u);
- assert.equal((mainSource.match(/isReadSettling:/gu) ?? []).length, 1);
+ assert.match(contextRead, /readInterruption: \(\) => this\.agentRuntimeContextBridge\?\.readInterruption\(\)/u);
+ assert.equal((mainSource.match(/readInterruption:/gu) ?? []).length, 1);
 });

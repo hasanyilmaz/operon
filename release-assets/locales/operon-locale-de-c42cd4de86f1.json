@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "de",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "Datei-Unteraufgabe hinzufügen",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "V8 aus dem kanonischen Markdown neu aufbauen.",
       "diagnosticsActionDesc_refresh": "Aggregierte Metadaten aktualisieren, ohne Shard-Inhalte zu lesen.",
-      "diagnosticsActionDesc_repair": "Markdown abgleichen und die V8-Persistenz reparieren.",
+      "diagnosticsActionDesc_repair": "Erstellt den Aufgabenindex aus den Notizen auf diesem Gerät neu. Prüfe zuerst, ob die Synchronisierung abgeschlossen ist und die Notizen aktuell sind.",
       "diagnosticsActionDesc_validate": "Den aktiven V8-Snapshot und seine Prüfsummen lesen und validieren.",
       "diagnosticsAction_rebuild": "Neu aufbauen",
       "diagnosticsAction_refresh": "Aktualisieren",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "Aktive Shards",
       "diagnosticsAverageShardBytes": "Durchschnittlicher Shard",
       "diagnosticsCode_io-error": "Temporärer E/A-Fehler",
-      "diagnosticsCode_manifest-incomplete": "Manifest unvollständig",
+      "diagnosticsCode_manifest-incomplete": "Ein oder mehrere Teile des Index fehlen",
       "diagnosticsCode_manifest-invalid": "Manifest ungültig",
       "diagnosticsCode_manifest-missing": "Manifest fehlt",
       "diagnosticsCode_manifest-unsupported": "Manifest nicht unterstützt",
+      "diagnosticsCode_recovery-content-mismatch": "Der Aufgabenindex und die lokalen Markdown-Dateien stimmen nicht überein",
       "diagnosticsCode_recovery-marker": "Wiederherstellungsmarker vorhanden",
+      "diagnosticsCode_recovery-read-timeout": "Zeitüberschreitung beim letzten Lesevorgang der automatischen Wiederherstellung",
       "diagnosticsConfirmButton": "Fortfahren",
       "diagnosticsConfirmMessage": "{{action}} ausführen? Operon wendet vor Änderungen die aktuellen Sicherheitsprüfungen an.",
       "diagnosticsConfirmTitle": "Indexwartung bestätigen",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "Vorschau untergeordneter Aufgaben umschalten"
     }
   },
-  "sourceVersion": "aaf5a350839cefa84a150e484c6bf0ac26386bdc7da4d1b72e0b812a8f2aeff4"
+  "sourceVersion": "7a7134dbe33f4524d420646ac3d02403bc577074eba4b45f60212cb0f354216b"
 }

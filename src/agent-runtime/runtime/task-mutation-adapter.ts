@@ -608,6 +608,7 @@ export interface RuntimeSourceTransitionPreparationV1 {
 		readonly pinned: boolean;
 		readonly updatedAt: string;
 	};
+	readonly deletedParentId?: string;
 	readonly detachedDirectChildren?: readonly {
 		readonly operonId: string;
 		readonly locator: TaskSourceLocatorV1;

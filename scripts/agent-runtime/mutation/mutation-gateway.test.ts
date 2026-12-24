@@ -2703,6 +2703,7 @@ test('same pinned-state plan finalizes an exact after-state without a second wri
 	} as unknown as IndexedDbMutationReceiptStoreV1;
 	const gateway = new RuntimeMutationGatewayV1({
 		isReady: () => true,
+		indexRecoveryStatus: () => 'recovering',
 		sampleContextRevision: () => revision,
 		prepareCreation: async () => preparation(),
 		commitCreation: async () => ({ status: 'failed', groups: [], remainingGroupIds: [] }),
@@ -2912,6 +2913,7 @@ test('unassigned timer preview seals an active-tracker-only target', async () =>
 	};
 	const gateway = new RuntimeMutationGatewayV1({
 		isReady: () => true,
+		indexRecoveryStatus: () => 'review-required',
 		sampleContextRevision: () => revision,
 		prepareCreation: async () => preparation(),
 		commitCreation: async () => ({ status: 'failed', groups: [], remainingGroupIds: [] }),
@@ -2945,6 +2947,7 @@ test('unassigned timer preview seals an active-tracker-only target', async () =>
 	});
 	const preview = await gateway.preview(timerRequest);
 	assert.equal(preview.ok, true);
+	assert.equal((await gateway.preview({ ...timerRequest, spec: { operation: 'stop' } })).ok, true);
 	if (!preview.ok) return;
 	assert.equal(preview.plan.targets[0]?.operonId, undefined);
 	assert.equal(preview.plan.targets[0]?.locator, undefined);

@@ -1,15 +1,13 @@
-import { parseYaml } from 'obsidian';
 import { sha256HexV1 } from '../contracts/v1/canonical';
 import {
 	type SourceRevisionV1,
 	type TaskSourceLocatorV1,
 } from '../contracts/v1/identity';
 import { parseTaskLine } from '../../core/parser';
-import {
-	buildReverseMapping,
-	readLosslessYamlListField,
-	readYamlFields,
-} from '../../core/yaml-fields';
+import { projectInlineTaskFields } from '../../core/inline-property-source';
+import type { InlinePropertyDefinitions } from '../../core/inline-property-definitions';
+import { readLosslessYamlListField } from '../../core/yaml-fields';
+import { parseYamlFrontmatter, readYamlTaskSource } from '../../core/yaml-task-source';
 import { TASK_STATS_CANONICAL_KEYS } from '../../types/keys';
 import type { IndexedTask } from '../../types/fields';
 import type { KeyMapping } from '../../types/settings';
@@ -107,7 +105,7 @@ export class RuntimeSourceHydratorV1 {
 				? { ok: true, value: fields[0].value }
 				: { ok: false };
 		}
-		const frontmatter = parseFrontmatter(options.snapshot.content);
+		const frontmatter = parseYamlFrontmatter(options.snapshot.content)?.values;
 		if (!frontmatter) return { ok: false };
 		return readLosslessYamlListField(
 			frontmatter,
@@ -119,6 +117,7 @@ export class RuntimeSourceHydratorV1 {
 	async resolveTaskAtLocator(options: {
 		locator: TaskSourceLocatorV1;
 		keyMappings: readonly KeyMapping[];
+		inlinePropertyDefinitions?: InlinePropertyDefinitions;
 		resolveCheckbox(statusValue: string): IndexedTask['checkbox'];
 	}): Promise<IndexedTask | null> {
 		const source = await this.reader.read(options.locator.filePath);
@@ -126,20 +125,16 @@ export class RuntimeSourceHydratorV1 {
 		if (options.locator.representation === 'inline') {
 			const line = source.content.split(/\r?\n/u)[options.locator.lineNumber];
 			if (line === undefined) return null;
-			const parsed = parseTaskLine(
-				line,
-				options.locator.lineNumber,
-				options.locator.filePath,
-				[...options.keyMappings],
-			);
+			const mappings = [...options.keyMappings];
+			const parsed = parseTaskLine(line, options.locator.lineNumber, options.locator.filePath, mappings);
 			if (!parsed?.operonId) return null;
-			const fieldValues = Object.fromEntries(parsed.fields.map(field => [field.key, field.value]));
+			const { fieldValues, tags } = projectInlineTaskFields(parsed, mappings, options.inlinePropertyDefinitions);
 			return {
 				operonId: parsed.operonId,
 				description: parsed.description,
 				checkbox: parsed.checkbox,
 				fieldValues,
-				tags: [...parsed.tags],
+				tags,
 				primary: {
 					format: 'inline',
 					filePath: options.locator.filePath,
@@ -149,10 +144,10 @@ export class RuntimeSourceHydratorV1 {
 				tier: parsed.checkbox === 'open' ? 'hot' : 'warm',
 			};
 		}
-		const frontmatter = parseFrontmatter(source.content);
-		if (!frontmatter) return null;
-		const fieldValues = readYamlFields(frontmatter, [...options.keyMappings]);
-		const operonId = fieldValues['operonId']?.trim() ?? '';
+		const task = readYamlTaskSource(source.content, [...options.keyMappings]);
+		if (!task) return null;
+		const { fieldValues, tags } = task;
+		const operonId = task.operonId.trim();
 		if (!operonId) return null;
 		const statusValue = fieldValues['status'] ?? '';
 		return {
@@ -160,7 +155,7 @@ export class RuntimeSourceHydratorV1 {
 			description: fileBasename(options.locator.filePath),
 			checkbox: options.resolveCheckbox(statusValue),
 			fieldValues,
-			tags: normalizeYamlTags(frontmatter['tags']),
+			tags,
 			primary: {
 				format: 'yaml',
 				filePath: options.locator.filePath,
@@ -179,6 +174,7 @@ export class RuntimeSourceHydratorV1 {
 		task: RuntimeSourceTaskV1;
 		keyMappings: readonly KeyMapping[];
 		pipelines: Pipeline[];
+		inlinePropertyDefinitions?: InlinePropertyDefinitions;
 		ramGeneration: number;
 		includeSourceMarkdown: boolean;
 		sourceSnapshot?: RuntimeSourceSnapshotV1 | null;
@@ -215,6 +211,7 @@ export class RuntimeSourceHydratorV1 {
 			options.keyMappings,
 			options.pipelines,
 			options.sourceLines,
+			options.inlinePropertyDefinitions,
 		)) {
 			await this.reader.onMismatch?.(options.task.primary.filePath);
 			return { ok: false, reason: 'source-invalid' };
@@ -284,18 +281,15 @@ function verifyTaskSource(
 	keyMappings: readonly KeyMapping[],
 	pipelines: Pipeline[],
 	sourceLines?: readonly string[],
+	inlinePropertyDefinitions?: InlinePropertyDefinitions,
 ): boolean {
 	if (task.primary.format === 'inline') {
 		const line = readInlineSourceLine(task, content, sourceLines);
 		if (line === undefined) return false;
-		const parsed = parseTaskLine(
-			line,
-			task.primary.lineNumber,
-			task.primary.filePath,
-			[...keyMappings],
-		);
+		const mappings = [...keyMappings];
+		const parsed = parseTaskLine(line, task.primary.lineNumber, task.primary.filePath, mappings);
 		if (!parsed) return false;
-		const sourceFields = Object.fromEntries(parsed.fields.map(field => [field.key, field.value]));
+		const { fieldValues: sourceFields, tags } = projectInlineTaskFields(parsed, mappings, inlinePropertyDefinitions);
 		// Match indexFile: workflow semantics, then terminal dates, override the raw marker.
 		const workflow = resolveWorkflowStatus(pipelines, sourceFields['status']);
 		let checkbox = parsed.checkbox;
@@ -306,25 +300,14 @@ function verifyTaskSource(
 			parsed.operonId !== task.operonId
 			|| parsed.description !== task.description
 			|| checkbox !== task.checkbox
-			|| !sameStringArray(parsed.tags, task.tags)
+			|| !sameStringArray(tags, task.tags)
 		) return false;
 		return sameSourceFieldValues(task.fieldValues, sourceFields);
 	}
-	const frontmatter = parseFrontmatter(content);
-	if (!frontmatter) return false;
-	const reverse = buildReverseMapping([...keyMappings]);
-	let matchingOperonId = false;
-	for (const [propertyName, rawValue] of Object.entries(frontmatter)) {
-		const canonicalKey = reverse.get(propertyName) ?? propertyName;
-		if (canonicalKey !== 'operonId') continue;
-		matchingOperonId = typeof rawValue === 'string' && rawValue.trim() === task.operonId;
-		break;
-	}
-	if (!matchingOperonId) return false;
-	const sourceFields = readYamlFields(frontmatter, [...keyMappings]);
-	const sourceTags = normalizeYamlTags(frontmatter['tags']);
-	return sameSourceFieldValues(task.fieldValues, sourceFields)
-		&& sameStringArray(sourceTags, task.tags)
+	const source = readYamlTaskSource(content, [...keyMappings]);
+	return source !== null && source.operonId.trim() === task.operonId
+		&& sameSourceFieldValues(task.fieldValues, source.fieldValues)
+		&& sameStringArray(source.tags, task.tags)
 		&& task.description === fileBasename(task.primary.filePath);
 }
 
@@ -344,30 +327,6 @@ function sameSourceFieldValues(
 		return false;
 	}
 	return true;
-}
-
-function parseFrontmatter(content: string): Record<string, unknown> | null {
-	const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u);
-	if (!match) return null;
-	try {
-		const parsed: unknown = parseYaml(match[1]);
-		return isPlainRecord(parsed) ? parsed : null;
-	} catch {
-		return null;
-	}
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object'
-		&& value !== null
-		&& !Array.isArray(value)
-		&& Object.getPrototypeOf(value) === Object.prototype;
-}
-
-function normalizeYamlTags(value: unknown): string[] {
-	if (Array.isArray(value)) return value.map(item => String(item).trim()).filter(Boolean);
-	if (typeof value !== 'string') return [];
-	return value.split(/[;,]/u).map(item => item.trim()).filter(Boolean);
 }
 
 function sameStringArray(left: readonly string[], right: readonly string[]): boolean {

@@ -1,3 +1,5 @@
+import type { IndexRecoveryStatus } from '../../indexer/indexer';
+import { indexRecoveryErrorV1 } from './index-recovery';
 import { taskCreationAdvertisementsV1, isTaskCreationCapabilityV1 } from '../extensions/task-creation-v1/contracts';
 import type { TaskCreationRuntimeV1 } from '../extensions/task-creation-v1/gateway';
 import { fileTaskTitlesAdvertisementsV1, isFileTaskTitlesCapabilityV1 } from '../extensions/file-task-titles-v1/contracts';
@@ -102,6 +104,7 @@ export interface RuntimeFacadePortsV1 {
 	checkboxOwnershipReady?(): boolean;
 	beforeHealth?(): Promise<void>;
 	persistencePhase(): V8PersistencePhaseV1;
+	indexRecoveryStatus?(phase: V8PersistencePhaseV1): IndexRecoveryStatus | undefined;
 	revision(): Promise<RuntimeRevisionSnapshotV1 | undefined> | RuntimeRevisionSnapshotV1 | undefined;
 	observedAt?(): string;
 	nativeCliTransportAvailable?(): boolean;
@@ -193,7 +196,9 @@ export function createOperonAgentRuntimeFacadeV1(
 		}
 		let revision: RuntimeRevisionSnapshotV1 | undefined;
 		try {
-			const sampled = await ports.revision();
+			// Sample the synchronous index revision and recovery decision in one turn.
+			const value = ports.revision();
+			const sampled = value && 'then' in value ? await value : value;
 			revision = sampled ? cloneRuntimeRevisionV1(sampled) : undefined;
 			lifecycle.clearError('health-revision');
 		} catch {
@@ -204,8 +209,12 @@ export function createOperonAgentRuntimeFacadeV1(
 			), 'health-revision');
 		}
 		let persistencePhase: V8PersistencePhaseV1 = 'recovery-required';
+		let recovery: IndexRecoveryStatus | undefined;
 		try {
 			persistencePhase = ports.persistencePhase();
+			if (persistencePhase === 'recovery-required' || revision?.contextRevision.index.durable.status === 'recovery-required') {
+				recovery = ports.indexRecoveryStatus?.(persistencePhase);
+			}
 			lifecycle.clearError('health-persistence');
 		} catch {
 			lifecycle.recordError(structuredErrorV1(
@@ -219,6 +228,7 @@ export function createOperonAgentRuntimeFacadeV1(
 		const readAvailable = lifecycle.isReadAvailable();
 		const writeAvailable = lifecycle.isWriteAvailable();
 		const lastError = lifecycle.getLastError();
+		const issue = recovery && phase !== 'unloading' ? indexRecoveryErrorV1(recovery) : undefined;
 		const retryAfterMs = lifecycle.getRetryAfterMs();
 		const base = {
 			apiVersion: RUNTIME_API_VERSION_V1,
@@ -229,13 +239,13 @@ export function createOperonAgentRuntimeFacadeV1(
 			capabilities: capabilitySnapshot,
 			freshness: {
 				source: 'live-runtime' as const,
-				coherence: lastError
+				coherence: lastError || issue
 					? 'unverified' as const
 					: phase === 'ready'
 						? 'verified' as const
 						: readAvailable ? 'settling' as const : 'unverified' as const,
 				observedAt: observeNow(ports),
-				settled: phase === 'ready' && !lastError,
+				settled: phase === 'ready' && !lastError && !issue,
 			},
 			...(revision ? { contextRevision: revision.contextRevision } : {}),
 			admission: {
@@ -243,7 +253,7 @@ export function createOperonAgentRuntimeFacadeV1(
 				writes: writeAvailable,
 			},
 			...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
-			warnings: [],
+			warnings: issue ? [{ code: issue.code, message: issue.reason }] : [],
 		};
 		return lastError
 			? { ...base, ok: false, error: lastError }
@@ -469,9 +479,9 @@ export function createOperonAgentRuntimeFacadeV1(
 		}
 	};
 
-	const diagnostics = async (): Promise<RuntimeDiagnosticsV1> => {
-		const healthSnapshot = await health();
-		const capabilitySnapshot = capabilities();
+	const diagnostics = async (sample?: RuntimeHealthV1): Promise<RuntimeDiagnosticsV1> => {
+		const healthSnapshot = sample ?? await health();
+		const capabilitySnapshot = healthSnapshot.capabilities;
 		let catalogSummary: RuntimeDiagnosticsV1['catalog'];
 		if (ports.catalogSnapshot && isPublished('catalog.read') && lifecycle.isReadAvailable()) {
 			try {
@@ -502,7 +512,7 @@ export function createOperonAgentRuntimeFacadeV1(
 			capabilities: capabilitySnapshot,
 			...(catalogSummary ? { catalog: catalogSummary } : {}),
 			...(transportSummary ? { transport: transportSummary } : {}),
-			warnings: [],
+			warnings: [...healthSnapshot.warnings],
 		};
 	};
 

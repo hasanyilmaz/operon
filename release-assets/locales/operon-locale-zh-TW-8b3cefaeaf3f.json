@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "zh-TW",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "新增檔案子任務",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "從規範 Markdown 重建 V8。",
       "diagnosticsActionDesc_refresh": "刷新彙總元數據，而不讀取分片内容。",
-      "diagnosticsActionDesc_repair": "協調 Markdown 並修復 V8 持久化。",
+      "diagnosticsActionDesc_repair": "使用此裝置上的筆記重建任務索引。請先確認同步已完成，且筆記為最新版本。",
       "diagnosticsActionDesc_validate": "讀取並驗證活動 V8 快照及其校验和。",
       "diagnosticsAction_rebuild": "重建",
       "diagnosticsAction_refresh": "刷新",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "活動分片",
       "diagnosticsAverageShardBytes": "平均分片",
       "diagnosticsCode_io-error": "臨時 I/O 錯誤",
-      "diagnosticsCode_manifest-incomplete": "清單不完整",
+      "diagnosticsCode_manifest-incomplete": "缺少一或多個索引分片",
       "diagnosticsCode_manifest-invalid": "清單無效",
       "diagnosticsCode_manifest-missing": "清單缺失",
       "diagnosticsCode_manifest-unsupported": "清單不受支持",
+      "diagnosticsCode_recovery-content-mismatch": "任務索引與本機 Markdown 檔案不一致",
       "diagnosticsCode_recovery-marker": "存在恢復標記",
+      "diagnosticsCode_recovery-read-timeout": "自動復原時讀取索引逾時",
       "diagnosticsConfirmButton": "繼續",
       "diagnosticsConfirmMessage": "運行 {{action}}？Operon 將在更改前應用当前安全檢查。",
       "diagnosticsConfirmTitle": "确認索引维護",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "切換子任務預覽"
     }
   },
-  "sourceVersion": "e5368e013bc894c6697678171cbe8668df26cd68ab9fc133e6289662e77bfadf"
+  "sourceVersion": "525a0f06f5abb74a8962ec1a0a4f2acae04d721328b4596e1955d52b889a93ce"
 }

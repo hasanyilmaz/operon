@@ -1,4 +1,5 @@
 import { parseIsoDate } from './ui-date-format';
+import { parseYamlFrontmatter } from './yaml-task-source';
 import { TASK_STATS_CANONICAL_KEYS } from '../types/keys';
 import { isRetiredKeyMapping, KeyMapping } from '../types/settings';
 import { buildForwardMapping, buildReverseMapping, getManagedYamlAliases, isManagedYamlCanonicalKey, readYamlFields } from './yaml-fields';
@@ -35,18 +36,6 @@ function escapeRegex(value: string): string {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function parseSimpleYamlScalar(value: string): string | null {
-	const trimmed = value.trim();
-	if (trimmed === '') return '';
-	if (/^[|>]/.test(trimmed)) return null;
-	if (/\s+#/.test(trimmed)) return null;
-	if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
-		return trimmed.slice(1, -1);
-	}
-	if (trimmed.startsWith('[') || trimmed.startsWith('{')) return null;
-	return trimmed;
-}
-
 function parseTopLevelYamlLine(line: string): { key: string; value: string } | null {
 	if (!line.trim() || line.trimStart().startsWith('#')) return null;
 	if (/^[\t ]/.test(line)) return null;
@@ -60,11 +49,18 @@ function parseTopLevelYamlLine(line: string): { key: string; value: string } | n
 	};
 }
 
-function findYamlAliasLines(
+interface YamlAliasLine {
+	index: number;
+	key: string;
+	value: string;
+	quote: string;
+}
+
+function findYamlAliasLine(
 	lines: string[],
 	aliases: Set<string>,
-): { lineIndexes: number[]; fallbackReason: string | null } {
-	const lineIndexes: number[] = [];
+): { match?: YamlAliasLine; fallbackReason?: string } {
+	let match: YamlAliasLine | undefined;
 	for (let index = 0; index < lines.length; index++) {
 		const line = lines[index];
 		const parsed = parseTopLevelYamlLine(line);
@@ -73,27 +69,24 @@ function findYamlAliasLines(
 			const indentedColonIndex = trimmed.indexOf(':');
 			const indentedKey = indentedColonIndex > 0 ? trimmed.slice(0, indentedColonIndex).trim() : '';
 			if (/^[\t ]/.test(line) && aliases.has(indentedKey)) {
-				return { lineIndexes, fallbackReason: 'nested-key' };
+				return { fallbackReason: 'nested-key' };
 			}
 			continue;
 		}
 		// Appending an unquoted alias beside its quoted spelling creates a duplicate key.
 		if (/^['"]/u.test(parsed.key) && (aliases.has(parsed.key.slice(1, -1)) || parsed.key.includes('\\'))) {
-			return { lineIndexes, fallbackReason: 'unsupported-scalar' };
+			return { fallbackReason: 'unsupported-scalar' };
 		}
 		if (!aliases.has(parsed.key)) continue;
-		if (/^[|>]/.test(parsed.value.trim())) {
-			return { lineIndexes, fallbackReason: 'block-scalar' };
-		}
-		if (parseSimpleYamlScalar(parsed.value) === null) {
-			return { lineIndexes, fallbackReason: 'unsupported-scalar' };
-		}
-		lineIndexes.push(index);
+		const raw = parsed.value.trimEnd();
+		if (/^[|>]/.test(raw)) return { fallbackReason: 'block-scalar' };
+		if (raw.startsWith('[') || raw.startsWith('{') || /\s#/u.test(raw)) return { fallbackReason: 'unsupported-scalar' };
+		if (match) return { fallbackReason: 'duplicate-alias' };
+		const first = raw[0];
+		const quote = (first === '"' || first === "'") && raw.endsWith(first) ? first : '';
+		match = { index, key: parsed.key, value: quote ? raw.slice(1, -1) : raw, quote };
 	}
-	if (lineIndexes.length > 1) {
-		return { lineIndexes, fallbackReason: 'duplicate-alias' };
-	}
-	return { lineIndexes, fallbackReason: null };
+	return { match };
 }
 
 // Date.parse also accepts numbers and prose such as "project 2027".
@@ -136,41 +129,53 @@ export function tryPatchAggregateYamlFrontmatter(
 	const forwardMap = buildForwardMapping(keyMappings);
 
 	const operonAliases = new Set(getManagedYamlAliases('operonId', keyMappings));
-	const operonMatch = findYamlAliasLines(lines, operonAliases);
+	const operonMatch = findYamlAliasLine(lines, operonAliases);
 	if (operonMatch.fallbackReason) {
 		return { ok: false, content, fallbackReason: operonMatch.fallbackReason };
 	}
-	if (operonMatch.lineIndexes.length !== 1) {
+	if (!operonMatch.match) {
 		return { ok: false, content, fallbackReason: 'operonId-missing' };
 	}
-	const operonLine = parseTopLevelYamlLine(lines[operonMatch.lineIndexes[0]]);
-	const parsedOperonId = operonLine ? parseSimpleYamlScalar(operonLine.value) : null;
-	if (parsedOperonId !== operonId) {
+	if (operonMatch.match.value !== operonId) {
 		return { ok: false, content, fallbackReason: 'operonId-mismatch' };
 	}
 
 	const nextLines = [...lines];
 	for (const [canonicalKey, value] of Object.entries(payload)) {
-		const serialized = serializeAggregateYamlValue(canonicalKey, value);
+		let serialized = serializeAggregateYamlValue(canonicalKey, value);
 		if (serialized === null) {
 			return { ok: false, content, fallbackReason: 'invalid-value' };
 		}
 		const aliases = new Set(getManagedYamlAliases(canonicalKey, keyMappings));
-		const aliasMatch = findYamlAliasLines(nextLines, aliases);
-		if (aliasMatch.fallbackReason) {
-			return { ok: false, content, fallbackReason: aliasMatch.fallbackReason };
+		const { match: existing, fallbackReason } = findYamlAliasLine(nextLines, aliases);
+		if (fallbackReason) {
+			return { ok: false, content, fallbackReason };
 		}
 
-		const existingIndex = aliasMatch.lineIndexes[0];
-		const existing = existingIndex === undefined ? null : parseTopLevelYamlLine(nextLines[existingIndex]);
-		// An empty header can own a nested sequence. Let the lossless writer inspect it.
-		if (canonicalKey === 'datetimeModified' && existing && !isModifiedTimestamp(existing.value)) {
-			return { ok: false, content, fallbackReason: 'unsupported-scalar' };
+		if (canonicalKey === 'datetimeModified' && existing) {
+			// Validate the decoded scalar once. Keep the original YAML string style on write.
+			if (!isModifiedTimestamp(existing.value)) {
+				return { ok: false, content, fallbackReason: 'unsupported-scalar' };
+			}
+			if (existing.quote) {
+				// Mark only this line in memory. An equal timestamp elsewhere cannot prove ownership.
+				const probe = lines.slice();
+				const token = existing.quote + existing.value + existing.quote;
+				// Even an escaped YAML string cannot contain more characters than the header.
+				const marker = 'x'.repeat(rawFrontmatter.length + 1);
+				probe[existing.index] = probe[existing.index].replace(token, existing.quote + marker + existing.quote);
+				const doc = parseYamlFrontmatter(openingFence + probe.join(newline) + closingFence);
+				if (!doc || doc.values[existing.key] !== marker
+					|| !ownsYamlProperty(doc.values, existing.key, canonicalKey, aliases, buildReverseMapping(keyMappings), keyMappings)) {
+					return { ok: false, content, fallbackReason: 'unsupported-scalar' };
+				}
+				if (serialized) serialized = existing.quote + serialized + existing.quote;
+			}
 		}
 		const yamlKey = existing?.key ?? forwardMap.get(canonicalKey) ?? canonicalKey;
 		const nextLine = serialized ? `${yamlKey}: ${serialized}` : `${yamlKey}:`;
-		if (existingIndex !== undefined) {
-			nextLines[existingIndex] = nextLine;
+		if (existing) {
+			nextLines[existing.index] = nextLine;
 		} else if (serialized) {
 			nextLines.push(nextLine);
 		}
@@ -235,6 +240,19 @@ function resolveManagedCanonicalKey(
 			: mappedKey;
 	}
 	return isManagedYamlCanonicalKey(yamlKey, keyMappings) ? yamlKey : null;
+}
+
+function ownsYamlProperty(
+	frontmatter: Record<string, unknown>,
+	key: string,
+	canonicalKey: string,
+	aliasKeys: Set<string>,
+	reverseMap: Map<string, string>,
+	keyMappings: KeyMapping[],
+): boolean {
+	const aliases = new Set([...aliasKeys].map(name => name.toLowerCase()));
+	return resolveManagedCanonicalKey(key, reverseMap, keyMappings) === canonicalKey
+		&& !Object.keys(frontmatter).some(name => name !== key && aliases.has(name.toLowerCase()));
 }
 
 function buildManagedFieldPayload(
@@ -432,12 +450,8 @@ export function applyYamlTaskFieldValues(
 			...getManagedYamlAliases(canonicalKey, keyMappings),
 			...(existingManagedKeys.get(canonicalKey) ?? []),
 		]);
-		if (mode === 'patch') {
-			const aliases = new Set([...aliasKeys].map(name => name.toLowerCase()));
-			if (resolveManagedCanonicalKey(preferredYamlKey, reverseMap, keyMappings) !== canonicalKey
-				|| Object.keys(frontmatter).some(name => name !== preferredYamlKey && aliases.has(name.toLowerCase()))) {
-				throw new Error('Ambiguous File Task property');
-			}
+		if (mode === 'patch' && !ownsYamlProperty(frontmatter, preferredYamlKey, canonicalKey, aliasKeys, reverseMap, keyMappings)) {
+			throw new Error('Ambiguous File Task property');
 		}
 		const existingValue = pickExistingManagedValue(frontmatter, canonicalKey, aliasKeys, preferredYamlKey);
 		// An automatic timestamp is never authorization to replace unrelated user data.

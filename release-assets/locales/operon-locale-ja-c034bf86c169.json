@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "locale": "ja",
-  "keyCount": 3981,
-  "keyFingerprint": "961dbb9574ae14e9914eb465195e9d7aa1ea3d606fe461e4430c68e52a3d5d6c",
+  "keyCount": 3983,
+  "keyFingerprint": "2763a66a3aba74ce9f311e99739513044facb8d4b04afb1e99f37d5d591f7b23",
   "translations": {
     "buttons": {
       "addFileSubtask": "ファイルサブタスクを追加",
@@ -667,7 +667,7 @@
     "indexStats": {
       "diagnosticsActionDesc_rebuild": "正規の Markdown から V8 を再構築します。",
       "diagnosticsActionDesc_refresh": "シャードの内容を読み取らずに集約メタデータを更新します。",
-      "diagnosticsActionDesc_repair": "Markdown を照合し、V8 の永続化を修復します。",
+      "diagnosticsActionDesc_repair": "この端末のノートからタスクインデックスを再構築します。先に同期が完了し、ノートが最新であることを確認してください。",
       "diagnosticsActionDesc_validate": "アクティブな V8 スナップショットとチェックサムを読み取り、検証します。",
       "diagnosticsAction_rebuild": "再構築",
       "diagnosticsAction_refresh": "更新",
@@ -678,11 +678,13 @@
       "diagnosticsActiveShards": "アクティブなシャード",
       "diagnosticsAverageShardBytes": "平均シャード",
       "diagnosticsCode_io-error": "一時的な入出力エラー",
-      "diagnosticsCode_manifest-incomplete": "マニフェストが不完全です",
+      "diagnosticsCode_manifest-incomplete": "インデックスの一部が見つかりません",
       "diagnosticsCode_manifest-invalid": "マニフェストが無効です",
       "diagnosticsCode_manifest-missing": "マニフェストがありません",
       "diagnosticsCode_manifest-unsupported": "マニフェストは未対応です",
+      "diagnosticsCode_recovery-content-mismatch": "タスクインデックスとローカルの Markdown ファイルが一致しません",
       "diagnosticsCode_recovery-marker": "リカバリーマーカーあり",
+      "diagnosticsCode_recovery-read-timeout": "自動復旧中に読み込みがタイムアウトしました",
       "diagnosticsConfirmButton": "続行",
       "diagnosticsConfirmMessage": "{{action}} を実行しますか？変更前に現在の安全性確認を適用します。",
       "diagnosticsConfirmTitle": "インデックスのメンテナンスを確認",
@@ -4026,5 +4028,5 @@
       "toggleDescendantPreview": "子孫プレビューを切り替え"
     }
   },
-  "sourceVersion": "7924909e5c7f830027d0e26eac1b4e92789ac86a1cdecb9bf16ef1729bdb7a06"
+  "sourceVersion": "15936aab62d489dd01aa50e96ce0ac9bdad42f7a82c65d63e05dc6ff77af508e"
 }

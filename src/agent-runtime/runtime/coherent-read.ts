@@ -83,12 +83,16 @@ export class RuntimeCoherentReadCoordinatorV1 {
 			? { ok: true as const, warnings: [] }
 			: initialAdmission;
 		let admissionWarnings = [...admission.warnings];
+		let checkBeforeProjection = true;
 
 		try {
 			await this.measure(request, 'settings-refresh', undefined, () => (
 				boundary.wait(this.refreshBarrier.run(() => this.ports.refreshSettings()))
 			));
 			if (request.minimumConsistency === 'live-verified') {
+				// Use the first authority sample before waiting on a potentially busy recovery scan.
+				// The bridge still guards the projection itself. Resample if RAM was in motion.
+				checkBeforeProjection = readSettling(request);
 				await this.measure(request, 'pre-read-settlement', undefined, () => (
 					boundary.wait(this.settleBarrier.run(() => this.ports.settle(request.requestId)))
 				));
@@ -120,7 +124,7 @@ export class RuntimeCoherentReadCoordinatorV1 {
 
 		let first;
 		try {
-			first = await this.runAttempt(request, boundary, 1);
+			first = await this.runAttempt(request, boundary, 1, checkBeforeProjection);
 		} catch (error) {
 			return runtimeFailure(error, admissionWarnings, 0);
 		}
@@ -211,6 +215,7 @@ export class RuntimeCoherentReadCoordinatorV1 {
 		request: RuntimeReadRequestV1<T>,
 		boundary: RuntimeReadBoundaryV1,
 		attempt: 1 | 2,
+		checkBeforeProjection = true,
 	): Promise<{
 		before: RuntimeRevisionSnapshotV1;
 		after: RuntimeRevisionSnapshotV1;
@@ -221,7 +226,8 @@ export class RuntimeCoherentReadCoordinatorV1 {
 			attempt,
 			() => boundary.wait(Promise.resolve(this.ports.sampleRevision(request.signal))),
 		));
-		if (request.isReadSettling?.()) return { before, after: before, settling: true };
+		if ((checkBeforeProjection || before.contextRevision.index.durable.status === 'recovery-required')
+			&& readSettling(request)) return { before, after: before, settling: true };
 		const projected = await this.measure(
 			request,
 			'projection',
@@ -235,7 +241,7 @@ export class RuntimeCoherentReadCoordinatorV1 {
 			attempt,
 			() => boundary.wait(Promise.resolve(this.ports.sampleRevision(request.signal))),
 		));
-		if (request.isReadSettling?.()) return { before, after, settling: true };
+		if (readSettling(request)) return { before, after, settling: true };
 		return {
 			before,
 			after,
@@ -296,6 +302,13 @@ function runtimeFailure(
 		warnings,
 		attempts,
 	};
+}
+
+// Recovery is already managed by the indexer. Only RAM settlement spends a retry.
+function readSettling<T>(request: RuntimeReadRequestV1<T>): boolean {
+	const interruption = request.readInterruption?.();
+	if (interruption && interruption !== 'settling') throw new RuntimeReadBoundaryError(interruption);
+	return interruption === 'settling';
 }
 
 function cloneRuntimeValueV1<T>(value: T): T {
