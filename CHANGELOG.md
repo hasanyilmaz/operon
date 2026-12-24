@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The **CLI** and **Developer API** now give consistent recovery guidance when reading or changing tasks. You can still check a completed operation without repeating it.
 - The **CLI** and **Developer API** now preview parent updates in other notes and confirm new subtasks even when the **File Task** header grows. Checking the same plan again keeps a single copy.
 - Fixed recurring tasks failing to save in daily or weekly notes when the repeat series changed between preview and save.
+- Fixed an issue where the **CLI** and **Developer API** could not add a subtask if its parent **File Task** had a quoted last modified date.
 - Fixed **CLI** task creation rejecting your weekly note or using the wrong daily note. With plain `create`, Operon uses the scheduled date, then the start date, then the day you previewed the task. It links only a parent you specify.
 - Fixed inline subtasks landing in a separate note when you create them together with a **File Task** and choose to save them inside it.
 - The **CLI** and **Developer API** can delete a subtask without unlinking it first. Operon checks for new dependencies and running timers before removal and updates the parent totals.
@@ -31,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Validation
 
-- Passed **5,381/5,381** local regression tests. Verified reminders and parent totals with the CLI and Markdown.
+- Passed **5,382/5,382** local regression tests. Verified reminders and parent totals across CLI and Markdown edits.
 
 ## [4.11.2] - 2026-12-23
 

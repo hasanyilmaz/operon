@@ -462,8 +462,8 @@ async function hierarchy(files, targets, mappings = {}) {
 const periodPath = 'Weekly/2026-W52.md';
 const firstParent = '---\noperonId: paren01\nestimate: 300\n---\n## Tasks\n';
 
-async function periodicCreation(note = firstParent, extraFiles = {}, configure) {
-	const f = await fixture([], { [periodPath]: note, ...extraFiles }, false);
+async function periodicCreation(note = firstParent, extraFiles = {}, configure, mappings = {}) {
+	const f = await fixture([], { [periodPath]: note, ...extraFiles }, false, mappings);
 	const { probe, indexer } = f;
 	indexer.getAllOperonIds = () => OperonIndexer.prototype.getAllOperonIds.call(indexer);
 	indexer.getAllTasks = () => OperonIndexer.prototype.getAllTasks.call(indexer);
@@ -593,6 +593,25 @@ test('periodic first child seals the final line and rendered digest after File T
 	assert.equal(result.postflight.status, 'verified');
 	assert.equal((await f.apply(true)).status, 'already-applied');
 	assert.equal(f.stats.writes, 1);
+});
+
+test('periodic creation updates a mapped parent timestamp once and preserves its YAML quoting', async () => {
+	for (const quote of ['', '"', "'"]) {
+		const stamp = '2026-12-01T10:00:00';
+		const note = firstParent.replace('estimate:', 'Updated: ' + quote + stamp + quote + '\nestimate:');
+		const f = await periodicCreation(note, {}, undefined, { datetimeModified: 'Updated' });
+		assert.equal(f.stats.writes, 0);
+		const result = await f.apply();
+		assert.equal(result.status, 'applied', result.error?.reason);
+		assert.equal(result.postflight.status, 'verified');
+		const updated = f.get(parent).datetimeModified;
+		assert.ok(updated && updated !== stamp);
+		assert.ok(f.contents.get(periodPath).includes('\nUpdated: ' + quote + updated + quote + '\n'));
+		assert.equal(f.get(f.plan.createEffects[0].operonId).parentTask, parent);
+		assert.equal(f.get(parent).totalEstimate, '1200');
+		assert.equal((await f.apply(true)).status, 'already-applied');
+		assert.equal(f.stats.writes, 1);
+	}
 });
 
 test('periodic creation includes external ancestors in preview, group revisions and receipt recovery', async () => {

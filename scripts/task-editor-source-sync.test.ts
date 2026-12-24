@@ -16,6 +16,7 @@ import { getTaskRepeatOccurrenceDate } from '../src/systems/recurrence-domain';
 import { buildFollowingOverride, buildRepeatTemporalSnapshotFromFieldValues, hasRepeatTemporalChange, reanchorRepeatTemporalSnapshotToScheduledDate } from '../src/systems/recurrence-edit-scope';
 import { buildDueDateMovePayload } from '../src/ui/calendar/all-day-drag';
 import { TaskWriter } from '../src/core/task-writer';
+import { tryPatchAggregateYamlFrontmatter } from '../src/core/task-writer-yaml';
 import { editorMappedProperties, type FileTaskPropertyChange } from '../src/core/file-task-property-draft';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -1613,6 +1614,27 @@ test('Moving Scheduled checks the source times before shifting them', async () =
   if (ok) assert.match(f.disk(), /datetimeStart: 2026-12-06T09:00:00/);
   else assert.equal(f.disk(), later);
   assert.equal(f.counts().writes, Number(ok));
+ }
+});
+
+test('quoted parent timestamps cannot overwrite other properties or text that looks like a field', () => {
+ for (const [name, header] of [
+  ['Updated', 'Updated: "2026-03-10"\nupdated: other'],
+  ['Updated', '\u00a0Updated: "2026-03-10"'],
+  ['Updated', '? Updated\n: "2026-03-10"\n\u00a0Updated: "2026-03-10"'],
+  ['Updated', '? Updated\n: "x2026-03-10"\n\u00a0Updated: "2026-03-10"'],
+  ['Updated', '? Updated\n: "\\x782026-03-10"\n\u00a0Updated: "2026-03-10"'],
+  ['Updated', 'Updated: \u00a0"2026-03-10"'],
+  ['Updated', 'Meta: {\nUpdated: "2026-03-10"\n}'],
+  ['Updated', 'Text: "first\nUpdated: \'2026-03-10\'\n  last"'],
+  ['dateScheduled', 'dateScheduled: "2026-03-10"'],
+  ['datetimeCreated', 'datetimeCreated: "2026-03-10"'],
+ ]) {
+  const mappings = DEFAULT_SETTINGS.keyMappings.map(m => m.canonicalKey === 'datetimeModified' ? { ...m, visiblePropertyName: name } : m);
+  const content = '---\noperonId: task001\n' + header + '\n---\nBody';
+  const patch = tryPatchAggregateYamlFrontmatter(content, 'task001', { datetimeModified: '2026-03-13T14:00:00' }, mappings);
+  assert.equal(patch.ok, false, header);
+  assert.equal(patch.content, content);
  }
 });
 
