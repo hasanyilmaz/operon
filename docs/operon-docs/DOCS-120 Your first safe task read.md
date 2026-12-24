@@ -2,7 +2,7 @@
 Notes: Read one real task end to end with operon-cli, from health to task get
 Icon: play
 Color: "#059669"
-Updated: 2026-07-30T19:32:00
+Updated: 2026-12-24T11:01:04+01:00
 ---
 
 # Your first safe task read
@@ -13,7 +13,7 @@ This page walks one real read from start to finish: confirm the Runtime is ready
 
 ## Before you begin
 
-You need a verified installation from [[DOCS-119 Install and verify Operon CLI|Install and verify Operon CLI]], with `operon doctor --profile main --live` passing, and Obsidian open so the Runtime is live. If `doctor` is green, you are ready.
+Keep Obsidian open and verify your installation with `operon doctor --profile main --live` as described in [[DOCS-119 Install and verify Operon CLI|Install and verify Operon CLI]].
 
 ## Step 1: Check the Runtime is ready
 
@@ -23,7 +23,7 @@ Never assume the Runtime can be read; ask it.
 operon health --profile main --json
 ```
 
-A healthy result reports that the Runtime is live, that it will admit reads, and how fresh its view of your vault is. If it reports that it is still settling, it also tells you how long to wait before retrying. Reading health first means a later command does not fail for a reason you could have seen up front.
+The Runtime can report `ready` while the task index is recovering. Check `warnings` and `freshness` before relying on a verified read. If you see an index warning, follow [[DOCS-124 Troubleshooting and recovery#Runtime not ready or unavailable|the recovery guidance]].
 
 ## Step 2: See what you can read
 

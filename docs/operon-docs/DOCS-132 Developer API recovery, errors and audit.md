@@ -2,7 +2,7 @@
 Notes: Recover only the same dispatched mutation and interpret Developer API errors, receipts, and redacted audit records
 Icon: shield-alert
 Color: "#059669"
-Updated: 2026-09-28T16:51:05+02:00
+Updated: 2026-12-24T11:01:04+01:00
 ---
 
 # Developer API recovery, errors and audit
@@ -127,6 +127,9 @@ Common actions include:
 | --- | --- |
 | `unsupported-version` | Select a compatible Runtime API range or upgrade |
 | `capability-unavailable` | Rediscover live capabilities |
+| `live-settling` | Wait briefly, then retry as directed |
+| `index-recovering` | Let automatic recovery finish. Do not retry automatically |
+| `index-review-required` | Stop retries. Let sync finish, then review **Index diagnostics** |
 | `authority-insufficient` | Request the exact grant and wait for user approval |
 | `consent-denied` | Stop and do not prompt the same plan again |
 | `audit-unavailable` | Fix the environment before attempting a new write |

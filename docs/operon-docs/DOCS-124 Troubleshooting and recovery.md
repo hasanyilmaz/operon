@@ -2,7 +2,7 @@
 Notes: Symptom-to-action guide for setup, availability, freshness, and uncertain outcomes
 Icon: wrench
 Color: "#059669"
-Updated: 2026-09-28T16:51:05+02:00
+Updated: 2026-12-24T11:01:04+01:00
 ---
 
 # Troubleshooting and recovery
@@ -29,7 +29,11 @@ If a command reports the Runtime is unavailable, read health directly:
 operon health --profile main --json
 ```
 
-The usual causes are Obsidian not running, the Runtime still settling right after startup, or a large reindex in progress. Health tells you whether reads and writes are admitted and, when it is settling, roughly how long to wait. Wait that long and try again. This is a temporary state, not a fault.
+Make sure Obsidian is running. Even when the Runtime reports `ready`, check `warnings` and `freshness` for index issues.
+
+- `live-settling` — Wait for the suggested interval, then retry.
+- `index-recovering` — Operon is recovering the index in the background. Do not retry automatically.
+- `index-review-required` — Let sync finish, then open **Operon: Index diagnostics** and review **Health details**.
 
 ## A request was refused
 
@@ -62,7 +66,7 @@ If a command says a capability is degraded or unavailable, confirm the current p
 operon capabilities --profile main --json
 ```
 
-A degraded capability is available but constrained; an unavailable one cannot run right now. Both are usually tied to Runtime readiness, so the fix is often to wait and retry, exactly as in the availability case. If a capability stays unavailable while health is otherwise good, treat that operation as not offered in this state and defer it.
+A degraded capability has limits. An unavailable one cannot run right now. Follow the reported action and defer the operation if the capability remains unavailable.
 
 Some newer write features, such as compact creation with reminders or recurrence, relationship replacement, source transitions, timer-session edits, and Daily/Weekly periodic routing, are additionally gated behind matching advertised capabilities. If the CLI and Operon disagree, the command fails closed before touching any task, note, setting, template, or registry state rather than acting on a half-supported feature. Bring both sides to a compatible version and confirm the required capability with `operon capabilities --json`.
 
@@ -70,7 +74,7 @@ For periodic creation the required capabilities are `tasks.create.periodic-note.
 
 ## Stale or unexpected data
 
-If a read looks older than you expect, check its freshness, the "as of" moment in the result. Right after edits, an eligible read can wait briefly and retry while the RAM index settles, within the request deadline. If the result still looks stale or the read cannot verify its source, try a fresh read first. If data still looks wrong after the Runtime reports it is ready, rebuild the index from inside Obsidian and read again; see [[DOCS-091 Rebuild full index|Rebuild full index]]. Reads are safe to repeat, so re-reading is always a reasonable first move.
+Check the result’s freshness. Right after an edit, eligible reads can wait briefly for the index to catch up. If tasks still look out of date after sync and recovery finish, see [[DOCS-091 Rebuild full index|when to rebuild the index]].
 
 ## Vault moved or identity changed
 
@@ -86,7 +90,7 @@ The platform section of `doctor` shows the current transport status. macOS is su
 
 ## Reading exit codes
 
-Every command sets an exit code. For scripting, branch on the code, not the text:
+Use the exit code to identify the failure category and the structured error to choose the next step.
 
 - `0` success
 - `2` usage error
@@ -96,7 +100,7 @@ Every command sets an exit code. For scripting, branch on the code, not the text
 - `70` internal error
 - `130` interrupted before dispatch, with no uncertain outcome
 
-The full, authoritative list lives in [[DOCS-125 CLI contract and discovery reference|CLI contract and discovery reference]]. A `3` says a read or preview dependency is temporarily unavailable. A `4` says to fix the request, capability, authority, or policy condition. Exit `130` applies only when interruption happened before dispatch and no mutation outcome is uncertain. Once apply may have been dispatched, interruption, timeout, or transport loss uses exit `5` with `outcome-unknown` and same-plan recovery.
+See [[DOCS-125 CLI contract and discovery reference|CLI contract and discovery reference]] for the full list. With `4`, check the request, capability, permissions, or policy. If an apply may have started, a timeout, interruption, or lost connection returns `5` with `outcome-unknown`. Recover the same plan.
 
 ## Did it apply, or only preview?
 
@@ -136,7 +140,7 @@ Long note paths no longer exceed the length limit of Runtime-generated transacti
 
 The rules are simple and worth internalizing:
 
-- **Reads** can be retried freely; they change nothing.
+- **Reads** should be retried automatically only when the error allows it.
 - **A raw apply** is never automatically retried. Fix the cause and preview again.
 - **An uncertain apply** is recovered with `plan recover`, not re-issued from scratch.
 - **An interrupted pre-dispatch command** can end with exit `130` and has nothing to recover.
@@ -145,9 +149,9 @@ The rules are simple and worth internalizing:
 
 ## FAQ
 
-**What separates exit `3`, `5`, and `130`?** They answer different questions. `3` means the operation could not start, so trying later is reasonable. `5` means an apply may already have been dispatched and the result is not certain, so recovery is the next step rather than a retry. `130` appears only when a command was interrupted before dispatch, which is why it is safe: nothing was in flight to leave behind.
+**What separates exit `3`, `5`, and `130`?** `3` means a dependency was unavailable. `5` means a Runtime failure, which can occur even before a plan exists. Check the error code before starting recovery. `130` means the command was interrupted before dispatch.
 
-**Do I have to guess which errors are worth retrying?** No, and you should not. The manifest publishes an error registry that states, for each error code, whether it is retryable, what action it expects, whether recovery applies, and which exit code it maps to. Read that once with `operon manifest --json` and let your scripts branch on it instead of on message text.
+**How do I know whether to retry?** Check `retryable` and `action` in the structured error. If you don’t recognize a code, stop and inspect it.
 
 **What happens if I miss the 24-hour recovery window?** The stored record is removed and the plan reports as expired. Recovery evidence is deliberately not kept forever, so an uncertain outcome should be resolved the same day rather than left. After that point the honest move is to read the current state of the task and decide from what is actually there.
 

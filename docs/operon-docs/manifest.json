@@ -274,8 +274,8 @@
     },
     {
       "path": "DOCS-054 Missing tasks.md",
-      "sha256": "d7420c431179e72061b1735e9c6c9186a43099d87be87277d71f23f3788b2faa",
-      "bytes": 4554
+      "sha256": "2178406ffa490ad9b684407e03612ff5efe6a6592c6446a4f25cb28dcf9598cf",
+      "bytes": 4415
     },
     {
       "path": "DOCS-055 Duplicate IDs.md",
@@ -459,8 +459,8 @@
     },
     {
       "path": "DOCS-091 Rebuild full index.md",
-      "sha256": "f88e87af6da67e3a97bdf13c25a9d1eae1d8ec5fea4846967569312a3c772516",
-      "bytes": 2487
+      "sha256": "4600c0ede336b341efb8dc22b1bb37451f763e225854dc4ddb59c108398a8fd7",
+      "bytes": 2350
     },
     {
       "path": "DOCS-092 Show index stats.md",
@@ -604,8 +604,8 @@
     },
     {
       "path": "DOCS-120 Your first safe task read.md",
-      "sha256": "50bc17dccfdfdc5018d0b842d7d882571c1150473ba3b6cac90fbc26ca229a60",
-      "bytes": 7439
+      "sha256": "10f8c0b3d6d9aabfa1ed0533cb686dc9373a62fc9fb06b99c115e57f913bb443",
+      "bytes": 7341
     },
     {
       "path": "DOCS-121 Reading tasks and building context.md",
@@ -614,8 +614,8 @@
     },
     {
       "path": "DOCS-122 Changing tasks safely.md",
-      "sha256": "dc727215c2cc37ac316f751340595f3af4637107c4da830f8e1b07772dd1921e",
-      "bytes": 11859
+      "sha256": "5b7ef40d5ba5108dcdc3bdbf6a6f7938b05e6bac1b6f685d11e476b9d4294604",
+      "bytes": 12026
     },
     {
       "path": "DOCS-123 Security and trust boundaries.md",
@@ -624,8 +624,8 @@
     },
     {
       "path": "DOCS-124 Troubleshooting and recovery.md",
-      "sha256": "568dcd9a5f3c9b6e9abecf92633f9fe7f247285082f95c47ec005531c4a3166f",
-      "bytes": 14658
+      "sha256": "9c07fbc7f0e9a7c890b92ca2f56b4bb21dd4c222a03be1e72c657e88b31a9f04",
+      "bytes": 13726
     },
     {
       "path": "DOCS-125 CLI contract and discovery reference.md",
@@ -664,8 +664,8 @@
     },
     {
       "path": "DOCS-132 Developer API recovery, errors and audit.md",
-      "sha256": "55e34b3b1b821a22e24d48f6bd6b36a460a13e816c6f8597ce0b90087f03198a",
-      "bytes": 11145
+      "sha256": "bc98cc0dcb4f1929abb416097ef1a34a90a39c69ff858d6ee38fce2eaf0be6fa",
+      "bytes": 11382
     },
     {
       "path": "DOCS-133 JSONL sessions for scripts and agents.md",
@@ -689,8 +689,8 @@
     },
     {
       "path": "DOCS-137 Daily and Weekly Notes.md",
-      "sha256": "2deb48c98e9eb7fe37e37fd4d98a3eeb4478b020088ca53da086e39d30cf7721",
-      "bytes": 15468
+      "sha256": "be4b378d675065de043d630a5aaec52a6f329dc3e35402385ed064c6298db106",
+      "bytes": 15240
     },
     {
       "path": "DOCS-138 Task images and galleries.md",
@@ -793,5 +793,5 @@
       "bytes": 4059
     }
   ],
-  "generatedAt": "2026-12-23T11:02:06.562Z"
+  "generatedAt": "2026-12-24T10:04:01.737Z"
 }

@@ -2,7 +2,7 @@
 Notes: When a task is not showing in Operon's views, and how to fix it
 Icon: search-x
 Color: "#dc2626"
-Updated: 2026-12-23T11:58:31+01:00
+Updated: 2026-12-24T11:01:04+01:00
 ---
 
 # Missing tasks
@@ -15,9 +15,9 @@ Run **Show index stats** to check the task totals. Open the source note and chec
 
 ### Recovery after a sync delay
 
-A note and its index data can arrive at different times. If Operon says **The task index is recovering**, keep working in the source note. Operon retries in the background, even if a sync read stalls. If a retry was delayed while Obsidian was in the background, bring the window back into view so Operon can resume the check. Once sync catches up, try opening the editor again. You usually don’t need to restart Obsidian.
+Notes and index files can arrive at different times. If you see **The task index is recovering**, keep working in the source note. Operon can finish recovery in the background even if matching notes arrive during the final check. If a retry stalls, bring Obsidian back into view.
 
-If Operon reports that it could not recover automatically, open **Operon: Index diagnostics** from the command palette. Check **Health** and **Health details** before deciding whether to [[DOCS-091 Rebuild full index#Rebuild is different from repair|rebuild or repair the index]].
+If the final check times out, Operon notifies you once. Let sync finish, then open **Operon: Index diagnostics** from the command palette. Review **Health details** before deciding whether to [[DOCS-091 Rebuild full index#Rebuild is different from repair|rebuild or repair the index]].
 
 ## Did you just update Operon?
 

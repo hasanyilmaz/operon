@@ -2,7 +2,7 @@
 Notes: How a change goes from intent to a verified result through one sealed preview-and-apply model
 Icon: square-pen
 Color: "#059669"
-Updated: 2026-12-23T11:58:31+01:00
+Updated: 2026-12-24T11:01:04+01:00
 ---
 
 # Changing tasks safely
@@ -85,6 +85,8 @@ Changing a subtask’s estimate can change the totals of several [[DOCS-016 Pare
 With **Automatically expand parent task date range** enabled, changes to a descendant’s dates can also extend an existing parent date range. Operon leaves empty bounds empty and never shortens a range through this setting.
 
 Review the affected notes in the preview. A single update can include parents in other notes. For a [[DOCS-126 Compact task syntax#Compact line batches|compact batch]], all affected parents must be inline tasks in the same note. Operon calculates the combined effect of the edits and verifies the affected totals and dates before reporting success.
+
+You can delete a subtask by its exact ID without unlinking it first. Operon checks for dependencies and running timers before deletion and updates the parent totals.
 
 ## Periodic relationship changes do not relocate tasks
 
