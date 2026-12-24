@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Validation
+
+## [4.11.3] - 2026-12-24
+
 ### Improved
 
 - Operon can reuse a verified scan to finish index recovery in the background, even if matching notes arrive during the last check.

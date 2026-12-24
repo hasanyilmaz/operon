@@ -13,6 +13,14 @@ const RELEASE_NOTE_LIMIT = 5;
 
 export const OPERON_RELEASE_NOTES: OperonReleaseNote[] = [
 	{
+		version: "4.11.3",
+		date: "2026-12-24",
+		title: "Operon 4.11.3 — More Reliable Task Sync and Recovery",
+		showOnUpdate: true,
+		bannerUrl: false,
+		body: "This hotfix improves how Operon recovers after sync interruptions and makes task creation, editing, and deletion more reliable across devices and integrations.\n\n### Index recovery\n\n- **Automatic recovery** handles file timestamp differences and changes outside tasks more reliably after a restart.\n- Operon can finish recovery in the background when delayed notes arrive.\n- **Index diagnostics** explains what is preventing recovery and when manual repair may be needed. Make sure your notes have finished syncing before using **Repair**.\n\n### Agent Runtime fixes\n\n- **CLI and Developer API** integrations can distinguish temporary index updates from ongoing recovery and situations that need your attention.\n- Task creation follows your configured **Task Router** destination and uses the correct date for Daily and Weekly Notes.\n- Subtasks can be deleted without unlinking them first. Parent totals update automatically.\n- Completed operations can be verified without repeating the change or creating duplicate tasks.\n\n### Other fixes\n\n- Recurring tasks save correctly in Daily and Weekly Notes.\n- File Tasks with numeric IDs or quoted timestamps are handled more reliably.\n- Inline tasks with repeated hashtags, mixed tag formats, and custom text fields are recognized correctly. Editing notes or tracking time preserves existing tag fields. ([#393](https://github.com/hasanyilmaz/operon/issues/393))\n\n### Updated Docs\n\n- [[DOCS-054 Missing tasks|Missing Tasks]]\n- [[DOCS-091 Rebuild full index|Rebuild Full Index]]\n- [[DOCS-124 Troubleshooting and recovery|Troubleshooting and Recovery]]\n- [[DOCS-137 Daily and Weekly Notes|Daily and Weekly Notes]]\n- [[DOCS-122 Changing tasks safely|Changing Tasks Safely]]\n- And 2 more updated docs.",
+	},
+	{
 		version: "4.11.2",
 		date: "2026-12-23",
 		title: "Operon 4.11.2 — Smarter Automations, Faster Editing",
