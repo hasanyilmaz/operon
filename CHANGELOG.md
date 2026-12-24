@@ -9,25 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
-- Operon can reuse a verified scan and finish index recovery when matching notes arrive late with different file times, without rewriting the other device’s index.
-- **Index diagnostics** now explains when a recovery read timed out, part of the index is missing, or local notes differ from the index. **Repair** reminds you to finish syncing first.
+- Operon can reuse a verified scan to finish index recovery in the background, even if matching notes arrive during the last check.
+- **Index diagnostics** explains missing index files, read timeouts and differences between notes and the index. Operon notifies you once if the final check times out. **Repair** reminds you to finish syncing first.
 - Operon can resume interrupted subtask moves and deletions after a time zone change while checking that parent totals still match the tasks.
 
 ### Fixed
 
-- Fixed task creation staying unavailable after a restart when only text outside tasks or file times changed and all indexed task data still matched.
+- After a restart, task creation works again if only file timestamps or text outside tasks changed. Timestamp differences alone no longer trigger a rewrite of another device’s index.
 - Fixed Operon reporting an outdated task index as ready when a note changed during recovery.
-- Operon now notifies you once if the last automatic recovery check times out. If the matching notes arrive during that check, recovery can finish without waiting for you to switch back to Obsidian.
-- The **CLI** and **Developer API** now give consistent recovery guidance when reading or changing tasks. You can still check a completed operation without repeating it.
-- The **CLI** and **Developer API** now preview parent updates in other notes and confirm new subtasks even when the **File Task** header grows. Checking the same plan again keeps a single copy.
+- The **CLI** and **Developer API** now give consistent recovery guidance for reads and edits. You can check a completed operation without repeating it or creating duplicate tasks.
+- Subtask previews in the **CLI** and **Developer API** now show parent updates in other notes. Both can add subtasks even if the parent **File Task** stores its last modified date in quotes.
+- Operon now confirms successful subtask creation and parent changes even when saving a **File Task** expands its header, shifts task lines or changes the file’s timestamp.
 - Fixed recurring tasks failing to save in daily or weekly notes when the repeat series changed between preview and save.
-- Fixed an issue where the **CLI** and **Developer API** could not add a subtask if its parent **File Task** had a quoted last modified date.
 - Fixed **CLI** task creation rejecting your weekly note or using the wrong daily note. With plain `create`, Operon uses the scheduled date, then the start date, then the day you previewed the task. It links only a parent you specify.
 - Fixed inline subtasks landing in a separate note when you create them together with a **File Task** and choose to save them inside it.
 - The **CLI** and **Developer API** can delete a subtask without unlinking it first. Operon checks for new dependencies and running timers before removal and updates the parent totals.
-- Fixed successful parent changes being reported as uncertain when saving a **File Task** changed the file time or moved the subtask to another line.
-- Fixed **CLI** and **Developer API** reads failing when an inline task repeated a hashtag, mixed hashtags with tag fields or used custom text fields. ([#393](https://github.com/hasanyilmaz/operon/issues/393))
-- Editing a note or tracking time now preserves inline tag fields, including those on parent tasks.
+- The **CLI** and **Developer API** can read inline tasks with repeated hashtags, a mix of hashtags and tag fields or custom text fields. Editing notes or tracking time preserves tag fields on tasks and their parents. ([#393](https://github.com/hasanyilmaz/operon/issues/393))
 - Fixed repeated **CLI** and **Developer API** retries for seven-digit **File Task** IDs, including `operonId` values on the next line or inside YAML braces.
 
 ### Validation
